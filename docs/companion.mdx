@@ -47,6 +47,39 @@ queue and the server's ordinary document-processing pipeline. Neither writes a
 capture to the photo library. Review glare, curvature, and hidden text before
 saving; the scanner cannot reconstruct pixels the camera did not capture.
 
+## Import a folder
+
+**Scan > Uploads > Folder** imports every supported file in a folder you choose.
+Companion reads only that folder and its subfolders; it never asks for access to
+the whole device. It needs a server that advertises folder import in its
+[handshake](/api#get-apihandshake).
+
+Each scan lists the folder, skips hidden files, unsupported formats, and files
+over 64 MiB, then asks the server which files it already has. The preview shows
+how many files are new before anything is uploaded. Files already in your archive
+or in your Trash are not sent again. Tap **Import** to queue the new files.
+Companion stages a few files at a time, so a large folder does not fill the
+phone's storage.
+
+Companion remembers the folder. Tap **Rescan folder** to pick up files added
+since the last scan; nothing is scanned in the background. On Android the
+Downloads folder itself cannot be chosen, but folders inside it can.
+
+Companion lists only the folders added on this phone. It reports their names and
+last scan times to the server, and **Settings > My account > Watched folders**
+in the web app shows them beside the server's watched folder and other paired
+phones' folders. The server never receives file names or paths on the phone.
+
+Folders follow the pairing:
+
+- **Sign out in Companion:** Companion forgets its folders and their access,
+  and they leave the web list.
+- **Disconnect the app on the web:** the app's folders leave the web list
+  immediately. Companion signs out the next time it reaches the server and
+  forgets its folders.
+- **Uninstall without signing out:** the folders stay in the web list until you
+  disconnect the app there.
+
 ## Upload activity and recovery
 
 The activity strip distinguishes share checking, secure staging, file-byte

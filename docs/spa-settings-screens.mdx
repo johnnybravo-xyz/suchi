@@ -264,3 +264,6 @@ two seconds only while the prompt is open, immediately on close, and on window
 focus. Reads are bounded, abortable, ordered, and checked against their original
 account+system generation; either change clears the list, and unmount stops polling.
 Revocation reloads the list so an earlier poll cannot restore a disconnected app.
+The same load reads `GET /api/watched-folders` for Watched folders, which shows
+the server folder and each app's reported folders; its failure shows a retry in
+that section without hiding connected apps.

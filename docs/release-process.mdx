@@ -58,7 +58,8 @@ v0.1.0 embeds frozen compatibility SQL in
 `0001_baseline.sql`, `user_version = 1`, lineage `stable-v1`. v0.2.0 added
 active migrations 0002–0003 and targets schema 3; v0.3.0 added 0004 and targets
 schema 4; v0.4.0 added 0005 and targets schema 5; v0.5.0 added 0006 and targets
-schema 6. v0.6.0 adds no core migration.
+schema 6. v0.6.0 adds no core migration. The next release adds 0007 and targets
+schema 7.
 
 | Schema | First release | Exact fingerprint |
 | ---: | --- | --- |
@@ -67,7 +68,8 @@ schema 6. v0.6.0 adds no core migration.
 | 3 | v0.2.0 | `cfbdda9e3e80f35be33f763ad14c1c0d83a22ead62e91d04f6dc900331742a82` |
 | 4 | v0.3.0 | `360611dcca51a4ce23d0114e58c82b5208ce72e7575afa25e0c350be7d3100b4` |
 | 5 | v0.4.0 | `8f13f6a89fc56a04e027b0cdb19156a405445b8ee6bf6a80629f32e54c1e3d04` |
-| 6 | v0.5.0 (current schema) | `22fd1d01a3725950eff0dd4f33317d21588c241dd2722e577506a94992fadb9b` |
+| 6 | v0.5.0 | `22fd1d01a3725950eff0dd4f33317d21588c241dd2722e577506a94992fadb9b` |
+| 7 | Unreleased (current schema) | `c50aa304ca4f54a2e9f473c2ac80e77f325f18a4a2cbbd5c147dbbb04cc97a69` |
 
 The separately admitted pre-identity schema-4 fingerprint is
 `5d6ac98308eb644b030092178792a46f36e6f8f5041411f020ed2dcf216f46c2`.
@@ -75,18 +77,19 @@ Startup admits only these exact states:
 
 | Source database | Required identity | Current startup action |
 | --- | --- | --- |
-| Empty | `user_version = 0`, no core objects or lineage | Apply active migrations 0001–0006 |
-| v0.1.0-beta.1 | Canonical beta.1 schema 1, no lineage table | Snapshot, apply frozen 0002–0005 plus active 0002–0006, adopt stable lineage/schema 6 |
-| v0.1.0-beta.2 | Canonical beta.2 schema 2, no lineage table | Snapshot, apply frozen 0003–0005 plus active 0002–0006, adopt stable lineage/schema 6 |
-| v0.1.0-beta.3 | Canonical schema 3 with `final-beta-schema-3` | Snapshot, apply frozen 0004–0005 plus active 0002–0006, adopt stable lineage/schema 6 |
-| Historical schema 3 | Known pre-beta mutable-baseline fingerprint with `final-beta-schema-3`; obsolete `agent_webhooks` table must be empty | Snapshot, remove the empty obsolete table, apply frozen 0004–0005 plus active 0002–0006, adopt stable lineage/schema 6 |
-| Pre-identity schema 4 | Exact pre-identity fingerprint above with `final-beta-schema-3` | Snapshot, apply frozen 0005 plus active 0002–0006, adopt stable lineage/schema 6 |
-| Stable schema 1 | Exact schema-1 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0002–0006, require schema-6 manifest |
-| Stable schema 2 | Exact schema-2 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0003–0006, require schema-6 manifest |
-| Stable schema 3 | Exact schema-3 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0004–0006, require schema-6 manifest |
-| Stable schema 4 | Exact schema-4 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0005–0006, require schema-6 manifest |
-| Stable schema 5 | Exact schema-5 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0006, require schema-6 manifest |
-| Stable schema 6 | Exact current fingerprint above with `stable-v1` | No-op |
+| Empty | `user_version = 0`, no core objects or lineage | Apply active migrations 0001–0007 |
+| v0.1.0-beta.1 | Canonical beta.1 schema 1, no lineage table | Snapshot, apply frozen 0002–0005 plus active 0002–0007, adopt stable lineage/schema 7 |
+| v0.1.0-beta.2 | Canonical beta.2 schema 2, no lineage table | Snapshot, apply frozen 0003–0005 plus active 0002–0007, adopt stable lineage/schema 7 |
+| v0.1.0-beta.3 | Canonical schema 3 with `final-beta-schema-3` | Snapshot, apply frozen 0004–0005 plus active 0002–0007, adopt stable lineage/schema 7 |
+| Historical schema 3 | Known pre-beta mutable-baseline fingerprint with `final-beta-schema-3`; obsolete `agent_webhooks` table must be empty | Snapshot, remove the empty obsolete table, apply frozen 0004–0005 plus active 0002–0007, adopt stable lineage/schema 7 |
+| Pre-identity schema 4 | Exact pre-identity fingerprint above with `final-beta-schema-3` | Snapshot, apply frozen 0005 plus active 0002–0007, adopt stable lineage/schema 7 |
+| Stable schema 1 | Exact schema-1 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0002–0007, require schema-7 manifest |
+| Stable schema 2 | Exact schema-2 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0003–0007, require schema-7 manifest |
+| Stable schema 3 | Exact schema-3 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0004–0007, require schema-7 manifest |
+| Stable schema 4 | Exact schema-4 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0005–0007, require schema-7 manifest |
+| Stable schema 5 | Exact schema-5 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0006–0007, require schema-7 manifest |
+| Stable schema 6 | Exact schema-6 fingerprint above with `stable-v1` | Check integrity/foreign keys, apply active 0007, require schema-7 manifest |
+| Stable schema 7 | Exact current fingerprint above with `stable-v1` | No-op |
 
 “Canonical” means the complete normalized core `sqlite_schema` fingerprint, not
 only the integer version or a claimed lineage row. Intermediate, partial,

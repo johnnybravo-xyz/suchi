@@ -22,7 +22,7 @@ carry it into bug reports. See [Errors](#errors) for the JSON error contract.
 | Mobile pairing           | `POST/DELETE /api/mobile/pairing` (session), `POST /api/mobile/pairing/exchange` (one-time code)                                                                                         |
 | Auth (browser)          | `/login`, `/bootstrap`, `/setup`, OIDC `GET /oidc/login`, `GET /oidc/callback`, and `POST /oidc/email-change`                                                                            |
 | Auth and account JSON   | `POST /api/login`, `POST /api/logout`, `POST /api/token/`, `GET/POST/DELETE /api/tokens/`, `GET /api/whoami`, `PATCH /api/users/me`, `POST /api/users/me/email`, `/api/account/two-factor…`, `/api/decryption-passwords/` |
-| Documents               | `POST /api/documents/`, `GET/PATCH/DELETE /api/documents/{id}`, `POST /api/documents/{id}/restore`, `GET/DELETE /api/trash/`, `DELETE /api/trash/{id}`                                      |
+| Documents               | `POST /api/documents/`, `POST /api/documents/hash-lookup`, `GET/PATCH/DELETE /api/documents/{id}`, `POST /api/documents/{id}/restore`, `GET/DELETE /api/trash/`, `DELETE /api/trash/{id}`                                      |
 | Doc extras              | `/correspondents/`, `/versions/`, `/email-attachments/`, `/referenced-by/`, `/notes/`, `/custom_fields/{field}`, `/decrypt`, `/decrypt-batch`, `/pending-decryption` |
 | Metadata and filing     | `/api/correspondents/`, `/api/rendered_layouts/`, `/api/tags/`, `/api/tags/{id}/parent`, `/api/custom_fields/`, `/api/jd/categories/`                                                  |
 | Search + autocomplete   | `/api/search/`, `/api/autocomplete/`, `/api/languages/`                                                                                                                               |
@@ -179,7 +179,23 @@ Metrics include:
 Public compatibility probe for first-party clients. Call it before sending
 credentials. The response contains no deployment or user state:
 
-**200** `{"product":"suchi","api_version":1,"mobile_contracts":["suchi-companion-v1"]}`
+**200**
+
+```json
+{
+  "product": "suchi",
+  "api_version": 1,
+  "mobile_contracts": ["suchi-companion-v1", "suchi-companion-folder-import-v1"],
+  "upload_formats": {".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "...": "..."}
+}
+```
+
+`upload_formats` maps every filename extension the server ingests to its MIME
+type. It is the same static list in every server build. The
+`suchi-companion-folder-import-v1` profile promises `upload_formats`,
+[`POST /api/documents/hash-lookup`](#post-apidocumentshash-lookup), and
+[`PUT /api/device-folders`](#put-apidevice-folders); Companion
+offers folder import only when the server advertises it.
 
 Clients must require `product` to equal `suchi`. `mobile_contracts` advertises
 wire-behavior profiles independently of server and app release numbers. The
@@ -782,6 +798,70 @@ Dedup state machine (always within the captured system and document owner):
   → clears `trashed_at`, returns `200 OK` with `"restored": true`. An expired
   match is not restored; the upload creates a fresh row while retention cleanup
   removes the expired one.
+
+### `POST /api/documents/hash-lookup`
+
+Reports which file hashes the caller already owns in the selected system, so a
+client can skip uploads the server would deduplicate. Requires
+`documents:read`; paired Companion tokens may call it.
+
+```json
+{"sha256": ["4f9a1c0e…", "…"]}
+```
+
+Send 1–500 lowercase hex SHA-256 hashes. Anything else returns `400` with code
+`bad_sha256`.
+
+**200** `{"known": ["4f9a1c0e…"]}`
+
+`known` lists the requested hashes that match a document you own in this
+system, sorted. Trashed documents count as known, so a client does not undo a
+deletion by uploading the same file again. Matches use the same owner and system
+scope as upload deduplication, so the answer reveals nothing about other users'
+documents.
+
+### `PUT /api/device-folders`
+
+A paired app replaces the list of folders it imports from. Requires
+`documents:write` and a token; a browser session gets `400 token_required`.
+
+```json
+{"folders": [{"id": "11111111-1111-4111-8111-111111111111", "name": "Invoices", "last_scan_at": 1780200000}]}
+```
+
+Send at most 50 folders, each with a UUID v4 `id` unique in the list, a `name`
+of 1–255 characters without surrounding spaces, and a positive `last_scan_at`
+or `null`. An empty list clears the app's folders. **204** on success.
+
+Folders belong to the pairing token. Disconnecting the app in **Settings > My
+account** deletes the token and its folders. Signing out in the app revokes the
+token, which hides its folders; the revoked token is refused like any other.
+Pairing again creates a new token, and the app reports its
+folders again under it.
+
+### `GET /api/watched-folders`
+
+Browser sessions only. Lists everything that feeds the caller's archive in the
+selected system, for **Settings > My account > Watched folders**.
+
+```json
+{
+  "server": [{"path": "/srv/suchi/scans", "recursive": true}],
+  "devices": [{
+    "token_id": 2, "name": "Pixel", "last_used_at": 1780200000,
+    "folders": [{"id": "11111111-1111-4111-8111-111111111111", "name": "Invoices", "last_scan_at": 1780200000}]
+  }]
+}
+```
+
+`server` holds the watched folder only when the caller owns it and it files
+into the selected system, so server paths are never shown to users whose
+archive it does not feed. If the server folder setting cannot be resolved,
+for example because its owner was disabled, `server` is empty and the
+server logs a warning. Admins change it through
+[`/api/admin/settings/ingest`](#runtime-archive-settings). `devices` lists the
+caller's own active app tokens in this system that reported at least one
+folder.
 
 ### `GET /api/documents/`
 

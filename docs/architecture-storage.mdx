@@ -191,12 +191,14 @@ whole-directory snapshot; a database-only copy is incomplete.
 ## Schema migrations
 
 The active catalog in `core/db/migrations/` starts from the immutable stable
-schema 1 baseline (v0.1.0) and reaches schema 6. v0.2.0 added namespaced type
+schema 1 baseline (v0.1.0) and reaches schema 7. v0.2.0 added namespaced type
 tags, version-family currentness and classifier-backed automation questions;
 v0.3.0 added title ownership and revision tracking; v0.4.0 added two-factor
 sign-in, source labels and no-op search-index guards. v0.5.0 added durable
 watched-folder failure state, filesystem-equivalent rendered-path claims and
-extraction diagnostics. v0.6.0 adds no core migration. The one-row
+extraction diagnostics. v0.6.0 adds no core migration. Schema 7 (unreleased)
+adds `device_folders`, the folders paired apps report, keyed by their API token
+so deleting the token removes them. The one-row
 `schema_lineage = 'stable-v1'` identity is unchanged.
 
 Frozen pre-v0.1.0 SQL and the final account-identity rebuild live separately as
@@ -213,7 +215,7 @@ are translated at the importer boundary; no native type schema or API remains.
 
 `migrations.Prepare` delegates admission to `db.PrepareStable`, which classifies
 the database before writing. Empty databases receive all active migrations. An
-exact current schema-6 database is a no-op. Exact stable schemas 1–5 first pass
+exact current schema-7 database is a no-op. Exact stable schemas 1–6 first pass
 integrity and foreign-key checks, then apply their remaining active migrations
 and must match the current manifest. Every accepted pre-stable state must match
 its complete canonical `sqlite_schema` fingerprint and lineage, not merely a
@@ -235,7 +237,7 @@ metadata; moves the singular correspondent into the role-bearing junction; and
 preserves primary keys, revision values and dependent references. It also
 resolves watched-folder ownership to a numeric user ID, drops the empty obsolete
 `plugin_kv` table and redundant ACL index, and removes successful jobs older
-than seven days. Final integrity, foreign keys and the canonical schema-6
+than seven days. Final integrity, foreign keys and the canonical schema-7
 fingerprint must match a fresh archive; failures roll back while retaining the
 snapshot and restoring foreign-key enforcement.
 Extension objects created after `_suchi_extension_migrations` are outside the

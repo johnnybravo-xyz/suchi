@@ -4,6 +4,16 @@ Notable user-visible changes to Suchi are recorded here.
 
 ## [Unreleased]
 
+### Added
+
+- Suchi Companion can import a whole folder from the phone. The server's
+  handshake now advertises the formats it ingests, and the new
+  `POST /api/documents/hash-lookup` route reports which files you already have,
+  so rescans upload only new files and never restore trashed ones.
+- **Settings > My account > Watched folders** shows the server's watched
+  folder and every folder your paired apps import from in one list.
+  Disconnecting an app, or signing out in it, removes its folders.
+
 ## [0.6.0] - 2026-11-27
 
 ### Added
