@@ -75,6 +75,7 @@ func tokenRouteScopes() map[string]string {
 		"DELETE /api/documents/{id}":                             auth.ScopeDocumentsWrite,
 		"POST /api/documents/{id}/restore":                       auth.ScopeDocumentsWrite,
 		"POST /api/documents/bulk_edit":                          auth.ScopeDocumentsWrite,
+		"POST /api/documents/hash-lookup":                        auth.ScopeDocumentsRead,
 		"POST /api/documents/{id}/correspondents/":               auth.ScopeDocumentsWrite,
 		"DELETE /api/documents/{id}/correspondents/{cid}/{role}": auth.ScopeDocumentsWrite,
 		"POST /api/documents/{id}/versions/":                     auth.ScopeDocumentsWrite,

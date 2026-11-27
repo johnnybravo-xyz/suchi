@@ -281,6 +281,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// Bulk metadata edit. One tx, one audit event, per-id ACL check
 	// with a granular result array. See documents_bulk.go.
 	mux.HandleFunc("POST /api/documents/bulk_edit", s.BulkEdit)
+	// Companion folder import asks which hashes the caller already owns.
+	mux.HandleFunc("POST /api/documents/hash-lookup", s.HashLookup)
 	// Page-1 thumbnail — generated at ingest by post-ingest.thumb.
 	mux.HandleFunc("GET /api/documents/{id}/thumb", s.GetDocumentThumb)
 	// "Documents like this" uses pure-Go FTS5 more-like-this ranking.

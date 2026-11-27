@@ -163,7 +163,7 @@ func TestScratchBrowserEntriesKeepAPIRestrictions(t *testing.T) {
 func TestTokenPolicyRoutingBoundaries(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/documents/{id}/decrypt", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	for _, pattern := range []string{"GET /api/handshake", "GET /api/documents/", "GET /api/documents/{id}/download", "PATCH /api/documents/{id}", "GET /api/events/", "GET /api/future-secret", "GET /debug/pprof/", "POST /api/tokens/", "POST /api/chat", "POST /api/approvals/definitions", "POST /api/admin/settings/llm/subscriptions/{provider}/{action}", "GET /api/admin/settings/llm/subscriptions/{provider}/models"} {
+	for _, pattern := range []string{"GET /api/handshake", "GET /api/documents/", "POST /api/documents/hash-lookup", "GET /api/documents/{id}/download", "PATCH /api/documents/{id}", "GET /api/events/", "GET /api/future-secret", "GET /debug/pprof/", "POST /api/tokens/", "POST /api/chat", "POST /api/approvals/definitions", "POST /api/admin/settings/llm/subscriptions/{provider}/{action}", "GET /api/admin/settings/llm/subscriptions/{provider}/models"} {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	}
 	mux.Handle("GET /metrics", requireOperationalAdmin(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
@@ -180,6 +180,8 @@ func TestTokenPolicyRoutingBoundaries(t *testing.T) {
 		{"read cannot write", "PATCH", "/api/documents/1", auth.ScopeDocumentsRead, "admin", "token", 403},
 		{"write can write", "PATCH", "/api/documents/1", auth.ScopeDocumentsWrite, "member", "token", 204},
 		{"document decryption write compatibility", "POST", "/api/documents/1/decrypt", auth.ScopeDocumentsWrite, "member", "token", 204},
+		{"hash lookup reads documents", "POST", "/api/documents/hash-lookup", auth.ScopeDocumentsRead, "member", "token", 204},
+		{"hash lookup denies events token", "POST", "/api/documents/hash-lookup", auth.ScopeEventsRead, "member", "token", 403},
 		{"document decryption requires write", "POST", "/api/documents/1/decrypt", auth.ScopeDocumentsRead, "member", "token", 403},
 		{"events scope", "GET", "/api/events", auth.ScopeEventsRead, "member", "token", 204},
 		{"unknown handler fails closed", "GET", "/api/future-secret", auth.ScopeDocumentsRead, "admin", "token", 403},
