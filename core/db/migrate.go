@@ -53,6 +53,7 @@ var coreAfterExtensionObjects = []string{
 	"dcfv_documentlink_target",
 	"dcfv_documentlink_topology_insert",
 	"dcfv_documentlink_topology_update",
+	"device_folders",
 	"document_tags_reference_update",
 	"documents",
 	"documents_asn_uniq",

@@ -283,6 +283,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/documents/bulk_edit", s.BulkEdit)
 	// Companion folder import asks which hashes the caller already owns.
 	mux.HandleFunc("POST /api/documents/hash-lookup", s.HashLookup)
+	// Watched folders: paired apps report theirs; the web app lists them
+	// beside the server's watched folder.
+	mux.HandleFunc("PUT /api/device-folders", s.PutDeviceFolders)
+	mux.HandleFunc("GET /api/watched-folders", s.ListWatchedFolders)
 	// Page-1 thumbnail — generated at ingest by post-ingest.thumb.
 	mux.HandleFunc("GET /api/documents/{id}/thumb", s.GetDocumentThumb)
 	// "Documents like this" uses pure-Go FTS5 more-like-this ranking.

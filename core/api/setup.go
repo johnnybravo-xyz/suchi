@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -974,36 +975,39 @@ func (s *Server) GetIngestSettings(w http.ResponseWriter, r *http.Request) {
 	if s.requireAdmin(w, r) == nil {
 		return
 	}
-	if s.FSWatchSettingsReader != nil {
-		status, err := s.FSWatchSettingsReader(r.Context())
-		if err != nil {
-			s.serverErr(w, "settings.fswatch.status", err)
-			return
-		}
-		s.writeJSON(w, http.StatusOK, status)
+	status, err := s.fsWatchStatus(r.Context())
+	if err != nil {
+		s.serverErr(w, "settings.fswatch.status", err)
 		return
 	}
-	cfg := settings.ResolveFSWatchConfig(r.Context(), s.DB, settings.FSWatchConfig{})
+	s.writeJSON(w, http.StatusOK, status)
+}
+
+// fsWatchStatus resolves the effective watched directory, owner email, and
+// target system code. Dir is empty when no folder is watched.
+func (s *Server) fsWatchStatus(ctx context.Context) (FSWatchSettingsStatus, error) {
+	if s.FSWatchSettingsReader != nil {
+		return s.FSWatchSettingsReader(ctx)
+	}
+	cfg := settings.ResolveFSWatchConfig(ctx, s.DB, settings.FSWatchConfig{})
 	ownerEmail := cfg.OwnerEmail
 	if cfg.OwnerID > 0 {
-		if err := s.DB.Read.QueryRowContext(r.Context(),
+		if err := s.DB.Read.QueryRowContext(ctx,
 			`SELECT email FROM users WHERE id = ? AND disabled = 0`, cfg.OwnerID,
 		).Scan(&ownerEmail); err != nil {
-			s.serverErr(w, "settings.fswatch.owner", err)
-			return
+			return FSWatchSettingsStatus{}, fmt.Errorf("fswatch owner: %w", err)
 		}
 	}
-	sys, err := systems.Get(r.Context(), s.DB.Read, systems.DefaultID)
+	sys, err := systems.Get(ctx, s.DB.Read, systems.DefaultID)
 	if cfg.System != "" {
-		sys, err = systems.ByCode(r.Context(), s.DB.Read, cfg.System)
+		sys, err = systems.ByCode(ctx, s.DB.Read, cfg.System)
 	}
 	if err != nil {
-		s.serverErr(w, "settings.fswatch.system", err)
-		return
+		return FSWatchSettingsStatus{}, fmt.Errorf("fswatch system: %w", err)
 	}
-	s.writeJSON(w, http.StatusOK, FSWatchSettingsStatus{
+	return FSWatchSettingsStatus{
 		Dir: cfg.Dir, OwnerEmail: ownerEmail, System: sys.Code, Recursive: cfg.Recursive,
-	})
+	}, nil
 }
 
 // SaveIngestSettings persists fs-watch dir + owner and replaces the running
