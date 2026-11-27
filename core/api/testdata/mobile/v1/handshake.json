@@ -1,5 +1,13 @@
 {
   "product": "suchi",
   "api_version": 1,
-  "mobile_contracts": ["suchi-companion-v1"]
+  "mobile_contracts": ["suchi-companion-v1", "suchi-companion-folder-import-v1"],
+  "upload_formats": {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".eml": "message/rfc822",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain"
+  }
 }

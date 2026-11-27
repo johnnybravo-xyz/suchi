@@ -69,3 +69,24 @@ func TestExtensionAliases(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadFormats(t *testing.T) {
+	formats := UploadFormats()
+	for extension, want := range map[string]string{
+		".pdf":  ApplicationPDF,
+		".jpg":  ImageJPEG,
+		".jpeg": ImageJPEG,
+		".tif":  ImageTIFF,
+		".docx": ApplicationDOCX,
+		".pot":  ApplicationMSPowerPoint,
+		".eml":  MessageRFC822,
+		".md":   TextMarkdown,
+	} {
+		if got := formats[extension]; got != want {
+			t.Errorf("UploadFormats()[%q] = %q, want %q", extension, got, want)
+		}
+	}
+	if _, ok := formats[".exe"]; ok {
+		t.Error("UploadFormats() includes .exe")
+	}
+}

@@ -188,3 +188,25 @@ func normalizeMIME(mimeType string) string {
 	}
 	return strings.ToLower(strings.TrimSpace(mimeType))
 }
+
+// uploadExtensionAliases are common spellings with no format definition of
+// their own; the server identifies these files from their bytes.
+var uploadExtensionAliases = map[string]string{".jpeg": ".jpg", ".htm": ".html", ".tif": ".tiff"}
+
+// UploadFormats maps every filename extension the server knows how to ingest
+// to its canonical MIME type. Mobile clients use it to choose which files in a
+// folder to upload.
+func UploadFormats() map[string]string {
+	formats := make(map[string]string)
+	for _, definition := range formatDefinitions {
+		for _, extension := range append([]string{definition.extension}, definition.filenameExtensions...) {
+			if _, exists := formats[extension]; !exists {
+				formats[extension] = definition.mime
+			}
+		}
+	}
+	for alias, extension := range uploadExtensionAliases {
+		formats[alias] = formats[extension]
+	}
+	return formats
+}

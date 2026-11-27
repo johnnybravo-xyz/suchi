@@ -26,6 +26,7 @@ func TestMobileContractFixturesMatchWireTypes(t *testing.T) {
 		"documents-page.json":  func() any { return &Envelope[DocumentListRow]{} },
 		"error.json":           func() any { return &errBody{} },
 		"handshake.json":       func() any { return &handshakeResponse{} },
+		"hash-lookup.json":     func() any { return &HashLookupResponse{} },
 		"jd-categories.json":   func() any { return &Envelope[JDCategory]{} },
 		"intelligence-pending-dates.json": func() any {
 			return &Envelope[IntelligenceRow]{}
