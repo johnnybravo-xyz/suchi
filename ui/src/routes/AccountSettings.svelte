@@ -5,7 +5,7 @@
   import { scopedHash as filingHref } from '../lib/systems.svelte.js'
   import { route, go } from '../lib/router.svelte.js'
   import { onDestroy, tick, untrack } from 'svelte'
-  import { listTokens, createToken, deleteToken, patchMe, uploadAvatar,
+  import { listTokens, createToken, deleteToken, listWatchedFolders, patchMe, uploadAvatar,
            listDecryptionPasswords, renameDecryptionPassword, deleteDecryptionPassword } from '../lib/api.js'
   import { session, refreshSession } from '../lib/session.svelte.js'
   import { fmtDate } from '../lib/format.js'
@@ -21,6 +21,8 @@
 
   let { notify, accountNotify, profileOnly = false } = $props()
   let tokens = $state([])
+  let watched = $state({ server: [], devices: [] })
+  let watchedErr = $state('')
   let err = $state('')
   let newName = $state('')
   let tokenAccess = $state('read')
@@ -46,6 +48,21 @@
   }
   const mobileTokens = $derived(tokens.filter(isOwnMobileToken))
   const apiTokens = $derived(tokens.filter(token => !isOwnMobileToken(token)))
+  // One list for the web: the server's watched folder, then each paired app's folders.
+  const watchedRows = $derived([
+    ...watched.server.map(folder => ({
+      key: `server:${folder.path}`, name: folder.path, mono: true,
+      source: translate('accountSettings.watchedFolderServer'),
+      detail: folder.recursive ? translate('accountSettings.watchedFolderIncludesSubfolders') : translate('accountSettings.watchedFolderTopLevelOnly'),
+    })),
+    ...watched.devices.flatMap(device => device.folders.map(folder => ({
+      key: `device:${device.token_id}:${folder.id}`, name: folder.name, mono: false,
+      source: device.name,
+      detail: folder.last_scan_at
+        ? translate('accountSettings.watchedFolderLastScanned', { date: fmtDate(folder.last_scan_at) })
+        : translate('accountSettings.watchedFolderNotScannedYet'),
+    }))),
+  ])
 
   let profile = $state({ display_name: session.user?.display_name || '', locale: session.user?.locale || '' })
   let profileBusy = $state(false)
@@ -96,10 +113,19 @@
     if (!background) tokensLoading = true
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
-      const res = await listTokens(signal)
+      const [res, folders] = await Promise.all([
+        listTokens(signal),
+        listWatchedFolders(signal).then(value => ({ value }), error => ({ error })),
+      ])
       if (disposed || generation !== loadGeneration || session.user !== user) return
       tokens = res?.results || res || []
       err = ''
+      if (folders.error) {
+        watchedErr = folders.error.message || translate('accountSettings.couldNotLoadWatchedFolders')
+      } else {
+        watched = { server: folders.value?.server || [], devices: folders.value?.devices || [] }
+        watchedErr = ''
+      }
     } catch (ex) {
       if (!disposed && generation === loadGeneration && session.user === user && !controller.signal.aborted) {
         err = ex.message || translate("accountSettings.couldNotLoadConnectedAppsAndApiTokens")
@@ -117,7 +143,9 @@
     const user = session.user
     const available = accountToolsAvailable
     tokens = []
+    watched = { server: [], devices: [] }
     err = ''
+    watchedErr = ''
     destructiveRequest = null
     tokensLoading = !!user && available
     if (user && available) untrack(() => void load())
@@ -404,6 +432,29 @@
         <p class="empty-setting" role="status">{translate("accountSettings.loadingConnectedApps")}</p>
       {/if}
       {@render tokenRows(mobileTokens, translate("accountSettings.noConnectedMobileAppsPairTheAppTo"), true)}
+    </section>
+    <section class="settings-section" aria-labelledby="watched-heading">
+      <div class="section-heading">
+        <div>
+          <h2 id="watched-heading">{translate("accountSettings.watchedFolders")}</h2>
+          <p>{translate("accountSettings.watchedFoldersDescription")}</p>
+        </div>
+      </div>
+      {#if watchedErr}
+        <div class="err" role="alert">{watchedErr} <button class="btn sm" onclick={() => void load()}>{translate("common.retry")}</button></div>
+      {:else if watchedRows.length}
+        <div class="settings-list token-list">
+          {#each watchedRows as row (row.key)}
+            <div class="token-row">
+              <span class="token-name" class:mono={row.mono} title={row.name}>{row.name}</span>
+              <span class="pill">{row.source}</span>
+              <span class="row-date"><span>{row.detail}</span></span>
+            </div>
+          {/each}
+        </div>
+      {:else if !tokensLoading && !err}
+        <p class="empty-setting">{translate("accountSettings.noWatchedFolders")}</p>
+      {/if}
     </section>
   {#if pairingOpen}
     <Lazy load={loadMobilePairing} props={{ notify, onClose: () => { pairingOpen = false; load() } }} />

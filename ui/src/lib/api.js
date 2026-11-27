@@ -201,6 +201,7 @@ export const uploadAvatar = (file) => {
 export const listTokens = (signal) => api.get('/api/tokens/', { signal })
 export const createToken = (b) => api.post('/api/tokens/', b)
 export const deleteToken = (id) => api.del(`/api/tokens/${id}`)
+export const listWatchedFolders = (signal) => api.get('/api/watched-folders', { signal })
 
 export const previewPath = (id, reveal) => scopedURL(`/preview/${id}${reveal ? '?reveal=1' : ''}`)
 export const downloadPath = (id) => scopedURL(`/download/${id}`)

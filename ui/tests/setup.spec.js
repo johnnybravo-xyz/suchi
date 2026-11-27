@@ -5403,6 +5403,46 @@ test('connected mobile apps show only owned pairing entries and support retry an
   await expect(mobile.locator('.token-row')).toHaveCount(0)
 })
 
+test('watched folders list the server folder and each paired app, and drop a disconnected app', async ({ page }) => {
+  await mockAPI(page)
+  let tokens = [
+    { id: 2, user_id: 1, source: 'mobile_pairing', name: 'Pixel', scopes: 'documents:read,documents:write', created_at: 1780100000 },
+  ]
+  let devices = [{
+    token_id: 2, name: 'Pixel', last_used_at: 1780200000,
+    folders: [
+      { id: '11111111-1111-4111-8111-111111111111', name: 'Invoices', last_scan_at: 1780200000 },
+      { id: '22222222-2222-4222-8222-222222222222', name: 'Receipts', last_scan_at: null },
+    ],
+  }]
+  await page.route('**/api/tokens/', route => route.fulfill({ json: { results: tokens } }))
+  await page.route('**/api/tokens/2', route => {
+    tokens = []
+    devices = []
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/watched-folders', route => route.fulfill({ json: {
+    server: [{ path: '/srv/suchi/scans', recursive: true }], devices,
+  } }))
+  await page.goto('/#/settings')
+  const watched = page.getByRole('region', { name: 'Watched folders', exact: true })
+  await expect(watched.locator('.token-row')).toHaveCount(3)
+  await expect(watched.getByText('/srv/suchi/scans', { exact: true })).toBeVisible()
+  await expect(watched.getByText('Includes subfolders', { exact: true })).toBeVisible()
+  await expect(watched.getByText('Invoices', { exact: true })).toBeVisible()
+  await expect(watched.getByText('Not scanned yet', { exact: true })).toBeVisible()
+  await expect(watched.getByText('Pixel', { exact: true })).toHaveCount(2)
+
+  const mobile = page.getByRole('region', { name: 'Mobile app', exact: true })
+  await mobile.getByRole('button', { name: 'Revoke', exact: true }).click()
+  const confirmation = page.getByRole('alertdialog')
+  await expect(confirmation).toContainText('its folders will leave Watched folders')
+  await confirmation.getByRole('button', { name: 'Disconnect app', exact: true }).click()
+  await expect(watched.locator('.token-row')).toHaveCount(1)
+  await expect(watched.getByText('Invoices', { exact: true })).toHaveCount(0)
+  await expect(watched.getByText('/srv/suchi/scans', { exact: true })).toBeVisible()
+})
+
 test('connected mobile apps ignore a late list from the previous account', async ({ page }) => {
   await mockAPI(page)
   let identityReads = 0
