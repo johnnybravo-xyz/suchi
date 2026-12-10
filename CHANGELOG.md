@@ -4,6 +4,11 @@ Notable user-visible changes to Suchi are recorded here.
 
 ## [Unreleased]
 
+### Fixed
+
+- The MCP approval tool now confirms a recorded decision instead of reporting
+  an error when the API returns `204 No Content`.
+
 ## [0.6.0] - 2026-11-27
 
 ### Added

@@ -24,6 +24,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -346,10 +347,10 @@ func registerResolveApprovalTask(server *mcp.Server, client *suchiClient) {
 			return nil, nil, errors.New("task_id must be > 0 and choice non-empty")
 		}
 		body, _ := json.Marshal(map[string]any{"choice": args.Choice})
-		b, err := client.do(ctx, "POST",
+		err := client.doNoContent(ctx, "POST",
 			"/api/approvals/tasks/"+strconv.FormatInt(args.TaskID, 10)+"/resolve",
-			strings.NewReader(string(body)))
-		return textResult(b, err)
+			bytes.NewReader(body))
+		return textResult([]byte(`{"status":"resolved"}`), err)
 	})
 }
 
