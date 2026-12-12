@@ -16,7 +16,10 @@ import (
 	"bytes"
 	"fmt"
 	"io/fs"
+	"mime"
 	"net/http"
+	"path"
+	"strconv"
 	"strings"
 
 	"github.com/johnnybravo-xyz/suchi/core/auth"
@@ -30,15 +33,43 @@ var spaTitleTag = []byte(`<title>suchi</title>`)
 var spaTitleTagDemo = []byte(`<title>suchi · Demo</title>`)
 var spaLoginPathTag = []byte(`<meta name="suchi-login-path" content="/login" />`)
 
+// Serve only static build output compressed. Keep byte ranges on the original
+// representation and use identity for weighted or unrecognized encodings.
+func serveCompressedAsset(w http.ResponseWriter, r *http.Request, assets fs.FS, name string) bool {
+	ext := path.Ext(name)
+	if ext != ".js" && ext != ".css" {
+		return false
+	}
+	w.Header().Add("Vary", "Accept-Encoding")
+	if r.Header.Get("Range") != "" {
+		return false
+	}
+	for _, line := range r.Header.Values("Accept-Encoding") {
+		for coding := range strings.SplitSeq(line, ",") {
+			if !strings.EqualFold(strings.TrimSpace(coding), "gzip") {
+				continue
+			}
+			info, err := fs.Stat(assets, name+".gz")
+			if err != nil {
+				return false
+			}
+			w.Header().Set("Content-Type", mime.TypeByExtension(ext))
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+			http.ServeFileFS(w, r, assets, name+".gz")
+			return true
+		}
+	}
+	return false
+}
+
 // RegisterSPA mounts the Svelte app at /app. Deep links via the hash
 // router work without a server-side catch-all — the URL segments
 // live in the fragment identifier, which browsers never send to the
 // server.
 //
-// Requests that match a real asset under spa/dist are served
-// verbatim (JS bundle, CSS, index.html). Everything else falls
-// through to index.html so the router can decode the hash on the
-// client.
+// Requests for real assets use the generated bundle. Everything
+// else falls through to index.html for the client-side router.
 func (s *Server) RegisterSPA(mux *http.ServeMux) {
 	sub, err := spaFileSystem()
 	if err != nil {
@@ -68,6 +99,9 @@ func (s *Server) RegisterSPA(mux *http.ServeMux) {
 			if _, err := fs.Stat(sub, p); err == nil {
 				if strings.HasPrefix(p, "assets/") {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+					if serveCompressedAsset(w, r, sub, p) {
+						return
+					}
 				} else {
 					w.Header().Set("Cache-Control", "no-cache")
 				}

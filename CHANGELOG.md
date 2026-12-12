@@ -26,6 +26,8 @@ Notable user-visible changes to Suchi are recorded here.
 - Press **F** to file the highlighted document. Step through results from
   detail, then return to the same page and selection. Filing confirmations,
   keyboard focus and mobile settings are easier to see.
+- The built-in web server sends compressed scripts and styles to browsers
+  that accept gzip, without requiring a reverse proxy.
 
 ## [0.6.0] - 2026-11-27
 

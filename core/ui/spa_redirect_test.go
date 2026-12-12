@@ -10,6 +10,9 @@ package ui
 // worst possible UX regression.
 
 import (
+	"bytes"
+	"compress/gzip"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -85,6 +88,67 @@ func TestSPACachePolicy(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
 	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
 		t.Errorf("%s Cache-Control = %q", path, got)
+	}
+}
+
+func TestSPAAssetNegotiation(t *testing.T) {
+	mux := http.NewServeMux()
+	newUISrv(t).RegisterSPA(mux)
+	get := func(asset, encoding, byteRange string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, asset, nil)
+		r.Header.Set("Accept-Encoding", encoding)
+		r.Header.Set("Range", byteRange)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, r)
+		return rec
+	}
+
+	assets, err := spaFileSystem()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ext := range []string{"js", "css"} {
+		names, err := fs.Glob(assets, "assets/*."+ext)
+		if err != nil || len(names) == 0 {
+			t.Fatalf("no %s assets: %v", ext, err)
+		}
+		for _, name := range names {
+			asset := "/app/" + name
+			plain := get(asset, "", "")
+			encoded := get(asset, "br, GZip, deflate", "")
+			for _, rec := range []*httptest.ResponseRecorder{plain, encoded} {
+				if rec.Code != 200 || rec.Header().Get("Vary") != "Accept-Encoding" ||
+					!strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+					t.Fatalf("%s: status %d, headers %v", asset, rec.Code, rec.Header())
+				}
+			}
+			if encoded.Header().Get("Content-Encoding") != "gzip" ||
+				encoded.Header().Get("Content-Type") != plain.Header().Get("Content-Type") {
+				t.Fatalf("%s: gzip headers %v, plain headers %v", asset, encoded.Header(), plain.Header())
+			}
+			z, err := gzip.NewReader(encoded.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(z)
+			z.Close()
+			if err != nil || !bytes.Equal(got, plain.Body.Bytes()) {
+				t.Fatalf("%s: gzip does not decode to original asset: %v", asset, err)
+			}
+		}
+	}
+
+	entry := spaEntryAssetPath(t)
+	original := get(entry, "", "").Body.Bytes()
+	for _, disabled := range []string{"gzip;q=0, *", "xgzip", "br"} {
+		rec := get(entry, disabled, "")
+		if rec.Header().Get("Content-Encoding") != "" || !bytes.Equal(rec.Body.Bytes(), original) {
+			t.Fatalf("expected original bytes for %q", disabled)
+		}
+	}
+	rec := get(entry, "gzip", "bytes=0-2")
+	if rec.Code != 206 || rec.Header().Get("Content-Encoding") != "" || !bytes.Equal(rec.Body.Bytes(), original[:3]) {
+		t.Fatalf("wrong range response: status %d, headers %v", rec.Code, rec.Header())
 	}
 }
 

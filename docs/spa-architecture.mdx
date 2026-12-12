@@ -70,6 +70,13 @@ pinned Bun stage and copies only `ui/dist` into the Go stage; Bun and
 `node_modules` do not enter either runtime image. All paths preserve a single
 offline binary and serve `third-party-notices.txt` with the application.
 
+Vite writes gzip copies of hashed JavaScript and CSS alongside the originals.
+The manifest covers both representations. `core/ui/spa.go` serves the smaller
+copy when the browser advertises `gzip` without a quality parameter. It varies
+the response on `Accept-Encoding` and keeps the original media type and immutable
+cache policy. Range requests use the original bytes. This does not compress
+HTML, authenticated API data, previews or downloads.
+
 Settings reads `build_version` and optional `build_revision` from the existing
 `/api/whoami` session response. The executable supplies this identity once at
 startup through `app.Options` from release linker values or Go VCS metadata,
