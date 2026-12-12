@@ -13,7 +13,7 @@
   let { pages = [], commands = [], canAsk = false, onAsk } = $props()
   let q = $state('')
   let open = $state(false)
-  let idx = $state(-1)
+  let selected = $state(null)
   let error = $state('')
   let queryVersion = 0
   let box, input
@@ -56,9 +56,14 @@
     { label: translate("omnibox.pages"), rows: pageRows },
   ].filter(group => group.rows.length))
   const items = $derived(groups.flatMap(group => group.rows))
-  const offsets = $derived(groups.map((_, index) => groups.slice(0, index).reduce((sum, group) => sum + group.rows.length, 0)))
+  // Results can arrive above a command the user already chose.
+  const idx = $derived(selected ? items.findIndex(row => row.key === selected) : -1)
+  $effect(() => {
+    if (idx >= 0) box.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  })
 
   function opened() {
+    if (open) return
     open = true
     recent = session.user ? recentDocuments(session.user.user_id, systems.code).slice(0, DOCUMENT_LIMIT) : []
     if (!views) void loadViews()
@@ -77,7 +82,7 @@
         import('./api.js'), import('./documentFilters.js'),
       ])
       const res = await listSavedViews({ include: 'shared' })
-      if (!scopeCurrent(scope)) return
+      if (!open || !scopeCurrent(scope)) return
       views = (res?.results || res || []).map(view => ({
         id: view.id, name: view.name, href: scopedHash(documentListHash(parseSavedViewFilters(view.filter_json))),
       }))
@@ -104,11 +109,10 @@
     }, SEARCH_DELAY)
   }
 
-  async function activate(i) {
-    if (i >= 0 && items[i]) {
-      const it = items[i]
-      if (it.run) it.run()
-      else if (it.href) go(it.href)
+  async function activate(item) {
+    if (item) {
+      if (item.run) item.run()
+      else if (item.href) go(item.href)
     } else if (q.trim()) {
       const value = q.trim()
       if (isCanonicalFilingAddress(value)) {
@@ -133,12 +137,12 @@
   function close() {
     queryVersion++
     clearTimeout(searchTimer)
-    open = false; idx = -1; q = ''; error = ''; documentHits = []; views = null; input?.blur()
+    open = false; selected = null; q = ''; error = ''; documentHits = []; views = null; input?.blur()
   }
   function restoreFocusWithoutMenu() {
     input?.focus()
     open = false
-    idx = -1
+    selected = null
   }
 
   function ask() {
@@ -149,19 +153,21 @@
 
   function onKey(e) {
     if (e.key === 'Escape') { close(); return }
-    if (!open) return
-    if (e.key === 'ArrowDown') { e.preventDefault(); idx = Math.min(idx + 1, items.length - 1) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); idx = Math.max(idx - 1, -1) }
-    else if (e.key === 'Enter') { e.preventDefault(); activate(idx) }
+    if (!open || e.isComposing) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const next = e.key === 'ArrowDown' ? Math.min(idx + 1, items.length - 1) : idx - 1
+      selected = items[next]?.key ?? null
+    } else if (e.key === 'Enter') { e.preventDefault(); activate(items[idx]) }
   }
 
   function globalKey(e) {
     if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return
       e.preventDefault(); input?.focus(); opened()
     }
   }
-  function outside(e) { if (box && !box.contains(e.target)) close() }
+  function outside(e) { if (open && !box.contains(e.target)) close() }
 </script>
 
 <svelte:window onkeydown={globalKey} onmousedown={outside} />
@@ -171,8 +177,9 @@
   <input bind:this={input} bind:value={q} type="search" placeholder={translate("omnibox.searchOrRunACommand")}
          maxlength="2000"
          autocomplete="off" spellcheck="false" aria-label={translate("omnibox.searchOrRunACommand")}
-         aria-keyshortcuts={shortcutKeys}
-         onfocus={opened} oninput={() => { open = true; idx = -1; error = ''; queryVersion++; scheduleDocumentSearch() }}
+         aria-keyshortcuts={shortcutKeys} aria-controls={open ? 'omni-options' : undefined}
+         aria-activedescendant={idx >= 0 ? `omni-${selected}` : undefined}
+         onfocus={opened} oninput={() => { open = true; selected = null; error = ''; queryVersion++; scheduleDocumentSearch() }}
          onkeydown={onKey} />
 
   {#if !open && !q}<kbd class="omni-shortcut" aria-hidden="true">{shortcutLabel}</kbd>{/if}
@@ -185,21 +192,20 @@
   {/if}
 
   {#if open}
-    <div class="omni-drop" role="listbox">
+    <div class="omni-drop" id="omni-options" role="listbox">
       {#if error}<p class="err" role="alert">{error}</p>{/if}
-      {#each groups as group, g (group.label)}
+      {#each groups as group (group.label)}
         <div class="omni-lbl">{group.label}</div>
-        {#each group.rows as row, r (row.key)}
-          {@const index = offsets[g] + r}
-          <button class="omni-row" class:hot={idx === index} role="option" aria-selected={idx === index}
-                  onmousedown={(e) => { e.preventDefault(); activate(index) }}>
+        {#each group.rows as row (row.key)}
+          <button class="omni-row" id={`omni-${row.key}`} class:hot={row.key === selected} role="option" aria-selected={row.key === selected}
+                  onmousedown={(e) => e.preventDefault()} onclick={() => activate(row)}>
             <Icon name={row.ico} size={13} /><span class="grow">{row.label}</span>
           </button>
         {/each}
       {/each}
       {#if q.trim()}
         <button class="omni-row all" class:hot={idx === -1}
-                onmousedown={(e) => { e.preventDefault(); activate(-1) }}>
+                onmousedown={(e) => e.preventDefault()} onclick={() => activate()}>
           <Icon name="search" size={13} /><span class="grow">{translate("omnibox.searchEverythingForValue", { "trim": q.trim() })}</span>
         </button>
       {/if}

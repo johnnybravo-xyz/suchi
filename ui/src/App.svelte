@@ -20,7 +20,7 @@
     dashboard:   () => import('./routes/Dashboard.svelte'),
     setupReminder: () => import('./lib/SetupReminder.svelte'),
     documents:   () => import('./routes/Documents.svelte'),
-    detail:      () => import('./routes/DocumentDetail.svelte'),
+    doc:         () => import('./routes/DocumentDetail.svelte'),
     upload:      () => import('./lib/UploadBox.svelte'),
     search:      () => import('./routes/Search.svelte'),
     trash:       () => import('./routes/Trash.svelte'),
@@ -29,9 +29,28 @@
     tasks:       () => import('./routes/Tasks.svelte'),
     automations: () => import('./routes/Automations.svelte'),
     settings:    () => import('./routes/Settings.svelte'),
+    archive:     () => import('./routes/ArchiveSettings.svelte'),
     account:     () => import('./routes/AccountSettings.svelte'),
     demo:        () => import('./routes/Demo.svelte'),
     shortcutHelp: () => import('./lib/ShortcutHelp.svelte'),
+  }
+
+  // Warm code only, never records. Ignore swipes and passing over a row.
+  function preload(event) {
+    if (navigator.connection?.saveData || (event.pointerType && event.pointerType !== 'mouse')) return
+    const link = event.target.closest('a[href^="#/"]')
+    if (!link || link.contains(event.relatedTarget)) return
+    const key = link.hash.slice(2).split(/[/?]/, 1)[0]
+    const target = key === 'inbox' ? 'documents'
+      : key === 'settings' && link.hash.includes('tab=archive') ? 'archive' : key
+    if (!Object.hasOwn(lazyRoutes, target)) return
+    const load = lazyRoutes[target]
+    function warm() {
+      // Lazy owns the visible error and reload link if the import fails.
+      load().catch(() => {})
+    }
+    if (event.type === 'focusin') warm()
+    else setTimeout(() => { if (link.matches(':hover')) warm() }, 80)
   }
 
   let mobileNavOpen = $state(false)
@@ -556,7 +575,7 @@
   ])
 </script>
 
-<svelte:window onkeydown={onKey}
+<svelte:window onkeydown={onKey} onpointerover={preload} onfocusin={preload}
   ondragenter={(e) => { if (scopeReady && e.dataTransfer?.types?.includes('Files') && page !== 'upload') { e.preventDefault(); dragDepth++ } }}
   ondragleave={() => (dragDepth = Math.max(0, dragDepth - 1))}
   ondragover={(e) => { if (dragDepth > 0) e.preventDefault() }}
@@ -609,7 +628,8 @@
       {#if scopeReady}
       <nav class="nav">
         {#each nav as n}
-          <a href={filingHref(n.hash)} class:on={page === n.key} onclick={() => (mobileNavOpen = false)}>
+          <a href={filingHref(n.hash)} class:on={page === n.key} aria-current={page === n.key ? 'page' : undefined}
+             onclick={() => (mobileNavOpen = false)}>
             <Icon name={n.ico} />{n.label}
             {#if n.key === 'inbox' && inboxCount > 0}<span class="badge">{inboxCount}</span>{/if}
             {#if n.key === 'tasks' && ((st?.pending_approvals ?? 0) + (canReviewIntelligence ? (st?.pending_intelligence ?? 0) : 0)) > 0}<span class="badge">{(st?.pending_approvals ?? 0) + (canReviewIntelligence ? (st?.pending_intelligence ?? 0) : 0)}</span>{/if}
@@ -758,7 +778,7 @@
           {/if}
         {:else if page === 'dashboard'}<Lazy load={lazyRoutes.dashboard} props={{ st, statsError, inboxCategory, taxonomyLoaded, taxonomyError, recent: recentDocs, recentError, onRetryRecent: loadRecentDocuments, setupNeeded, setupError, onRetrySetup: refreshSetupState, canViewDates: canViewCalendar }} />
         {:else if page === 'documents'}<Lazy load={lazyRoutes.documents} props={{ notify: scopedNotify, jdCategories, canAskArchive: chatEnabled && canUseArchiveChat, canReviewIntelligence, onAskDocuments: askSelectedDocuments, onScopeChange: publishChatScope }} />
-        {:else if page === 'doc' && documentID}<Lazy load={lazyRoutes.detail} props={{ id: documentID, notify: scopedNotify, jdCategories, canViewDates: canViewCalendar }} />
+        {:else if page === 'doc' && documentID}<Lazy load={lazyRoutes.doc} props={{ id: documentID, notify: scopedNotify, jdCategories, canViewDates: canViewCalendar }} />
         {:else if page === 'inbox'}<Lazy load={lazyRoutes.documents} props={{ notify: scopedNotify, inbox: inboxCategory, inboxMode: true, taxonomyLoaded, jdCategories, canAskArchive: chatEnabled && canUseArchiveChat, canReviewIntelligence, onAskDocuments: askSelectedDocuments, onScopeChange: publishChatScope }} />
         {:else if page === 'search'}<Lazy load={lazyRoutes.search} props={{ onScopeChange: publishChatScope }} />
         {:else if page === 'tasks'}<Lazy load={lazyRoutes.tasks} props={{ notify: scopedNotify, onCount: pollStats, canReviewIntelligence, canManageJobs: session.user?.role === 'admin' }} />
@@ -767,7 +787,7 @@
           <div class="upload-wrap">
             <Lazy load={lazyRoutes.upload} props={{ initialFiles: uploadFiles, onInitialFilesConsumed: () => (uploadFiles = []) }} />
           </div>
-        {:else if page === 'settings'}<Lazy load={lazyRoutes.settings} props={{ notify: scopedNotify, accountNotify: notify, initialTab: route.query.get('tab'), initialSection: route.query.get('section'), initialPeople: route.query.get('people'), initialMetadata: route.query.get('metadata'), setupNeeded, setupError, onRetrySetup: refreshSetupState, onTaxonomyChanged: handleArchiveTaxonomyChanged }} />
+        {:else if page === 'settings'}<Lazy load={lazyRoutes.settings} props={{ loadArchive: lazyRoutes.archive, notify: scopedNotify, accountNotify: notify, initialTab: route.query.get('tab'), initialSection: route.query.get('section'), initialPeople: route.query.get('people'), initialMetadata: route.query.get('metadata'), setupNeeded, setupError, onRetrySetup: refreshSetupState, onTaxonomyChanged: handleArchiveTaxonomyChanged }} />
         {:else if page === 'trash'}<Lazy load={lazyRoutes.trash} props={{ notify: scopedNotify }} />
         {:else if page === 'views'}<Lazy load={lazyRoutes.views} props={{ notify: scopedNotify, canShare: canShareViews, startCreate: route.query.get('new') === '1', createQuery: route.query.get('q') || '', createDocumentIDs: route.query.get('ids') || '', jdCategories }} />
         {:else if page === 'calendar'}

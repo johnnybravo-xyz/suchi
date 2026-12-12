@@ -464,7 +464,11 @@ textarea.input { resize: vertical; font-family: ui-monospace, monospace; font-si
   background: var(--danger-soft); color: var(--danger);
   border-radius: var(--r-sm); padding: 10px 14px; font-size: .86rem; margin-bottom: 12px;
 }
-.skel { animation: pulse 1.4s ease-in-out infinite; background: var(--surface-2); border-radius: 6px; height: 14px; }
+.skel {
+  animation: wait-for-load 100ms step-end backwards, pulse 1.4s 100ms ease-in-out infinite;
+  background: var(--surface-2); border-radius: 6px; height: 14px;
+}
+@keyframes wait-for-load { from { opacity: 0; } }
 @keyframes pulse { 50% { opacity: .45; } }
 
 .pager { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 16px 0 4px; color: var(--muted); font-size: .84rem; }

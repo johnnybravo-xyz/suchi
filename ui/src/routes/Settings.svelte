@@ -7,15 +7,10 @@
   import AccountSettings from './AccountSettings.svelte'
   import Lazy from '../lib/Lazy.svelte'
 
-  const loadArchive = () => import('./ArchiveSettings.svelte')
-
-  let { notify, accountNotify, initialTab = '', initialSection = '', initialPeople = '', initialMetadata = '', setupNeeded = false, setupError = false, onRetrySetup, onTaxonomyChanged } = $props()
+  let { loadArchive, notify, accountNotify, initialTab = '', initialSection = '', initialPeople = '', initialMetadata = '', setupNeeded = false, setupError = false, onRetrySetup, onTaxonomyChanged } = $props()
 
   const isAdmin = $derived(session.user?.role === 'admin')
   const archiveSelected = $derived(isAdmin && initialTab === 'archive')
-  async function taxonomyChanged() {
-    await onTaxonomyChanged?.()
-  }
 
   const setupNeedsAttention = $derived(isAdmin && setupNeeded)
 </script>
@@ -23,8 +18,8 @@
 <div class="content-narrow settings-page">
   {#if isAdmin}
     <nav class="settings-tabs" aria-label={translate("settings.settingsAreas")}>
-      <a class:on={!archiveSelected} href={filingHref("#/settings")}>{translate("settings.myAccount")}</a>
-      <a class:on={archiveSelected} href={filingHref("#/settings?tab=archive")}>{translate("settings.archiveConfiguration")}</a>
+      <a class:on={!archiveSelected} aria-current={!archiveSelected ? 'page' : undefined} href={filingHref("#/settings")}>{translate("settings.myAccount")}</a>
+      <a class:on={archiveSelected} aria-current={archiveSelected ? 'page' : undefined} href={filingHref("#/settings?tab=archive")}>{translate("settings.archiveConfiguration")}</a>
     </nav>
   {/if}
 
@@ -35,7 +30,7 @@
 
   {#if archiveSelected}
     <div class="archive-slot">
-      <Lazy load={loadArchive} props={{ notify, initialSection, initialPeople, initialMetadata, onTaxonomyChanged: taxonomyChanged }} />
+      <Lazy load={loadArchive} props={{ notify, initialSection, initialPeople, initialMetadata, onTaxonomyChanged }} />
     </div>
   {:else}
     <AccountSettings {notify} {accountNotify} />

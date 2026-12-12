@@ -649,9 +649,8 @@
   }
 
   $effect(() => { if (!inboxMode) void loadFacets() })
-  const listQuery = $derived(route.query.toString())
   $effect(() => {
-    listQuery
+    route.query
     inbox?.id
     taxonomyLoaded
     untrack(() => void load({ reset: true }))

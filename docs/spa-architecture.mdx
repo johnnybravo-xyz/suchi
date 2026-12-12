@@ -121,6 +121,12 @@ done
 `router.svelte.js` owns hash state; `App.svelte` chooses routes and persistent
 navigation. Screens support reload, Back/Forward and narrow layouts through this
 router, without a second navigation registry.
+`go()` publishes the route immediately; the later hash event restores the
+history entry's scroll position without restarting route reads. On keyboard
+focus or a brief mouse hover, the shell can start the matching dynamic import.
+This never mounts a screen or requests its data. Touch movement and data-saving
+connections skip the hover optimization. The command menu tracks the selected
+item by key, so a late result cannot change the target of Enter.
 
 ### Filing systems and request lifetimes
 

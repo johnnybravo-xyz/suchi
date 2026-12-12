@@ -12,6 +12,15 @@ function parse() {
 }
 
 export const route = $state(parse())
+let currentHash = location.hash
+
+function syncRoute() {
+  // go() publishes immediately. Its later hashchange still owns scroll
+  // restoration but must not restart the same screen's reads.
+  if (currentHash === location.hash) return
+  currentHash = location.hash
+  Object.assign(route, parse())
+}
 
 // The page scrolls inside `.content`, which browsers do not restore on Back.
 // Each history entry gets a key; returning to an entry restores its offset once
@@ -56,7 +65,7 @@ export function scrollMemory(node) {
 enterEntry()
 window.addEventListener('hashchange', () => {
   enterEntry()
-  Object.assign(route, parse())
+  syncRoute()
 })
 
 export function go(hash, { replace = false } = {}) {
@@ -65,5 +74,5 @@ export function go(hash, { replace = false } = {}) {
   // before that event builds on this one instead of the previous query.
   if (replace) history.replaceState(history.state, '', hash)
   else location.hash = hash
-  Object.assign(route, parse())
+  syncRoute()
 }

@@ -8733,6 +8733,24 @@ test('keeps Coming up in place with one line when the next 30 days are empty', a
   await expect(page.locator('.dash-head').filter({ hasText: 'Coming up' }).getByRole('link', { name: 'Calendar', exact: true })).toHaveAttribute('href', '#/calendar')
 })
 
+test('Omnibox keeps the highlighted command when matching documents arrive', async ({ page }) => {
+  await mockAPI(page, { filingTreeChosen: true })
+  let search
+  await page.route('**/api/search/?*', route => { search = route })
+  await page.goto('/#/dashboard')
+  const field = page.getByRole('searchbox', { name: 'Search or run a command' })
+  await field.fill('new view')
+  await field.press('ArrowDown')
+  const command = page.getByRole('option', { name: 'New view', exact: true })
+  await expect(command).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => !!search).toBe(true)
+  await search.fulfill({ json: { count: 1, results: [{ id: 11, title: 'New view receipt' }] } })
+  await expect(page.getByRole('option', { name: 'New view receipt' })).toBeVisible()
+  await expect(command).toHaveAttribute('aria-selected', 'true')
+  await field.press('Enter')
+  await expect(page).toHaveURL(/#\/views\?new=1$/)
+})
+
 test('finds documents, recent documents, views and commands from the Omnibox', async ({ page }) => {
   await mockAPI(page, {
     filingTreeChosen: true,
