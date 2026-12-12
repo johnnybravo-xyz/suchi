@@ -388,6 +388,10 @@
         relatedTab = 'notes'
         return
       }
+      // Mount the preview before competing for connections with the related tabs.
+      loading = false
+      await tick()
+      if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       void loadVersions(documentID, 1, version, scope)
       void loadBacklinks(documentID, 1, version, scope)
       void loadEmailAttachments(documentID, 1, version, scope)

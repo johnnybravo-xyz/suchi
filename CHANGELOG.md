@@ -19,6 +19,8 @@ Notable user-visible changes to Suchi are recorded here.
 - Archive configuration loads editors only when opened. Status badges and
   connected apps no longer wait for unrelated settings. Administrators can
   jump to a settings section by name from the top search box.
+- Find filing categories by name or code in Inbox and Documents. Refreshing
+  a list keeps rows in place, and document previews start before related tabs.
 
 ## [0.6.0] - 2026-11-27
 

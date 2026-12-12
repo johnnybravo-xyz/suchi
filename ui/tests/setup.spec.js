@@ -8531,21 +8531,64 @@ test('undoes Inbox filing from the notice and with the keyboard shortcut', async
     return route.fulfill({ status: 204 })
   })
   await page.goto('/#/inbox')
-  const fileUnder = page.getByRole('combobox', { name: 'File Unfiled receipt under', exact: true })
-
-  await fileUnder.selectOption({ label: '21 Banking' })
+  const fileUnder = page.getByRole('button', { name: 'File Unfiled receipt under', exact: true })
+  const category = page.getByRole('combobox', { name: 'Find a category by code or name' })
+  await fileUnder.click()
+  await expect(category).toBeFocused()
+  await category.fill('bank')
+  await category.press('Enter')
   const notice = page.locator('.topbar .notice')
   await expect(notice).toContainText('Filed')
   await notice.getByRole('button', { name: /Undo/ }).click()
   await expect.poll(() => writes).toEqual([{ jd_category_id: 21 }, { jd_category_id: 49 }])
   await expect(notice).toHaveText('Undone')
 
-  await fileUnder.selectOption({ label: '21 Banking' })
+  await fileUnder.click()
+  await page.getByRole('option', { name: /21 Banking/ }).click()
   await expect(notice.getByRole('button', { name: /Undo/ })).toBeVisible()
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(() => writes.length).toBe(4)
   expect(writes.at(-1)).toEqual({ jd_category_id: 49 })
+})
+
+test('a refused Inbox filing keeps the category search and document available for retry', async ({ page }) => {
+  await mockAPI(page, {
+    filingTreeChosen: true,
+    jdCategories: [
+      { id: 21, code: 21, name: 'Banking', area_code: 20, area_name: 'Money' },
+      { id: 49, code: 49, name: 'Inbox', area_code: 40, area_name: 'System', system: true },
+    ],
+    documents: [{ id: 42, title: 'Receipt', jd_category_id: 49, created_at: 1780000000 }],
+  })
+  await page.route('**/api/documents/42', route => route.fulfill({ status: 403, json: { error: 'Cannot file this receipt' } }))
+  await page.goto('/#/inbox')
+  const trigger = page.getByRole('button', { name: 'File Receipt under' })
+  await trigger.click()
+  const category = page.getByRole('combobox', { name: 'Find a category by code or name' })
+  await category.fill('21')
+  await category.press('Enter')
+  await expect(page.getByRole('alert')).toHaveText('Cannot file this receipt')
+  await expect(category).toHaveValue('21')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(trigger).toBeVisible()
+})
+
+test('refresh keeps the current list and selection until fresh rows arrive', async ({ page }) => {
+  await mockAPI(page, { documents: [{ id: 42, title: 'Receipt', created_at: 1780000000 }] })
+  await page.goto('/#/documents')
+  const selection = page.getByLabel('Select Receipt', { exact: true })
+  await selection.check()
+  let pending
+  await page.route('**/api/documents/?*', route => { pending = route })
+  await page.getByRole('button', { name: 'Refresh documents' }).click()
+  await expect.poll(() => !!pending).toBe(true)
+  await expect(selection).toBeChecked()
+  await pending.fulfill({ json: { results: [{ id: 43, title: 'New receipt', created_at: 1780000000 }], count: 1 } })
+  await expect(page.getByRole('link', { name: 'New receipt' })).toBeVisible()
+  await expect(selection).toHaveCount(0)
+  await expect(page.locator('.bulkbar')).toHaveCount(0)
 })
 
 test('files an Inbox document under its pending suggestion in one click', async ({ page }) => {

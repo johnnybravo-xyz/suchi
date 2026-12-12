@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script>
   import { t as translate } from "../lib/i18n.svelte.js";
-  import { scopedHash as filingHref, systems, captureScope, scopeCurrent } from '../lib/systems.svelte.js'
+  import { scopedHash as filingHref, captureScope, scopeCurrent } from '../lib/systems.svelte.js'
   import { onDestroy, untrack } from 'svelte'
   import { filingSuggestions } from '../lib/suggestions.js'
   import { listDocuments, listTags, listAllTags, listCorrespondents, patchDocument, deleteDocument, restoreDocument, bulkEdit, listTasks, resolveApprovalTask, createShareLink, thumbPath, decryptDocument, decryptBatch, extractIntelligence } from '../lib/api.js'
@@ -29,6 +29,7 @@
   const requestedPage = $derived(Number(route.query.get('page')))
   const page = $derived(Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1)
   let loading = $state(true)
+  let refreshing = $state(false)
   let err = $state('')
   let tags = $state([]), correspondents = $state([])
   let facetError = $state('')
@@ -41,7 +42,7 @@
     const finished = processingBus.finished
     if (finished === seenFinished) return
     seenFinished = finished
-    untrack(() => { if (listsProcessing) void load({ background: true }) })
+    untrack(() => { if (listsProcessing) void load() })
   })
   const fTag = $derived(route.query.get('tags__id__in') || '')
   const fCorr = $derived(route.query.get('correspondents__id__in') || '')
@@ -204,16 +205,26 @@
     } catch (ex) { facetError = ex.message || translate("documents.someDocumentFiltersCouldNotBeLoaded") }
   }
 
-  async function load({ background = false } = {}) {
+  async function load({ reset = false } = {}) {
+    if (disposed) return
     const version = ++loadVersion
     activeController?.abort()
     activeController = undefined
-    if (!background) loading = true
+    refreshing = !reset
+    if (reset) {
+      clearSel()
+      loading = true
+      docs = []
+      count = 0
+      filingDoc = null
+    }
     err = ''
     if (inboxMode && !inbox?.id) {
       docs = []
+      clearSel()
       count = 0
       loading = !taxonomyLoaded
+      refreshing = false
       if (taxonomyLoaded) err = translate("documents.theInboxIsUnavailable")
       return
     }
@@ -256,15 +267,25 @@
         return
       }
       if (inboxMode) void loadSuggestions(version)
-      const visibleIDs = new Set(docs.map((document) => document.id))
-      const visibleSelection = new Set([...sel].filter((id) => visibleIDs.has(id)))
-      if (sel.size && !visibleSelection.size) clearSel()
-      else sel = visibleSelection
+      if (filingDoc && !docs.some(d => d.id === filingDoc.id)) filingDoc = null
+      if (sel.size) {
+        const visibleSelection = new Set(docs.filter(d => sel.has(d.id)).map(d => d.id))
+        if (!visibleSelection.size) clearSel()
+        else sel = visibleSelection
+      }
+      lastIdx = Math.min(lastIdx, docs.length - 1)
     } catch (ex) {
-      if (version === loadVersion) err = ex.message || translate("documents.couldNotLoadDocuments")
+      if (version === loadVersion) {
+        err = ex.message || translate("documents.couldNotLoadDocuments")
+        if (ex.status === 401 || ex.status === 403) {
+          docs = []
+          clearSel()
+          filingDoc = null
+        }
+      }
     } finally {
       if (activeController === controller) activeController = undefined
-      if (version === loadVersion) loading = false
+      if (version === loadVersion) loading = refreshing = false
     }
   }
 
@@ -286,33 +307,45 @@
     return category ? `${category.code} ${category.name}` : suggestion.label
   }
 
-  async function acceptSuggestion(doc, suggestion) {
+  let filingDoc = $state(null)
+  let filingError = $state('')
+  const filingBusy = $derived(filingDoc && accepting.has(filingDoc.id))
+  const filingChoices = $derived(jdCategories.map(c => ({
+    id: c.id, name: `${c.code} ${c.name}`, slug: c.area_name,
+  })))
+  function openFiling(doc) {
+    filingError = ''
+    filingDoc = doc
+  }
+  function showFiling(dialog) {
+    dialog.showModal()
+    dialog.querySelector('input').focus()
+    return { destroy: () => dialog.close() }
+  }
+  async function file(doc, category, suggestion) {
     const previous = doc.jd_category_id
+    if (!suggestion) filingError = ''
     accepting = new Set([...accepting, doc.id])
     try {
-      await resolveApprovalTask(suggestion.taskID, { choice: 'apply' })
-      await load()
-      notify?.(translate("documents.filedUnderValue", { category: suggestionLabel(suggestion) }), { undo: async () => {
+      if (suggestion) await resolveApprovalTask(suggestion.taskID, { choice: 'apply' })
+      else await patchDocument(doc.id, { jd_category_id: category.id })
+      if (disposed) return false
+      if (filingDoc === doc) filingDoc = null
+      const label = suggestion ? suggestionLabel(suggestion) : category.name
+      notify?.(translate("documents.filedUnderValue", { category: label }), { undo: async () => {
         await patchDocument(doc.id, { jd_category_id: previous })
         await load()
       } })
+      await load()
+      return true
     } catch (ex) {
-      notify?.(ex.message || translate("documents.couldNotFileIt"))
+      const message = ex.message || translate("documents.couldNotFileIt")
+      if (filingDoc === doc) filingError = message
+      else notify?.(message)
+      return false
     } finally {
       accepting = new Set([...accepting].filter(id => id !== doc.id))
     }
-  }
-
-  async function fileTo(doc, jdId) {
-    const previous = doc.jd_category_id
-    try {
-      await patchDocument(doc.id, { jd_category_id: Number(jdId) })
-      await load()
-      notify?.(translate("documents.filed"), { undo: async () => {
-        await patchDocument(doc.id, { jd_category_id: previous })
-        await load()
-      } })
-    } catch (ex) { notify?.(ex.message || translate("documents.couldNotFileIt")) }
   }
   let trashRequest = $state(null)
   let trashBusy = $state(false)
@@ -408,12 +441,12 @@
       const failed = ids.length - applied
       if (failed) {
         bulkTagError = plural("documents.addedTagCountFailed", applied, { name: tag.name, failed })
-        await load({ background: true })
+        await load()
         return false
       }
       clearSel()
       notify?.(plural("documents.addedTagCount", applied, { name: tag.name }))
-      await load({ background: true })
+      await load()
       return true
     } catch (ex) {
       if (bulkTagCurrent(version, scope, path, query, user))
@@ -615,19 +648,22 @@
     }
   }
 
-  loadFacets()
+  $effect(() => { if (!inboxMode) void loadFacets() })
+  const listQuery = $derived(route.query.toString())
   $effect(() => {
-    uploadBus.revision
-    systems.generation
-    route.path
-    route.query.toString()
-    // clearSel reads bulk state; tracking it would re-clear the selection
-    // whenever a bulk edit finishes.
-    untrack(clearSel)
-    load()
+    listQuery
+    inbox?.id
+    taxonomyLoaded
+    untrack(() => void load({ reset: true }))
+  })
+  let seenUpload = uploadBus.revision
+  $effect(() => {
+    if (seenUpload === uploadBus.revision) return
+    seenUpload = uploadBus.revision
+    untrack(() => void load())
   })
   $effect(() => {
-    const fn = () => { if (document.visibilityState === 'visible') load({ background: true }) }
+    const fn = () => { if (document.visibilityState === 'visible') load() }
     document.addEventListener('visibilitychange', fn)
     return () => document.removeEventListener('visibilitychange', fn)
   })
@@ -825,7 +861,8 @@
           <button class:on={view === 'list'} onclick={() => setView('list')}>{translate("documents.list")}</button>
           <button class:on={view === 'grid'} onclick={() => setView('grid')}>{translate("documents.grid")}</button>
         </span>
-        <button class="btn sm document-refresh" onclick={load} title={translate("documents.refresh")} aria-label={translate("documents.refreshDocuments")}><Icon name="refresh" size={13} /></button>
+        <button class="btn sm document-refresh" onclick={() => load()} disabled={refreshing} aria-busy={refreshing}
+                title={translate("documents.refresh")} aria-label={translate("documents.refreshDocuments")}><Icon name="refresh" size={13} /></button>
         <select class="input" aria-label={translate("documents.sortDocuments")} value={ordering} onchange={(e) => setRouteFilter('ordering', e.target.value === '-created_at' ? '' : e.target.value)}>
           <option value="-created_at">{translate("documents.newestFirst")}</option>
           <option value="created_at">{translate("documents.oldestFirst")}</option>
@@ -855,7 +892,7 @@
 
 {#if loading}
   <div class="index">{#each Array(6) as _}<div class="irow"><div class="skel" style="width:60%"></div></div>{/each}</div>
-{:else if docs.length === 0}
+{:else if docs.length === 0 && !err}
   <div class="empty">
     <Icon name={inboxMode ? 'inbox' : 'docs'} size={56} />
     {#if inboxMode}
@@ -866,7 +903,7 @@
       <b>{translate("documents.noDocumentsMatch")}</b><span>{translate("documents.clearAFilterOr")} <a href={filingHref("#/upload")}>{translate("documents.uploadTheFirstOne")}</a>.</span>
     {/if}
   </div>
-{:else}
+{:else if docs.length}
   {#if view === 'grid' && !inboxMode}
     <div class="dgrid">
       {#each docs as d, i (d.id)}
@@ -935,26 +972,20 @@
           {:else if inboxMode && jdCategories.length}
             {@const suggestion = filingByDocument.get(d.id)}
             {#if suggestion}
-              <button class="btn sm suggested-filing" disabled={accepting.has(d.id)} onclick={() => acceptSuggestion(d, suggestion)}
+              <button class="btn sm suggested-filing" disabled={accepting.has(d.id)} onclick={() => file(d, null, suggestion)}
                       aria-label={translate("documents.fileValueUnderSuggested", { id: d.title || 'document ' + d.id, category: suggestionLabel(suggestion) })}
                       title={translate("documents.suggestedFiling")}>
                 <Icon name="check" size={12} />{suggestionLabel(suggestion)}
               </button>
             {/if}
-            <select class="input" style="padding:3px 8px;font-size:.76rem;max-width:150px"
-                    aria-label={translate("documents.fileValueUnder", { "id": d.title || 'document ' + d.id })}
-                    onchange={(e) => { if (e.target.value) fileTo(d, e.target.value) }}>
-              <option value="">{translate("documents.fileUnder")}</option>
-              {#each jdCategories as c}<option value={c.id}>{c.code} {c.name}</option>{/each}
-            </select>
+            <button class="btn sm" aria-haspopup="dialog" disabled={accepting.has(d.id)}
+                    aria-label={translate("documents.fileValueUnder", { id: d.title || translate("documents.documentNumber", { id: d.id }) })}
+                    onclick={() => openFiling(d)}>{translate("documents.fileUnder")}</button>
           {:else}
             <span class="hoveracts" role="group" aria-label={translate("documents.quickActionsForValue", { "id": d.title || 'document ' + d.id })}>
-              <select class="input" style="padding:2px 6px;font-size:.72rem;max-width:130px"
-                      aria-label={translate("documents.refileValue", { "id": d.title || 'document ' + d.id })}
-                      onchange={(e) => { if (e.target.value) fileTo(d, e.target.value) }}>
-                <option value="">{translate("documents.refile")}</option>
-                {#each jdCategories as c}<option value={c.id}>{c.code} {c.name}</option>{/each}
-              </select>
+              <button class="btn sm" aria-haspopup="dialog" disabled={!jdCategories.length || accepting.has(d.id)}
+                      aria-label={translate("documents.refileValue", { id: d.title || translate("documents.documentNumber", { id: d.id }) })}
+                      onclick={() => openFiling(d)}>{translate("documents.refile")}</button>
               <button class="btn sm danger" title={translate("documents.trash")} aria-label={translate("documents.trashValue", { "id": d.title || `document ${d.id}` })}
                       onclick={() => (trashRequest = { kind: 'one', doc: d })}>
                 <Icon name="trash" size={12} /></button>
@@ -984,6 +1015,22 @@
       </div>
     </nav>
   {/if}
+{/if}
+
+{#if filingDoc}
+  <dialog class="modal filing-dialog" use:showFiling aria-labelledby="filing-title"
+          oncancel={event => { event.preventDefault(); if (!filingBusy) filingDoc = null }}>
+    <div class="modal-head">
+      <h3 id="filing-title">{translate(inboxMode ? "documents.fileValueUnder" : "documents.refileValue", {
+        id: filingDoc.title || translate("documents.documentNumber", { id: filingDoc.id }),
+      })}</h3>
+      <button class="btn sm" disabled={filingBusy} onclick={() => (filingDoc = null)} aria-label={translate("common.close")}><Icon name="x" size={14} /></button>
+    </div>
+    {#if filingError}<div class="err" role="alert">{filingError}</div>{/if}
+    <TypeaheadPicker inline items={filingChoices} disabled={filingBusy} menuId="filing-options"
+                     label={translate("documents.findCategory")} placeholder={translate("documents.findCategory")}
+                     emptyText={translate("documents.noCategoriesFound")} onChoose={category => file(filingDoc, category)} />
+  </dialog>
 {/if}
 
 {#if trashRequest}

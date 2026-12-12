@@ -26,7 +26,10 @@ briefly falling back to all documents.
 
 Document result containers are noninteractive. Each has one title-labelled
 document link plus sibling selection and quick-action controls; per-row filing
-controls include the document title in their accessible names. A bounded footer
+controls include the document title in their accessible names. A single native
+dialog mounts the searchable category picker on demand. Refresh retains the
+current rows until their replacement arrives; new filters, pages and filing
+scopes start with an empty list. A bounded footer
 fits mobile. Invalid/out-of-range pages use `go(hash, { replace: true })` to sync
 route state without creating Back-button loops. Verify with:
 `cd ui && bun run e2e --grep 'document pagination|document controls|mobile document filters|active share links'`.
@@ -108,7 +111,7 @@ Verify the ASN editor, projection chips, and split-upload receipt with
 `DocumentDetail.svelte` owns similar-document results, version history,
 replacement upload, attributed exact-revision notes, typed custom fields,
 outgoing references, and backlinks for one route generation. Those reads load
-concurrently and every late response checks the document/account/system
+concurrently after the preview mounts and every late response checks the document/account/system
 generation. Notes use optimistic screen-local create/update/delete state only
 after server success. Similar documents, links, versions, and notes share one
 screen-local tab card, with Notes last; Trash skips the first three reads and

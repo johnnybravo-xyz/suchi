@@ -735,12 +735,21 @@ textarea.input { resize: vertical; font-family: ui-monospace, monospace; font-si
 .grid-document-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .gmeta .title { font-size: .84rem; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gmeta .sub { color: var(--muted); font-size: .8rem; }
-.hoveracts { display: none; gap: 6px; align-items: center; }
+.hoveracts { display: inline-flex; gap: 6px; align-items: center; }
 @media (hover: hover) and (pointer: fine) {
-  .irow.hoverable:hover .hoveracts,
-  .irow.hoverable:focus-within .hoveracts { display: inline-flex; }
+  .irow.hoverable:not(:hover):not(:focus-within) .hoveracts { visibility: hidden; }
 }
-/* the timestamp never hides; actions slide in beside it */
+@media (max-width: 700px) {
+  .document-row { padding: 10px; gap: 8px; }
+  .document-row-link { gap: 7px; }
+  .document-row:not(:has(.suggested-filing)) .end { flex-direction: column; gap: 3px; align-items: end; }
+  .document-row .end > .sub { font-size: .7rem; }
+  .hoveracts .btn.danger { display: none; }
+}
+.modal.filing-dialog { width: min(440px, 94vw); margin: auto; color: var(--ink); background: var(--surface); }
+.filing-dialog h3 { overflow-wrap: anywhere; }
+.filing-dialog .modal-head { gap: 12px; }
+.filing-dialog::backdrop { background: rgba(0, 0, 0, .45); }
 
 /* ---------- modals / admin / locked ---------- */
 .modal-veil { position: fixed; inset: 0; z-index: 85; background: color-mix(in srgb, var(--ink) 28%, transparent); display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; }
