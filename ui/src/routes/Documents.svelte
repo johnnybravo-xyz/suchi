@@ -21,8 +21,21 @@
   import ShareLinkForm from '../lib/ShareLinkForm.svelte'
   import ISODateInput from '../lib/ISODateInput.svelte'
 
-  let { notify, inbox = null, inboxMode = false, taxonomyLoaded = true, jdCategories = [],
+  let { notify, results, openResult, inbox = null, inboxMode = false, taxonomyLoaded = true, jdCategories = [],
         canAskArchive = false, canReviewIntelligence = false, onAskDocuments, onScopeChange } = $props()
+
+  let returning = untrack(() => results)
+  function missingThumbnail(event, doc) {
+    const frame = event.target.parentElement
+    frame.dataset.initial = doc.title?.trim().match(/^./u)?.[0].toLocaleUpperCase() || '#'
+    frame.classList.add('none')
+  }
+
+  function followResult(event, id) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    event.preventDefault()
+    openResult(id, docs, sel)
+  }
 
   let docs = $state([])
   let count = $state(0)
@@ -267,9 +280,16 @@
         return
       }
       if (inboxMode) void loadSuggestions(version)
+      // Restore only IDs still present in the newly authorized response.
+      if (returning && returning.entry === history.state?.scrollKey) {
+        sel = new Set(returning.selected)
+        lastIdx = docs.findIndex(d => d.id === returning.id)
+      }
+      returning = null
       if (filingDoc && !docs.some(d => d.id === filingDoc.id)) filingDoc = null
       if (sel.size) {
-        const visibleSelection = new Set(docs.filter(d => sel.has(d.id)).map(d => d.id))
+        const visibleSelection = new Set()
+        for (const d of docs) if (sel.has(d.id)) visibleSelection.add(d.id)
         if (!visibleSelection.size) clearSel()
         else sel = visibleSelection
       }
@@ -631,20 +651,29 @@
     } finally { bulkDecBusy = false }
   }
 
-  // ---- keyboard: j/k move, x select, Enter open ----
+  // ---- keyboard: j/k move, x select, f file, Enter open ----
   function onKey(e) {
     // Handle modal and popover Escape before ignoring focused inputs.
     if (bulkDecOpen && e.key === 'Escape') { bulkDecOpen = false; return }
     if (dateFilterOpen && e.key === 'Escape') { e.preventDefault(); closeDateFilter(); return }
-    if (e.target.closest('input,select,textarea,button,a') || e.metaKey || e.ctrlKey) return
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing ||
+        e.target.closest('input,select,textarea,button,a,[contenteditable]') ||
+        document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return
     if (e.key === 'j' || e.key === 'k') {
       e.preventDefault()
       lastIdx = Math.min(Math.max(lastIdx + (e.key === 'j' ? 1 : -1), 0), docs.length - 1)
       document.querySelector(`[data-row="${lastIdx}"]`)?.scrollIntoView({ block: 'nearest' })
     } else if (e.key === 'x' && lastIdx >= 0) {
       e.preventDefault(); toggleSel(lastIdx)
-    } else if (e.key === 'Enter' && lastIdx >= 0 && docs[lastIdx]) {
-      go(`#/doc/${docs[lastIdx].id}`)
+    } else if (e.key === 'f' && docs[lastIdx] && jdCategories.length && !bulkBusy) {
+      const doc = docs[lastIdx]
+      if (doc.encryption_state !== 'encrypted' && !accepting.has(doc.id)) {
+        e.preventDefault()
+        openFiling(doc)
+      }
+    } else if (e.key === 'Enter' && docs[lastIdx]) {
+      e.preventDefault()
+      openResult(docs[lastIdx].id, docs, sel)
     }
   }
 
@@ -893,27 +922,40 @@
   <div class="index">{#each Array(6) as _}<div class="irow"><div class="skel" style="width:60%"></div></div>{/each}</div>
 {:else if docs.length === 0 && !err}
   <div class="empty">
-    <Icon name={inboxMode ? 'inbox' : 'docs'} size={56} />
     {#if inboxMode}
+      <span class="inbox-done"><Icon name="inbox" /><span><Icon name="check" /></span></span>
       <b>{translate("documents.inboxZero")}</b><span>{translate("documents.everythingIsFiledNewDocumentsThatNeed")}</span>
-    {:else if fShareLink === 'active'}
-      <b>{translate("documents.noActivelySharedDocuments")}</b><span>{translate("documents.documentsAppearHereWhileOneOfYour")}</span>
     {:else}
-      <b>{translate("documents.noDocumentsMatch")}</b><span>{translate("documents.clearAFilterOr")} <a href={filingHref("#/upload")}>{translate("documents.uploadTheFirstOne")}</a>.</span>
+      <Icon name="docs" size={56} />
+      {#if fShareLink === 'active'}
+        <b>{translate("documents.noActivelySharedDocuments")}</b><span>{translate("documents.documentsAppearHereWhileOneOfYour")}</span>
+      {:else}
+        <b>{translate("documents.noDocumentsMatch")}</b>
+      {/if}
+      {#if activeFilters.length || fQuery || jdFilter || fDocumentIDs}
+        <a class="btn sm" href={filingHref("#/documents")}>{translate("documentDetail.allDocuments")}</a>
+      {:else}
+        <a class="btn primary sm" href={filingHref("#/upload")}>{translate("app.uploadDocuments")}</a>
+      {/if}
     {/if}
   </div>
 {:else if docs.length}
   {#if view === 'grid' && !inboxMode}
     <div class="dgrid">
       {#each docs as d, i (d.id)}
-        <article class="card gcard document-card filing-row" class:selected={sel.has(d.id)}>
+        <article class="card gcard document-card filing-row" data-row={i} class:cursor={i === lastIdx} class:selected={sel.has(d.id)}>
           <!-- The thumbnail repeats the title link for pointers only; keyboard and screen readers use the title link. -->
-          <a class="gthumb" class:blurred={isHighSensitivity(d.sensitivity)} href={filingHref(`#/doc/${d.id}`)} tabindex="-1" aria-hidden="true"><img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" onerror={(e) => e.target.closest('.gthumb').classList.add('none')} /></a>
+          <a class="gthumb" class:blurred={isHighSensitivity(d.sensitivity)} href={filingHref(`#/doc/${d.id}`)}
+             onclick={event => followResult(event, d.id)} tabindex="-1" aria-hidden="true">
+            <img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" decoding="async"
+                 onerror={e => missingThumbnail(e, d)} />
+          </a>
           <span class="gmeta">
             <input type="checkbox" class="rowcheck" checked={sel.has(d.id)} disabled={bulkBusy}
                    onchange={(e) => toggleSel(i, e)}
                    aria-label={translate("documents.selectValue", { "id": d.title || 'document ' + d.id })} />
             <a class="grid-document-link" href={filingHref(`#/doc/${d.id}`)}
+               onclick={event => followResult(event, d.id)}
                aria-label={d.title || translate("documents.documentValue", { "id": d.id })}>
               <span class="grid-document-title">
                 {#if d.archive_serial_number != null}<span class="chip">{translate("common.asnValue", { value: String(d.archive_serial_number) })}</span>{/if}
@@ -939,8 +981,12 @@
                onchange={(e) => toggleSel(i, e)}
                aria-label={translate("documents.selectValue", { "id": d.title || 'document ' + d.id })} />
         <a class="document-row-link" href={filingHref(`#/doc/${d.id}`)}
+           onclick={event => followResult(event, d.id)}
            aria-label={d.title || translate("documents.documentValue", { "id": d.id })}>
-          <span class="rthumb" class:blurred={isHighSensitivity(d.sensitivity)}><img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" onerror={(e) => e.target.closest('.rthumb').classList.add('none')} /></span>
+          <span class="rthumb" class:blurred={isHighSensitivity(d.sensitivity)} aria-hidden="true">
+            <img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" decoding="async" fetchpriority="low"
+                 onerror={e => missingThumbnail(e, d)} />
+          </span>
           <span class="dot {sensDot(d.sensitivity)}" class:accent={!d.sensitivity}></span>
           {#if !singleCategory}<span class="filing-code filing-code-column" title={translate("documents.valueValue2", { "jd_category_name": d.jd_category_name, "jd_area_name": d.jd_area_name })}>{d.jd_address || d.jd_category_code || ''}</span>{/if}
           {#if d.archive_serial_number != null}<span class="chip">{translate("common.asnValue", { value: String(d.archive_serial_number) })}</span>{/if}

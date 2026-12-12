@@ -13,6 +13,7 @@
     { keys: [mod, 'Z'], label: translate("shortcutHelp.undo") },
     { keys: ['J', 'K'], label: translate("shortcutHelp.moveThroughDocuments"), alternatives: true },
     { keys: ['X'], label: translate("shortcutHelp.selectDocument") },
+    { keys: ['F'], label: translate("shortcutHelp.fileDocument") },
     { keys: ['Enter'], label: translate("shortcutHelp.openDocument") },
     { keys: [mod, 'Enter'], label: translate("shortcutHelp.applySuggestion") },
     { keys: ['Esc'], label: translate("shortcutHelp.close") },

@@ -2821,6 +2821,52 @@ test('keeps full-width search above one wide-screen options row', async ({ page 
   expect(firstFilter.y).toBeGreaterThan(searchBox.y)
 })
 
+test('stepping through results returns to the same filters and only still-visible selections', async ({ page }) => {
+  const options = {
+    filingTreeChosen: true,
+    documents: [
+      { id: 43, title: 'First bill', created_at: 1780000000 },
+      { id: 42, title: 'Electricity bill', created_at: 1780000000 },
+      { id: 18, title: 'Water bill', created_at: 1780000000 },
+    ],
+    documentSensitivity: 'restricted',
+  }
+  await mockAPI(page, options)
+  await page.goto('/#/documents?q=bill&ordering=title')
+  await page.getByLabel('Select First bill').check()
+  await page.getByLabel('Select Water bill').check()
+  await page.getByRole('link', { name: 'First bill', exact: true }).click()
+  const previous = page.getByRole('button', { name: 'Previous document' })
+  const next = page.getByRole('button', { name: 'Next document' })
+  await expect(previous).toBeDisabled()
+  const previews = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/preview/')) previews.push(url.pathname)
+  })
+  await page.getByRole('button', { name: 'Reveal preview', exact: true }).click()
+  await expect.poll(() => previews).toEqual(['/preview/43'])
+  await next.click()
+  await expect(page.locator('.title-rename')).toHaveText('Electricity bill')
+  await expect(page.getByRole('button', { name: 'Reveal preview', exact: true })).toBeVisible()
+  await next.click()
+  await expect(page).toHaveURL(/#\/doc\/18$/)
+  await expect(next).toBeDisabled()
+  await previous.click()
+  await expect(page).toHaveURL(/#\/doc\/42$/)
+  options.documents.shift()
+  await page.getByRole('button', { name: 'Back to results' }).click()
+  await expect(page).toHaveURL(/#\/documents\?q=bill&ordering=title$/)
+  await expect(page.getByLabel('Select Water bill')).toBeChecked()
+  await expect(page.locator('.bulkbar')).toContainText('1 selected')
+  await expect(page.getByText('First bill')).toHaveCount(0)
+  await expect(page.locator('.document-row.cursor')).toContainText('Electricity bill')
+  expect(previews).toEqual(['/preview/43'])
+  await page.goto('/#/doc/18')
+  await expect(page.getByRole('link', { name: 'All documents' })).toBeVisible()
+  await expect(previous).toHaveCount(0)
+})
+
 test('document pagination survives detail navigation, history and reload', async ({ page }, testInfo) => {
   await mockAPI(page, { documentsCount: 743 })
   await page.route('**/api/documents/?*', route => {
@@ -8550,6 +8596,47 @@ test('undoes Inbox filing from the notice and with the keyboard shortcut', async
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(() => writes.length).toBe(4)
   expect(writes.at(-1)).toEqual({ jd_category_id: 49 })
+})
+
+test('keyboard filing follows the highlighted Inbox row, not a locked document or a text field', async ({ page }) => {
+  const options = {
+    filingTreeChosen: true,
+    jdCategories: [
+      { id: 21, code: 21, name: 'Banking', area_name: 'Money', area_code: 20 },
+      { id: 49, code: 49, name: 'Inbox', area_name: 'System', area_code: 40, system: true },
+    ],
+    documents: [
+      { id: 1, title: 'Locked', encryption_state: 'encrypted', created_at: 1780000000 },
+      { id: 2, title: 'Statement', jd_category_id: 49, created_at: 1780000000 },
+      { id: 3, title: 'Invoice', jd_category_id: 49, created_at: 1780000000 },
+    ],
+  }
+  await mockAPI(page, options)
+  const writes = []
+  await page.route('**/api/documents/2', route => {
+    writes.push(route.request().postDataJSON())
+    options.documents.splice(1, 1)
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/#/inbox')
+  await expect(page.getByLabel('Select Statement')).toBeVisible()
+  await page.keyboard.press('j')
+  await page.keyboard.press('f')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.keyboard.press('j')
+  await page.keyboard.press('f')
+  const picker = page.getByRole('dialog', { name: 'File Statement under' })
+  const field = picker.getByRole('combobox')
+  await expect(field).toBeFocused()
+  await field.press('f')
+  await expect(field).toHaveValue('f')
+  await field.fill('money')
+  await field.press('ArrowDown')
+  await field.press('Enter')
+  await expect(page.locator('.document-row.cursor')).toContainText('Invoice')
+  expect(writes).toEqual([{ jd_category_id: 21 }])
+  await page.keyboard.press('f')
+  await expect(page.getByRole('dialog', { name: 'File Invoice under' })).toBeVisible()
 })
 
 test('a refused Inbox filing keeps the category search and document available for retry', async ({ page }) => {

@@ -29,7 +29,11 @@ document link plus sibling selection and quick-action controls; per-row filing
 controls include the document title in their accessible names. A single native
 dialog mounts the searchable category picker on demand. Refresh retains the
 current rows until their replacement arrives; new filters, pages and filing
-scopes start with an empty list. A bounded footer
+scopes start with an empty list. The shell retains only the originating
+history key, visible IDs, cursor and selected IDs for an open result. Previous
+and Next replace the detail entry, so Back returns to the original list.
+Restoration intersects selection with fresh list results. Changing account or
+filing scope discards this context. A bounded footer
 fits mobile. Invalid/out-of-range pages use `go(hash, { replace: true })` to sync
 route state without creating Back-button loops. Verify with:
 `cd ui && bun run e2e --grep 'document pagination|document controls|mobile document filters|active share links'`.

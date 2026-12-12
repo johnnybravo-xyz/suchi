@@ -25,7 +25,8 @@
   import { canExportCalendarDate, downloadCalendarDate } from '../lib/calendarExport.js'
   import { parseDocumentReference } from '../lib/documentReferences.js'
 
-  let { id, notify, jdCategories = [], canViewDates = false } = $props()
+  let { id, results, openResult, notify, jdCategories = [], canViewDates = false } = $props()
+  const position = $derived(results?.id === Number(id) ? results.ids.indexOf(Number(id)) : -1)
 
   let doc = $state(null)
   let versionHistory = $state({ count: 0, results: [], head_id: null, can_upload: false, next: null, previous: null })
@@ -1474,7 +1475,8 @@
         await restoreDocument(trashedID)
         go(back)
       } })
-      go('#/documents')
+      if (position >= 0) history.back()
+      else go('#/documents')
     } catch (ex) {
       if (!disposed && version === loadVersion) notify?.(ex.message || translate("documentDetail.couldNotDelete"))
     } finally {
@@ -1513,7 +1515,8 @@
     }
   }
 
-  $effect(() => {
+  // Never render the next preview URL with the previous document's Reveal state.
+  $effect.pre(() => {
     if (id === loadedID) return
     loadedID = id
     untrack(() => { revealed = false; accessOpen = false; void load() })
@@ -1552,7 +1555,20 @@
 {/snippet}
 <div class="document-view">
 <div class="toolbar">
-  <a class="btn sm" href={filingHref(trashed ? '#/trash' : '#/documents')}><Icon name="left" size={13} /> {trashed ? translate("documentDetail.backToTrash") : translate("documentDetail.allDocuments")}</a>
+  {#if position >= 0}
+    <button class="btn sm" onclick={() => history.back()}><Icon name="left" size={13} />{translate("documentDetail.backToResults")}</button>
+    {#if results.ids.length > 1}
+      <div class="result-navigation">
+        <button class="btn sm" disabled={position === 0} onclick={() => openResult(results.ids[position - 1])}
+                aria-label={translate("documentDetail.previousDocument")} title={translate("documentDetail.previousDocument")}><Icon name="left" size={15} /></button>
+        <span aria-live="polite">{translate("documentDetail.resultPosition", { position: position + 1, count: results.ids.length })}</span>
+        <button class="btn sm" disabled={position === results.ids.length - 1} onclick={() => openResult(results.ids[position + 1])}
+                aria-label={translate("documentDetail.nextDocument")} title={translate("documentDetail.nextDocument")}><Icon name="chev" size={15} /></button>
+      </div>
+    {/if}
+  {:else}
+    <a class="btn sm" href={filingHref(trashed ? '#/trash' : '#/documents')}><Icon name="left" size={13} /> {trashed ? translate("documentDetail.backToTrash") : translate("documentDetail.allDocuments")}</a>
+  {/if}
   <span class="spacer" style="flex:1"></span>
   {#if doc}
     {#if highSensitivity}
@@ -2605,6 +2621,14 @@
 
 <style>
   .document-view { min-height:100%; }
+  .result-navigation {
+    display: inline-flex; align-items: center; gap: 8px; color: var(--muted);
+    font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .result-navigation .btn { padding: 6px; }
+  @media (pointer: coarse) {
+    .result-navigation .btn { padding: 11px; }
+  }
   .detail-sidebar { display:flex; flex-direction:column; gap:14px; }
   .detail-sidebar > .card { flex:none; }
   @media (min-width: 1001px) {

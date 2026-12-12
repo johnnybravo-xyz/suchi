@@ -23,6 +23,9 @@ Notable user-visible changes to Suchi are recorded here.
   a list keeps rows in place, and document previews start before related tabs.
 - Navigation starts loading screen code on hover or focus. Late search
   results no longer move the keyboard selection to another command or document.
+- Press **F** to file the highlighted document. Step through results from
+  detail, then return to the same page and selection. Filing confirmations,
+  keyboard focus and mobile settings are easier to see.
 
 ## [0.6.0] - 2026-11-27
 

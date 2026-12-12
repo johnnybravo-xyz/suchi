@@ -262,11 +262,12 @@
     .archive-rail a { flex: none; min-height: 40px; white-space: nowrap; }
   }
   @media (max-width: 680px) {
-    .archive-content { padding: 16px; padding-inline-end: 28px; }
+    .archive-content { padding: 12px; }
     .configuration-groups { grid-template-columns: 1fr; }
     .archive-intro { align-items: flex-start; flex-direction: column; }
-    .configuration-row { grid-template-columns: 32px minmax(0, 1fr) auto; }
-    .configuration-row .status { display: none; }
+    .configuration-row { grid-template-columns: 32px minmax(0, 1fr) auto; min-height: 88px; row-gap: 4px; }
+    .configuration-row .status { grid-column: 2; justify-self: start; }
+    .configuration-row > :global(svg) { grid-area: 1 / 3; }
     .section-intro { align-items: flex-start; flex-direction: column; }
     .section-intro > span { text-align: left; }
     .handoff-card { grid-template-columns:42px minmax(0,1fr) }

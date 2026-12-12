@@ -59,4 +59,9 @@
   .archive-body > :global(.setup-reminder) { margin-bottom:18px }
   .archive-slot { flex:1;min-height:0 }
   .build-info { flex:none;padding:16px 0 0;color:var(--muted);font-size:.78rem;overflow-wrap:anywhere }
+  @media (max-width: 680px) {
+    .settings-tabs { margin-bottom: 14px; }
+    .settings-tabs a { padding: 10px 8px; }
+    .account-body, .archive-body { padding-inline-end: 2px; }
+  }
 </style>

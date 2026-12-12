@@ -53,6 +53,17 @@
     else setTimeout(() => { if (link.matches(':hover')) warm() }, 80)
   }
 
+  // Only the page that opened detail, never document records or titles.
+  let results = $state.raw(null)
+  function openResult(id, docs, selection) {
+    if (docs) {
+      results = { id, ids: docs.map(d => d.id), selected: [...selection], entry: history.state?.scrollKey }
+    } else {
+      results = { ...results, id }
+    }
+    go(`#/doc/${id}`, { replace: !docs })
+  }
+
   let mobileNavOpen = $state(false)
   let shortcutsOpen = $state(false)
   let sidebarCollapsed = $state(false)
@@ -458,6 +469,7 @@
     // An undo belongs to the scope it was offered in; plain messages, such
     // as an account notice shown while systems load, may stay.
     if (notice?.undo) notify('')
+    results = null
     jdTree = []
     inboxCategory = null
     taxonomyLoaded = false
@@ -518,6 +530,7 @@
       mobileNavOpen = false
       if (visibleChatScope?.path !== path) visibleChatScope = null
       if (!uploadRoute) uploadFiles = []
+      if (results && path !== `/doc/${results.id}` && history.state?.scrollKey !== results.entry) results = null
     })
   })
   const page = $derived(route.parts[0] || 'dashboard')
@@ -704,11 +717,12 @@
           <div class="notice" role="status" aria-live="polite" aria-atomic="true"
                onmouseenter={() => holdNotice(true)} onmouseleave={() => holdNotice(false)}
                onfocusin={() => holdNotice(true)} onfocusout={() => holdNotice(false)}>
-            <span class="notice-message">{notice.message}</span>
+            {#if notice.undo}<Icon name="check" size={16} />{/if}
+            <span class="notice-message" title={notice.message}>{notice.message}</span>
             {#if notice.undo}
               <button class="btn sm notice-undo" disabled={notice.busy} onclick={undoNotice}
                       aria-keyshortcuts={undoShortcut === '⌘Z' ? 'Meta+Z' : 'Control+Z'}>
-                {translate("app.undo")}<kbd>{undoShortcut}</kbd>
+                {notice.busy ? translate("common.working") : translate("app.undo")}<kbd>{undoShortcut}</kbd>
               </button>
             {/if}
           </div>
@@ -777,9 +791,14 @@
             <Lazy load={lazyRoutes.account} props={{ notify: scopedNotify, accountNotify: notify, profileOnly: true }} />
           {/if}
         {:else if page === 'dashboard'}<Lazy load={lazyRoutes.dashboard} props={{ st, statsError, inboxCategory, taxonomyLoaded, taxonomyError, recent: recentDocs, recentError, onRetryRecent: loadRecentDocuments, setupNeeded, setupError, onRetrySetup: refreshSetupState, canViewDates: canViewCalendar }} />
-        {:else if page === 'documents'}<Lazy load={lazyRoutes.documents} props={{ notify: scopedNotify, jdCategories, canAskArchive: chatEnabled && canUseArchiveChat, canReviewIntelligence, onAskDocuments: askSelectedDocuments, onScopeChange: publishChatScope }} />
-        {:else if page === 'doc' && documentID}<Lazy load={lazyRoutes.doc} props={{ id: documentID, notify: scopedNotify, jdCategories, canViewDates: canViewCalendar }} />
-        {:else if page === 'inbox'}<Lazy load={lazyRoutes.documents} props={{ notify: scopedNotify, inbox: inboxCategory, inboxMode: true, taxonomyLoaded, jdCategories, canAskArchive: chatEnabled && canUseArchiveChat, canReviewIntelligence, onAskDocuments: askSelectedDocuments, onScopeChange: publishChatScope }} />
+        {:else if page === 'documents' || page === 'inbox'}
+          {#key page}
+            <Lazy load={lazyRoutes.documents} props={{ notify: scopedNotify, results, openResult, jdCategories,
+              inboxMode: page === 'inbox', inbox: page === 'inbox' ? inboxCategory : null, taxonomyLoaded: page !== 'inbox' || taxonomyLoaded,
+              canAskArchive: chatEnabled && canUseArchiveChat, canReviewIntelligence, onAskDocuments: askSelectedDocuments, onScopeChange: publishChatScope }} />
+          {/key}
+        {:else if page === 'doc' && documentID}
+          <Lazy load={lazyRoutes.doc} props={{ id: documentID, results, openResult, notify: scopedNotify, jdCategories, canViewDates: canViewCalendar }} />
         {:else if page === 'search'}<Lazy load={lazyRoutes.search} props={{ onScopeChange: publishChatScope }} />
         {:else if page === 'tasks'}<Lazy load={lazyRoutes.tasks} props={{ notify: scopedNotify, onCount: pollStats, canReviewIntelligence, canManageJobs: session.user?.role === 'admin' }} />
         {:else if page === 'automations'}<Lazy load={lazyRoutes.automations} props={{ notify: scopedNotify, readOnly: session.user?.role !== 'admin', jdCategories }} />
