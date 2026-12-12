@@ -678,7 +678,7 @@
           {/if}
         </h1>
         {#if scopeReady}<Omnibox pages={session.user?.role === 'admin'
-          ? [...PAGES, { href: '#/settings?tab=archive', label: translate("app.archiveConfiguration"), ico: 'settings' }, { href: '#/settings?tab=archive&section=users', label: translate("app.people"), ico: 'shield' }, { href: '#/settings?tab=archive&section=metadata', label: translate("app.metadata"), ico: 'tag' }]
+          ? [...PAGES, { href: '#/settings?tab=archive', label: translate("app.archiveConfiguration"), ico: 'settings' }]
           : PAGES} commands={COMMANDS} canAsk={chatEnabled && canUseArchiveChat} onAsk={openArchiveChat} />{/if}
         {#if notice}
           <div class="notice" role="status" aria-live="polite" aria-atomic="true"

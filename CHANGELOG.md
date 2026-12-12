@@ -14,6 +14,12 @@ Notable user-visible changes to Suchi are recorded here.
   folder and every folder your paired apps import from in one list.
   Disconnecting an app, or signing out in it, removes its folders.
 
+### Changed
+
+- Archive configuration loads editors only when opened. Status badges and
+  connected apps no longer wait for unrelated settings. Administrators can
+  jump to a settings section by name from the top search box.
+
 ## [0.6.0] - 2026-11-27
 
 ### Added

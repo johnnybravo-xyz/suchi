@@ -795,7 +795,7 @@ async function mockAPI(page, options = {}) {
       renderedLayouts.push({ id, name: input.name, path: input.path, uses_asn: input.path.includes('{{ asn }}') })
       body = { id }
     }
-    else if (path === '/api/rendered_layouts/') body = { results: renderedLayouts }
+    else if (path === '/api/rendered_layouts/') body = { count: renderedLayouts.length, results: renderedLayouts }
     else if (renderedLayout && request.method() === 'PATCH') {
       const input = request.postDataJSON()
       renderedLayouts = renderedLayouts.map(layout => Number(layout.id) === Number(renderedLayout[1])
@@ -1941,6 +1941,36 @@ test('keeps the reading amount editable when its standalone save fails', async (
   await research.getByRole('button', { name: 'Save reading amount' }).click()
   await expect(page.getByText('reading amount unavailable')).toBeVisible()
   await expect(research.getByRole('radio', { name: /Detailed/ })).toBeChecked()
+})
+
+test('archive status and section search work while another badge is pending', async ({ page }) => {
+  await mockAPI(page, { filingTreeChosen: true })
+  let pending
+  await page.route('**/api/admin/settings/preferences', route => { pending = route })
+  await page.goto('/#/settings?tab=archive')
+  await expect.poll(() => !!pending).toBe(true)
+  await expect(page.locator('.filing-row .status')).toHaveText('Configured')
+  await expect(page.locator('.configuration-row[href*="preferences"] .status')).toHaveCount(0)
+  const omni = page.getByRole('searchbox', { name: 'Search or run a command' })
+  await omni.fill('scan processing')
+  await page.getByRole('option', { name: 'Scan processing' }).click()
+  await expect(page).toHaveURL(/section=scan-processing/)
+  await pending.fulfill({ status: 503, json: { error: 'Not available' } })
+  await expect(page.getByRole('radiogroup', { name: 'Archive serial number mode' })).toBeVisible()
+})
+
+test('connected apps are ready before watched folders arrive', async ({ page }) => {
+  await mockAPI(page)
+  let folders
+  await page.route('**/api/watched-folders', route => { folders = route })
+  await page.route('**/api/tokens/', route => route.fulfill({ json: { results: [
+    { id: 2, user_id: 1, name: 'Test phone', source: 'mobile_pairing', scopes: 'documents:read' },
+  ] } }))
+  await page.goto('/#/settings')
+  await expect(page.getByText('Test phone', { exact: true })).toBeVisible()
+  await folders.fulfill({ status: 503, json: { error: 'Folders unavailable' } })
+  await expect(page.getByRole('region', { name: 'Watched folders' })).toContainText('Folders unavailable')
+  await expect(page.getByText('Test phone', { exact: true })).toBeVisible()
 })
 
 test('mounts only the selected settings surface', async ({ page }) => {

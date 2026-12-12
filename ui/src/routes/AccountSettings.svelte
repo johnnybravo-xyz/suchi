@@ -29,6 +29,7 @@
   let minted = $state('')   // freshly created secret, shown once
   let pairingOpen = $state(false)
   let tokensLoading = $state(true)
+  let foldersLoading = $state(true)
   let revoking = $state([])
   let loadController
   let loadGeneration = 0
@@ -110,32 +111,28 @@
     const controller = new AbortController()
     loadController = controller
     loadPending = true
-    if (!background) tokensLoading = true
-    try {
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
-      const [res, folders] = await Promise.all([
-        listTokens(signal),
-        listWatchedFolders(signal).then(value => ({ value }), error => ({ error })),
-      ])
-      if (disposed || generation !== loadGeneration || session.user !== user) return
-      tokens = res?.results || res || []
-      err = ''
-      if (folders.error) {
-        watchedErr = folders.error.message || translate('accountSettings.couldNotLoadWatchedFolders')
-      } else {
-        watched = { server: folders.value?.server || [], devices: folders.value?.devices || [] }
+    if (!background) tokensLoading = foldersLoading = true
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+    const current = () => !disposed && generation === loadGeneration && session.user === user
+    await Promise.all([
+      listTokens(signal).then(res => {
+        if (!current()) return
+        tokens = res.results
+        err = ''
+      }, ex => {
+        if (current()) err = ex.message || translate("accountSettings.couldNotLoadConnectedAppsAndApiTokens")
+      }).finally(() => { if (current()) tokensLoading = false }),
+      listWatchedFolders(signal).then(res => {
+        if (!current()) return
+        watched = { server: res.server || [], devices: res.devices || [] }
         watchedErr = ''
-      }
-    } catch (ex) {
-      if (!disposed && generation === loadGeneration && session.user === user && !controller.signal.aborted) {
-        err = ex.message || translate("accountSettings.couldNotLoadConnectedAppsAndApiTokens")
-      }
-    } finally {
-      if (generation === loadGeneration) {
-        tokensLoading = false
-        loadPending = false
-        loadController = undefined
-      }
+      }, ex => {
+        if (current()) watchedErr = ex.message || translate("accountSettings.couldNotLoadWatchedFolders")
+      }).finally(() => { if (current()) foldersLoading = false }),
+    ])
+    if (current()) {
+      loadPending = false
+      loadController = undefined
     }
   }
 
@@ -147,7 +144,7 @@
     err = ''
     watchedErr = ''
     destructiveRequest = null
-    tokensLoading = !!user && available
+    tokensLoading = foldersLoading = !!user && available
     if (user && available) untrack(() => void load())
     return () => {
       loadGeneration++
@@ -452,7 +449,9 @@
             </div>
           {/each}
         </div>
-      {:else if !tokensLoading && !err}
+      {:else if foldersLoading}
+        <p class="empty-setting" role="status">{translate("common.loading")}</p>
+      {:else}
         <p class="empty-setting">{translate("accountSettings.noWatchedFolders")}</p>
       {/if}
     </section>

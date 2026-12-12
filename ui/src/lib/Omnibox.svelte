@@ -28,6 +28,7 @@
   let documentHits = $state([])
   let recent = $state([])
   let views = $state(null)              // [{ id, name, href }] once loaded
+  let settings = $state.raw([])
   let searchTimer
 
   function matches(label) {
@@ -44,8 +45,8 @@
     .map(view => ({ key: `view-${view.id}`, ico: 'eye', href: view.href, label: view.name })) : [])
   const commandRows = $derived(commands.filter(c => matches(c.label)).slice(0, 6)
     .map((c, i) => ({ key: `cmd-${i}`, ico: c.ico, run: c.run, href: c.href, label: c.label })))
-  const pageRows = $derived(pages.filter(p => matches(p.label)).slice(0, query ? 3 : 5)
-    .map(p => ({ key: `page-${p.href}`, ico: p.ico, href: p.href, label: p.label })))
+  const pageRows = $derived([...pages, ...settings].filter(p => matches(p.label)).slice(0, query ? 3 : 5)
+    .map(p => ({ key: `page-${p.href}`, ico: p.ico || p.icon, href: p.href, label: p.label })))
 
   // Keyboard order is the rendered order: one flat list across the groups.
   const groups = $derived([
@@ -61,6 +62,12 @@
     open = true
     recent = session.user ? recentDocuments(session.user.user_id, systems.code).slice(0, DOCUMENT_LIMIT) : []
     if (!views) void loadViews()
+    if (session.user?.role === 'admin' && !settings.length) {
+      import('./configuration.js').then(({ ARCHIVE_SETTINGS_ITEMS }) => {
+        // Automations already has a direct link in the main navigation.
+        settings = ARCHIVE_SETTINGS_ITEMS.filter(item => item.name !== 'automations')
+      }).catch(() => {})
+    }
   }
 
   async function loadViews() {

@@ -107,7 +107,7 @@ export function logout() {
 }
 
 const pendingGets = new Map()
-function singleFlightGet(path) {
+export function singleFlightGet(path) {
   path = isScopedAPI(path) ? scopedURL(path) : path
   const key = `${systems.generation}:${path}`
   const current = pendingGets.get(key)

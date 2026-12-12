@@ -3,7 +3,7 @@
 // Screen endpoints. The request machinery and first-paint endpoints live in
 // api-core.js so the app shell does not ship this module.
 import { systems, scopedURL } from './systems.svelte.js'
-import { api, req, qs, resetSessionRequests } from './api-core.js'
+import { api, req, qs, resetSessionRequests, singleFlightGet } from './api-core.js'
 
 export * from './api-core.js'
 
@@ -119,7 +119,7 @@ export const createTaxon = (kind, b) => api.post(`/api/${kind}/`, b)
 export const patchTaxon = (kind, id, b) => api.patch(`/api/${kind}/${id}`, b)
 export const deleteTaxon = (kind, id) => api.del(`/api/${kind}/${id}`)
 export const deleteTags = (ids) => req('DELETE', '/api/tags/', { ids })
-export const listRenderedLayouts = () => api.get(`/api/rendered_layouts/${qs({ page_size: 500 })}`)
+export const listRenderedLayouts = (params) => api.get(`/api/rendered_layouts/${qs({ page_size: 500, ...params })}`)
 export const createRenderedLayout = (body) => api.post('/api/rendered_layouts/', body)
 export const patchRenderedLayout = (id, body) => api.patch(`/api/rendered_layouts/${id}`, body)
 export const deleteRenderedLayout = (id) => api.del(`/api/rendered_layouts/${id}`)
@@ -208,7 +208,7 @@ export const downloadPath = (id) => scopedURL(`/download/${id}`)
 
 // ---- archive configuration (admin) ----
 export const adminCreateUser = (b) => api.post('/api/admin/users', b)
-export const adminListUsers = (params) => api.get(`/api/admin/users${qs(params)}`)
+export const adminListUsers = (params) => singleFlightGet(`/api/admin/users${qs(params)}`)
 export const adminPatchUser = (id, b) => api.patch(`/api/admin/users/${id}`, b)
 export const previewPresetChange = (b) => api.post('/api/admin/setup/preset/preview', b)
 export const applyPresetChange = (b) => api.post('/api/admin/setup/preset/apply', b)

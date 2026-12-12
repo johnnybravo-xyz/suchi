@@ -4,13 +4,14 @@
   // List of mailboxes. Each row shows liveness at a glance: last sync
   // recency or the full actionable error. Add/edit/delete flows route
   // through MailAccountForm, which owns the wire shape.
-  import { listEmailAccounts, deleteEmailAccount, testEmailAccount } from './api.js'
+  import { adminListUsers, listEmailAccounts, deleteEmailAccount, testEmailAccount } from './api.js'
   import MailAccountForm from './MailAccountForm.svelte'
   import Icon from './Icon.svelte'
   import { requestStatusRefresh } from './processing_bus.svelte.js'
   import ConfirmDialog from './ConfirmDialog.svelte'
 
-  let { notify, viewerRole = 'admin', users = [] } = $props()
+  let { notify, viewerRole = 'admin' } = $props()
+  let users = $state([])
 
   let accounts = $state([])
   let capabilities = $state({ microsoft_oauth: { ready: false, reason: '' } })
@@ -46,8 +47,12 @@
     loaded = false
     loadError = ''
     try {
-      const r = await listEmailAccounts()
+      const [r, directory] = await Promise.all([
+        listEmailAccounts(),
+        viewerRole === 'admin' && !users.length ? adminListUsers() : null,
+      ])
       if (version !== loadVersion) return
+      if (directory) users = directory.results
       accounts = r?.accounts || []
       capabilities = r?.capabilities || capabilities
     } catch (ex) {
@@ -116,7 +121,7 @@
 </script>
 
 <div class="mailbox-toolbar">
-  <button class="btn primary sm" onclick={() => (openForm = { mode: 'create' })}>
+  <button class="btn primary sm" disabled={!loaded || !!loadError} onclick={() => (openForm = { mode: 'create' })}>
     <Icon name="plus" size={13} /> {translate("emailAccounts.addMailbox")}
   </button>
 </div>

@@ -61,7 +61,10 @@ system and invalidates old requests. Taxonomy administration requires a web admi
 session; mobile tokens cannot use it. See [Filing trees](/jd).
 
 `lib/configuration.js` owns the Archive Configuration section inventory.
-`ArchiveSettings.svelte` owns overview and section navigation.
+`ArchiveSettings.svelte` owns overview and section navigation. It loads editors
+only for the selected section. Overview badges resolve independently; leaving
+the overview invalidates late results. The admin directory shares in-flight
+reads with the system membership editor, not a persistent user cache.
 `Settings.svelte` fills the shell's remaining dynamic viewport height, keeping
 Settings tabs and the build footer outside its scrolling content row.
 The archive frame fills that row: its right pane scrolls independently with a
@@ -84,8 +87,9 @@ steps from the real document, Inbox, review, and processing counts; no separate
 onboarding state is stored.
 
 `ConfigurationSection.svelte` owns the remaining direct Archive Configuration
-forms and their required-load/retry gates. Mailbox editing delegates through
-`EmailAccounts.svelte` to `MailAccountForm.svelte`. The form keeps one
+forms and their required-load/retry gates. `EmailAccounts.svelte` reads
+mailboxes and, only for administrators, owners in parallel before enabling
+`MailAccountForm.svelte`. The form keeps one
 progressively disclosed **Never import** draft ahead of its ordered accept-rule
 list, clears stale preview results after any policy edit, and renders accepted,
 excluded, and unmatched preview outcomes without duplicating server matching.
@@ -264,6 +268,6 @@ two seconds only while the prompt is open, immediately on close, and on window
 focus. Reads are bounded, abortable, ordered, and checked against their original
 account+system generation; either change clears the list, and unmount stops polling.
 Revocation reloads the list so an earlier poll cannot restore a disconnected app.
-The same load reads `GET /api/watched-folders` for Watched folders, which shows
+The same load independently displays `GET /api/watched-folders` for Watched folders, which shows
 the server folder and each app's reported folders; its failure shows a retry in
 that section without hiding connected apps.

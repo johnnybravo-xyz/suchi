@@ -1,14 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script>
   import { t as translate } from "../lib/i18n.svelte.js";
-  import { scopedHash as filingHref, systems } from '../lib/systems.svelte.js'
+  import { systems } from '../lib/systems.svelte.js'
   import { tick, untrack, onDestroy } from 'svelte'
   import { adminListUsers,
            getLLMSettings, saveLLMSettings, testLLMSettings, subscriptionLoginAction, getSubscriptionModels, saveSubscriptionModel,
            saveResearchContextMode, saveClassificationAutoApply, saveArchiveMatchingSettings,
            getPreferences, savePreferences, getScanSettings, saveScanSettings, getIngestSettings, saveIngestSettings } from '../lib/api.js'
   import { isLocalEndpoint } from '../lib/net.js'
-  import EmailAccounts from '../lib/EmailAccounts.svelte'
 
   let { section, notify } = $props()
   const RESEARCH_CONTEXT_MODES = [
@@ -48,7 +47,7 @@
   let err = $state('')
 
   // Section form state.
-  let mailUsers = $state([])
+  let owners = $state([])
   let modelDialogOpen = $state(false)
   let thresholdsOpen = $state(false)
   let researchOpen = $state(false)
@@ -192,13 +191,13 @@
 
   async function loadUsers() {
     const result = await adminListUsers()
-    mailUsers = result?.results || result || []
+    owners = result.results.filter(user => !user.disabled)
     seedSourceOwner()
   }
 
   function seedSourceOwner() {
     if (!ingest.fs_watch_owner_email) {
-      ingest.fs_watch_owner_email = mailUsers.find(u => !u.disabled)?.email || ''
+      ingest.fs_watch_owner_email = owners[0]?.email || ''
     }
   }
 
@@ -262,7 +261,6 @@
   }
   const requiredLoadKeys = $derived(({
     sources: ['users', 'ingest'],
-    mail: ['users'],
     llm: ['llm'],
     preferences: ['preferences'],
     'scan-processing': ['scan'],
@@ -463,7 +461,7 @@
       <div class="field"><label for="i-owner">{translate("configurationSection.documentsFromItBelongTo")}</label>
         <select id="i-owner" class="input" bind:value={ingest.fs_watch_owner_email}>
           <option value="">{translate("configurationSection.selectOwner")}</option>
-          {#each mailUsers.filter(u => !u.disabled) as u}
+          {#each owners as u}
             <option value={u.email}>{u.display_name || u.email} · {u.email}</option>
           {/each}
         </select></div>
@@ -480,11 +478,6 @@
         <button class="btn primary sm" disabled={busy || !ingest.fs_watch_dir || !ingest.fs_watch_owner_email}
                 onclick={() => saveAnd(() => saveIngestSettings(ingest), translate("configurationSection.watchedFolderSaved"))}>{translate("configurationSection.saveFolder")}</button>
       </div>
-
-    {:else if section === 'mail'}
-      <h3>{translate("configurationSection.emailIntake")}</h3>
-      <p class="wiz-p">{translate("configurationSection.pointSuchiAtOneOrMoreMailboxes")}</p>
-      <EmailAccounts {notify} users={mailUsers} />
 
     {:else if section === 'llm'}
       <div class="cls-card">
@@ -696,14 +689,6 @@
                 onclick={() => saveAnd(() => saveClassifier(true), translate("configurationSection.modelEnabled")).then(() => (modelDialogOpen = false))}>{translate("configurationSection.enableModel")}</button></div>
         </div>
       {/if}
-
-    {:else if section === 'automations'}
-      <h3>{translate("configurationSection.automations")}</h3>
-      <p class="wiz-p">{translate("configurationSection.yourPresetCanInstallStarterFilingAutomations")}</p>
-      <p class="wiz-p">{translate("configurationSection.automationsFileDocumentsByTitleContentSender")}</p>
-      <div class="toolbar">
-        <a role="button" class="btn primary sm" href={filingHref("#/automations")}>{translate("configurationSection.openAutomations")}</a>
-      </div>
 
     {:else if section === 'scan-processing'}
       <h3>{translate("configurationSection.barcodeAssistedScanFiling")}</h3>

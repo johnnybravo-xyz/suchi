@@ -8,16 +8,18 @@
   import { ARCHIVE_SETTINGS_GROUPS, ARCHIVE_SETTINGS_ITEMS, FILING_TREE_SETTINGS_ITEM } from '../lib/configuration.js'
   import Icon from '../lib/Icon.svelte'
   import SystemSettings from '../lib/SystemSettings.svelte'
-  import ConfigurationSection from './ConfigurationSection.svelte'
-  import FilingTreeSettings from './FilingTreeSettings.svelte'
-  import FolderLayoutsSettings from './FolderLayoutsSettings.svelte'
-  import PeopleSettings from './PeopleSettings.svelte'
+  import Lazy from '../lib/Lazy.svelte'
+
+  const loadFilingTree = () => import('./FilingTreeSettings.svelte')
+  const loadLayouts = () => import('./FolderLayoutsSettings.svelte')
+  const loadPeople = () => import('./PeopleSettings.svelte')
+  const loadMail = () => import('../lib/EmailAccounts.svelte')
+  const loadConfiguration = () => import('./ConfigurationSection.svelte')
 
   let { notify, initialSection = '', initialPeople = '', initialMetadata = '', onTaxonomyChanged } = $props()
 
-  const configurableSections = new Set(ARCHIVE_SETTINGS_ITEMS.map((item) => item.name))
-  const current = $derived(configurableSections.has(initialSection) ? initialSection : 'overview')
-  const currentItem = $derived(ARCHIVE_SETTINGS_ITEMS.find((item) => item.name === current))
+  const currentItem = $derived(ARCHIVE_SETTINGS_ITEMS.find((item) => item.name === initialSection))
+  const current = $derived(currentItem?.name ?? 'overview')
   let statuses = $state({})
 
   function titleCase(value) {
@@ -32,73 +34,66 @@
     return { label, detail, tone }
   }
 
-  async function loadOverview() {
-    const [setup, users, ingest, llm, preferences, scan, mail, automations, layouts] = await Promise.allSettled([
-      setupState(), adminListUsers(), getIngestSettings(), getLLMSettings(),
-      getPreferences(), getScanSettings(), listEmailAccounts(), listAutomations(), listRenderedLayouts(),
-    ])
-    const next = Object.fromEntries(ARCHIVE_SETTINGS_ITEMS.map((item) => [
-      item.name, status(translate("archiveSettings.unavailable"), translate("archiveSettings.couldNotLoadStatus"), 'warn'),
-    ]))
+  $effect(() => {
+    if (current !== 'overview') return
+    let live = true
+    statuses = {
+      metadata: status(translate("archiveSettings.3Catalogs"), translate("archiveSettings.tagsCorrespondentsAndCustomFields")),
+    }
+    // Each badge can arrive independently. Ignore an old visit after leaving the overview.
+    async function show(key, request, describe) {
+      try {
+        const result = await request
+        if (live) statuses[key] = describe(result)
+      } catch {
+        if (live) statuses[key] = status(translate("archiveSettings.unavailable"), translate("archiveSettings.couldNotLoadStatus"), 'warn')
+      }
+    }
 
-    if (setup.status === 'fulfilled') {
-      const preset = setup.value?.current_preset
-      next['filing-tree'] = status(setup.value?.filing_tree_chosen ? translate("archiveSettings.configured") : translate("archiveSettings.notSet"), preset ? translate("archiveSettings.valueFilingTree", { "preset": titleCase(preset) }) : translate("archiveSettings.customFilingTree"), setup.value?.filing_tree_chosen ? 'ok' : 'warn')
-    }
-    if (users.status === 'fulfilled') {
-      const count = rows(users.value).length
-      next.users = status(plural("archiveSettings.userCount", count), translate("archiveSettings.rolesAndArchiveCapabilities"))
-    }
-    next.metadata = status(translate("archiveSettings.3Catalogs"), translate("archiveSettings.tagsCorrespondentsAndCustomFields"))
-    if (layouts.status === 'fulfilled') {
-      const count = rows(layouts.value).length
-      next['folder-layouts'] = status(translate("archiveSettings.valueSaved", { count: formatNumber(count) }), translate("archiveSettings.localRenderedFilesystemPaths"))
-    }
-    if (ingest.status === 'fulfilled') {
-      const directory = ingest.value?.fs_watch_dir || ''
-      next.sources = status(directory ? translate("archiveSettings.active") : translate("archiveSettings.notSet"), directory || translate("archiveSettings.browserUploadsAndConnectedAppsRemainAvailable"), directory ? 'ok' : 'warn')
-    }
-    if (mail.status === 'fulfilled') {
-      const accounts = rows(mail.value, 'accounts')
-      const enabled = accounts.filter((account) => account.enabled).length
-      next.mail = status(enabled ? translate("archiveSettings.valueActive", { enabled: formatNumber(enabled) }) : translate("archiveSettings.notSet"), enabled ? plural("archiveSettings.connectedMailboxCount", accounts.length) : translate("archiveSettings.noMailboxesConnected"), enabled ? 'ok' : 'warn')
-    }
-    if (llm.status === 'fulfilled') {
-      const value = llm.value
-      next.llm = status(value?.active ? translate("archiveSettings.modelActive") : value?.archive_enabled ? translate("archiveSettings.localMatching") : translate("archiveSettings.manual"), value?.active ? value.model || translate("archiveSettings.configuredModel") : translate("archiveSettings.noExternalModel"), value?.active || value?.archive_enabled ? 'ok' : '')
-    }
-    if (automations.status === 'fulfilled') {
-      const active = rows(automations.value).filter((automation) => automation.enabled).length
-      next.automations = status(translate("archiveSettings.valueActive2", { active: formatNumber(active) }), translate("archiveSettings.filingAndMetadataRules"))
-    }
-    if (scan.status === 'fulfilled') {
-      const value = scan.value
-      const mode = value?.scan_asn_mode || 'off'
-      const modeLabel = mode === 'split'
-        ? translate("archiveSettings.splitByAsn")
-        : mode === 'assign'
-          ? translate("archiveSettings.assignAsn")
-          : translate("archiveSettings.asnOff")
-      next['scan-processing'] = status(
-        modeLabel,
-        translate("archiveSettings.scanProcessingStatus", {
-          prefix: value?.scan_asn_prefix || 'ASN',
-          dpi: formatNumber(value?.scan_split_dpi ?? 150),
-        }),
-        mode === 'off' ? '' : 'ok',
-      )
-    }
-    if (preferences.status === 'fulfilled') {
-      const languages = preferences.value?.ocr_languages || []
-      const interval = Number(preferences.value?.backup_interval_hours || 0)
-      const languageSummary = languages.join(', ') || translate("archiveSettings.noOCRLanguages")
-      const backupSummary = interval ? plural("archiveSettings.backupEveryHours", interval) : translate("archiveSettings.noScheduledBackups")
-      next.preferences = status(interval ? translate("archiveSettings.scheduled") : translate("archiveSettings.backupsOff"), translate("archiveSettings.valueValue2", { languages: languageSummary, backups: backupSummary }), interval ? 'ok' : 'warn')
-    }
-    statuses = next
-  }
-
-  $effect(() => { if (current === 'overview') loadOverview() })
+    show('filing-tree', setupState(), value => {
+      const preset = value.current_preset
+      return status(translate(value.filing_tree_chosen ? "archiveSettings.configured" : "archiveSettings.notSet"),
+        preset ? translate("archiveSettings.valueFilingTree", { preset: titleCase(preset) }) : translate("archiveSettings.customFilingTree"),
+        value.filing_tree_chosen ? 'ok' : 'setup')
+    })
+    show('users', adminListUsers(), value =>
+      status(plural("archiveSettings.userCount", rows(value).length), translate("archiveSettings.rolesAndArchiveCapabilities")))
+    show('folder-layouts', listRenderedLayouts({ page_size: 1 }), value =>
+      status(translate("archiveSettings.valueSaved", { count: formatNumber(value.count) }), translate("archiveSettings.localRenderedFilesystemPaths")))
+    show('sources', getIngestSettings(), value => {
+      const directory = value.fs_watch_dir
+      return status(translate(directory ? "archiveSettings.active" : "archiveSettings.notSet"),
+        directory || translate("archiveSettings.browserUploadsAndConnectedAppsRemainAvailable"), directory ? 'ok' : 'warn')
+    })
+    show('mail', listEmailAccounts(), value => {
+      const accounts = rows(value, 'accounts')
+      const enabled = accounts.filter(account => account.enabled).length
+      return status(enabled ? translate("archiveSettings.valueActive", { enabled: formatNumber(enabled) }) : translate("archiveSettings.notSet"),
+        enabled ? plural("archiveSettings.connectedMailboxCount", accounts.length) : translate("archiveSettings.noMailboxesConnected"), enabled ? 'ok' : 'warn')
+    })
+    show('llm', getLLMSettings(), value =>
+      status(translate(value.active ? "archiveSettings.modelActive" : value.archive_enabled ? "archiveSettings.localMatching" : "archiveSettings.manual"),
+        value.active ? value.model || translate("archiveSettings.configuredModel") : translate("archiveSettings.noExternalModel"), value.active || value.archive_enabled ? 'ok' : ''))
+    show('automations', listAutomations(), value => {
+      const active = rows(value).filter(automation => automation.enabled).length
+      return status(translate("archiveSettings.valueActive2", { active: formatNumber(active) }), translate("archiveSettings.filingAndMetadataRules"))
+    })
+    show('scan-processing', getScanSettings(), value => {
+      const mode = value.scan_asn_mode || 'off'
+      const modeLabel = mode === 'split' ? 'archiveSettings.splitByAsn' : mode === 'assign' ? 'archiveSettings.assignAsn' : 'archiveSettings.asnOff'
+      return status(translate(modeLabel), translate("archiveSettings.scanProcessingStatus", {
+        prefix: value.scan_asn_prefix || 'ASN', dpi: formatNumber(value.scan_split_dpi ?? 150),
+      }), mode === 'off' ? '' : 'ok')
+    })
+    show('preferences', getPreferences(), value => {
+      const languages = value.ocr_languages?.join(', ') || translate("archiveSettings.noOCRLanguages")
+      const interval = Number(value.backup_interval_hours || 0)
+      const backups = interval ? plural("archiveSettings.backupEveryHours", interval) : translate("archiveSettings.noScheduledBackups")
+      return status(translate(interval ? "archiveSettings.scheduled" : "archiveSettings.backupsOff"),
+        translate("archiveSettings.valueValue2", { languages, backups }), interval ? 'ok' : 'warn')
+    })
+    return () => { live = false }
+  })
 </script>
 
 <section class="archive-settings" aria-label={translate("archiveSettings.archiveConfiguration")}>
@@ -134,7 +129,7 @@
       </header>
 
       {@const filingStatus = statuses[FILING_TREE_SETTINGS_ITEM.name]}
-      {#if filingStatus && filingStatus.tone !== 'ok'}
+      {#if filingStatus?.tone === 'setup'}
         <div class="filing-hero">
           <span class="configuration-icon"><Icon name={FILING_TREE_SETTINGS_ITEM.icon} size={18} /></span>
           <span class="configuration-copy">
@@ -150,7 +145,7 @@
             <b>{FILING_TREE_SETTINGS_ITEM.label}</b>
             <small>{filingStatus?.detail || FILING_TREE_SETTINGS_ITEM.description}</small>
           </span>
-          {#if filingStatus}<span class="status" class:ok={filingStatus.tone === 'ok'}>{filingStatus.label}</span>{/if}
+          {#if filingStatus}<span class="status" class:ok={filingStatus.tone === 'ok'} class:warn={filingStatus.tone === 'warn'}>{filingStatus.label}</span>{/if}
           <Icon name="chev" size={13} />
         </a>
       {/if}
@@ -181,13 +176,19 @@
         <span>{currentItem.description}</span>
       </header>
       {#if current === 'filing-tree'}
-        <FilingTreeSettings {notify} {onTaxonomyChanged} />
+        <Lazy load={loadFilingTree} props={{ notify, onTaxonomyChanged }} />
       {:else if current === 'folder-layouts'}
-        <FolderLayoutsSettings {notify} />
-      {:else if current === 'users'}
-        <PeopleSettings view="people" {notify} {initialPeople} {initialMetadata} />
-      {:else if current === 'metadata'}
-        <PeopleSettings view="metadata" {notify} {initialPeople} {initialMetadata} />
+        <Lazy load={loadLayouts} props={{ notify }} />
+      {:else if current === 'users' || current === 'metadata'}
+        {#key current}
+          <Lazy load={loadPeople} props={{ view: current === 'users' ? 'people' : 'metadata', notify, initialPeople, initialMetadata }} />
+        {/key}
+      {:else if current === 'mail'}
+        <div class="card section-card">
+          <h3>{currentItem.label}</h3>
+          <p class="mail-description">{translate("configurationSection.pointSuchiAtOneOrMoreMailboxes")}</p>
+          <Lazy load={loadMail} props={{ notify }} />
+        </div>
       {:else if current === 'automations'}
         <div class="card handoff-card">
           <span class="handoff-icon"><Icon name="zap" size={20} /></span>
@@ -199,7 +200,7 @@
         </div>
       {:else}
         <div class="card section-card">
-          <ConfigurationSection section={current} {notify} />
+          <Lazy load={loadConfiguration} props={{ section: current, notify }} />
         </div>
       {/if}
     {/if}
@@ -246,6 +247,7 @@
   .section-intro a { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: .76rem; font-weight: 600; text-decoration: none; }
   .section-intro > span { color: var(--muted); font-size: .72rem; text-align: right; }
   .section-card { min-height: 360px; }
+  .mail-description { color: var(--muted); font-size: .92rem; margin: 6px 0 16px; max-width: 46em; }
   .handoff-card { display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:14px;align-items:center;min-height:112px }
   .handoff-icon { display:grid;place-items:center;width:42px;height:42px;border-radius:10px;background:var(--tint);color:var(--accent) }
   .handoff-copy h3 { margin:0;font-size:.92rem }
