@@ -15,8 +15,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -29,6 +31,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/jd/importer"
 	"github.com/johnnybravo-xyz/suchi/core/jd/systems"
 	"github.com/johnnybravo-xyz/suchi/core/netutil"
+	"github.com/johnnybravo-xyz/suchi/core/pipeline/tessocr"
 	"github.com/johnnybravo-xyz/suchi/core/refile"
 	"github.com/johnnybravo-xyz/suchi/core/settings"
 )
@@ -727,29 +730,46 @@ func llmTestErrorMessage(err error) string {
 
 // ---------- preferences ----------
 
+// Device metadata uses locale codes. Engine identifiers also include custom
+// models and Tesseract's script/ packs, but never arbitrary paths or flags.
 var langCode = regexp.MustCompile(`^[a-z]{2,3}(_[A-Z]{2})?$`)
+var ocrPackCode = regexp.MustCompile(`^(script/)?[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 
-// SavePreferences persists backup interval + OCR languages.
+func (s *Server) effectivePreferences(ctx context.Context) (RuntimePreferencesStatus, error) {
+	if s.RuntimePreferencesReader != nil {
+		return s.RuntimePreferencesReader(ctx)
+	}
+	prefs := settings.ResolveRuntimePreferences(ctx, s.DB, settings.RuntimePreferences{
+		BackupInterval: 24 * time.Hour, OCRLanguages: []string{"eng"},
+	})
+	return RuntimePreferencesStatus{
+		BackupIntervalHours: int(prefs.BackupInterval / time.Hour),
+		OCRLanguages:        prefs.OCRLanguages,
+		OCREngines:          []string{"auto"},
+	}, nil
+}
+
 func (s *Server) GetPreferences(w http.ResponseWriter, r *http.Request) {
 	if s.requireAdmin(w, r) == nil {
 		return
 	}
-	if s.RuntimePreferencesReader != nil {
-		status, err := s.RuntimePreferencesReader(r.Context())
-		if err != nil {
-			s.serverErr(w, "settings.preferences.status", err)
-			return
-		}
-		s.writeJSON(w, http.StatusOK, status)
+	status, err := s.effectivePreferences(r.Context())
+	if err != nil {
+		s.serverErr(w, "settings.preferences.status", err)
 		return
 	}
-	prefs := settings.ResolveRuntimePreferences(r.Context(), s.DB, settings.RuntimePreferences{
-		BackupInterval: 24 * time.Hour, OCRLanguages: []string{"eng"},
-	})
-	s.writeJSON(w, http.StatusOK, RuntimePreferencesStatus{
-		BackupIntervalHours: int(prefs.BackupInterval / time.Hour),
-		OCRLanguages:        prefs.OCRLanguages,
-	})
+	status.Managed = settings.PinnedPreferenceKeys()
+	// The overview reads these settings too. Only the editor needs a subprocess.
+	httpOnly := len(status.OCREngines) == 1 && status.OCREngines[0] == "http"
+	if r.URL.Query().Get("inspect_ocr") == "1" && !httpOnly {
+		if path, err := exec.LookPath(tessocr.DefaultTesseract); err == nil {
+			installed, missing, err := tessocr.InspectLanguages(r.Context(), path, status.OCRLanguages)
+			if err == nil {
+				status.Tesseract = &tesseractPacks{Installed: installed, Missing: missing}
+			}
+		}
+	}
+	s.writeJSON(w, http.StatusOK, status)
 }
 
 func (s *Server) SavePreferences(w http.ResponseWriter, r *http.Request) {
@@ -757,35 +777,66 @@ func (s *Server) SavePreferences(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		BackupIntervalHours int      `json:"backup_interval_hours"`
+		BackupIntervalHours *int     `json:"backup_interval_hours"`
 		OCRLanguages        []string `json:"ocr_languages"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		s.writeError(w, http.StatusBadRequest, "bad_json", err.Error())
 		return
 	}
-	if body.BackupIntervalHours < 0 || body.BackupIntervalHours > 720 {
-		s.writeError(w, http.StatusBadRequest, "bad_interval",
-			"backup_interval_hours must be 0-720 (0 disables)")
+	if body.BackupIntervalHours == nil && body.OCRLanguages == nil {
+		s.writeError(w, http.StatusBadRequest, "bad_json", "provide backup_interval_hours or ocr_languages")
 		return
 	}
-	cleaned := make([]string, 0, len(body.OCRLanguages))
-	for _, l := range body.OCRLanguages {
-		l = strings.TrimSpace(l)
-		if l == "" {
-			continue
-		}
-		if !langCode.MatchString(l) {
-			s.writeError(w, http.StatusBadRequest, "bad_lang",
-				"ocr_languages entries must be ISO codes like eng, hin, en_US")
+	pins := settings.PinnedPreferenceKeys()
+	if (pins.BackupInterval && body.BackupIntervalHours != nil) || (pins.OCRLanguages && body.OCRLanguages != nil) {
+		effective, err := s.effectivePreferences(r.Context())
+		if err != nil {
+			s.serverErr(w, "settings.preferences.status", err)
 			return
 		}
-		cleaned = append(cleaned, l)
+		if (pins.BackupInterval && body.BackupIntervalHours != nil && *body.BackupIntervalHours != effective.BackupIntervalHours) ||
+			(pins.OCRLanguages && body.OCRLanguages != nil && !slices.Equal(body.OCRLanguages, effective.OCRLanguages)) {
+			s.writeError(w, http.StatusConflict, "preference_managed", "cannot change a preference set by server configuration")
+			return
+		}
 	}
-	if err := settings.SetMany(r.Context(), s.DB, map[string]any{
-		settings.KeyBackupIntervalHours: body.BackupIntervalHours,
-		settings.KeyOCRLanguages:        cleaned,
-	}); err != nil {
+
+	updates := make(map[string]any, 2)
+	if hours := body.BackupIntervalHours; hours != nil && !pins.BackupInterval {
+		if *hours < 0 || *hours > 720 {
+			s.writeError(w, http.StatusBadRequest, "bad_interval",
+				"backup_interval_hours must be 0-720 (0 disables)")
+			return
+		}
+		updates[settings.KeyBackupIntervalHours] = *hours
+	}
+	if body.OCRLanguages != nil && !pins.OCRLanguages {
+		cleaned := body.OCRLanguages[:0]
+		seen := make(map[string]bool)
+		for _, code := range body.OCRLanguages {
+			code = strings.TrimSpace(code)
+			if !ocrPackCode.MatchString(code) {
+				s.writeError(w, http.StatusBadRequest, "bad_lang",
+					"each OCR code must start with a letter and use up to 64 letters, digits, underscores or hyphens (for example eng, chi_sim or en-US); script/ packs are also supported")
+				return
+			}
+			if !seen[code] {
+				seen[code] = true
+				cleaned = append(cleaned, code)
+			}
+		}
+		if len(cleaned) == 0 {
+			s.writeError(w, http.StatusBadRequest, "bad_lang", "select at least one OCR language")
+			return
+		}
+		updates[settings.KeyOCRLanguages] = cleaned
+	}
+	if len(updates) == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if err := settings.SetMany(r.Context(), s.DB, updates); err != nil {
 		s.serverErr(w, "settings.preferences", err)
 		return
 	}

@@ -2944,10 +2944,20 @@ See [LLM classifier](/llm-classifier).
 
 ## Runtime archive settings
 
-`GET /api/admin/settings/preferences` returns the effective backup interval and
-OCR language list. `POST` to the same path with
-`{backup_interval_hours, ocr_languages}` resets the backup scheduler and
-replaces the language snapshot used by future OCR jobs immediately.
+`GET /api/admin/settings/preferences` returns `backup_interval_hours`,
+`ocr_languages` and `ocr_engines` in configured order. When server configuration
+pins a preference, `managed` gives a read-only flag for each field. Add
+`?inspect_ocr=1` to list local Tesseract packs. A successful check adds
+`tesseract: {installed, missing}`: all installed codes and the selected codes
+that are missing. An omitted `tesseract` means the check did not run or failed,
+not that the server has no packs. HTTP-only OCR skips the check.
+
+`POST` accepts either or both preferences. Backup hours range from 0 (off) to
+720. `ocr_languages` is a nonempty array of case-sensitive model IDs such as
+`eng`, `chi_sim` or `script/Latin`. Duplicates are removed in first-seen order.
+A changed pinned value returns **409** `preference_managed` without saving
+either field. Omitted and pinned fields retain their stored values. Changes
+apply to future jobs without a restart; the server does not install packs.
 
 `GET /api/admin/settings/scan` returns the effective
 `{scan_asn_mode,scan_asn_prefix,scan_split_dpi}`. When deployment configuration

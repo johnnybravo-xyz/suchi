@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -758,6 +759,121 @@ func TestSetupRuntimeSettingsApplyLiveAndReadBack(t *testing.T) {
 	if rolledBack.Dir != inbox || rolledBack.OwnerID != 1 {
 		t.Fatalf("failed reload persisted invalid settings: %+v", rolledBack)
 	}
+}
+
+func TestPreferencesInspectOnlyLocalOCRForAdminEditor(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	tool := filepath.Join(bin, "tesseract")
+	if err := os.WriteFile(tool, []byte(`#!/bin/sh
+echo "$1" >> "$0.calls"
+echo "List of available languages (2):"
+echo eng
+echo chi_sim
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	engines := []string{"http"}
+	s := &Server{RuntimePreferencesReader: func(context.Context) (RuntimePreferencesStatus, error) {
+		return RuntimePreferencesStatus{
+			OCREngines: engines, OCRLanguages: []string{"chi_sim", "fra", "eng"},
+		}, nil
+	}}
+	get := func(role, query string, want int) RuntimePreferencesStatus {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/admin/settings/preferences"+query, nil)
+		req = req.WithContext(auth.WithPrincipal(req.Context(), &pluginapi.Principal{Kind: "user", UserID: 1, Role: role}))
+		rec := httptest.NewRecorder()
+		s.GetPreferences(rec, req)
+		if rec.Code != want {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var status RuntimePreferencesStatus
+		if want == http.StatusOK {
+			if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return status
+	}
+
+	const inspect = "?inspect_ocr=1"
+	if got := get("admin", inspect, http.StatusOK); got.Tesseract != nil || !slices.Equal(got.OCREngines, engines) {
+		t.Fatalf("HTTP-only settings = %+v", got)
+	}
+	engines = []string{"http", "tesseract"}
+	get("member", inspect, http.StatusForbidden)
+	get("admin", "", http.StatusOK)
+	got := get("admin", inspect, http.StatusOK)
+	if got.Tesseract == nil || !slices.Equal(got.Tesseract.Installed, []string{"chi_sim", "eng"}) ||
+		!slices.Equal(got.Tesseract.Missing, []string{"fra"}) || !slices.Equal(got.OCRLanguages, []string{"chi_sim", "fra", "eng"}) {
+		t.Fatalf("mixed engine settings = %+v, packs = %+v", got, got.Tesseract)
+	}
+	if calls, err := os.ReadFile(tool + ".calls"); err != nil || string(calls) != "--list-langs\n" {
+		t.Fatalf("unexpected probes %q, err=%v", calls, err)
+	}
+
+	t.Setenv("PATH", t.TempDir())
+	if got := get("admin", inspect, http.StatusOK); got.Tesseract != nil || len(got.OCRLanguages) != 3 {
+		t.Fatalf("unavailable Tesseract should leave preferences readable: %+v", got)
+	}
+}
+
+func TestPreferencesPreservePinnedAndOmittedFields(t *testing.T) {
+	d := openTestDB(t)
+	s := &Server{DB: d}
+	ctx := auth.WithPrincipal(t.Context(), &pluginapi.Principal{Kind: "user", UserID: 1, Role: "admin"})
+	save := func(body string, want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/settings/preferences", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		s.SavePreferences(rec, req.WithContext(ctx))
+		if rec.Code != want {
+			t.Fatalf("saving %s: status=%d body=%s", body, rec.Code, rec.Body.String())
+		}
+	}
+	check := func(hours int, codes ...string) {
+		t.Helper()
+		var storedHours int
+		var storedCodes []string
+		if err := settings.Get(ctx, d, settings.KeyBackupIntervalHours, &storedHours); err != nil {
+			t.Fatal(err)
+		}
+		if err := settings.Get(ctx, d, settings.KeyOCRLanguages, &storedCodes); err != nil {
+			t.Fatal(err)
+		}
+		if storedHours != hours || !slices.Equal(storedCodes, codes) {
+			t.Fatalf("stored %d hours, languages %v", storedHours, storedCodes)
+		}
+	}
+	save(`{"backup_interval_hours":6,"ocr_languages":["fra"]}`, http.StatusNoContent)
+	for _, code := range []string{"", "eng+fra", "-l", "x,y", "../eng", "script/../eng", "a b", strings.Repeat("x", 65)} {
+		save(fmt.Sprintf(`{"backup_interval_hours":0,"ocr_languages":[%q]}`, code), http.StatusBadRequest)
+	}
+	save(`{"ocr_languages":[]}`, http.StatusBadRequest)
+	check(6, "fra")
+	save(`{"ocr_languages":[" chi_sim ","en_US","chi_tra","chi_sim","script/Latin","remote-v2"]}`, http.StatusNoContent)
+	check(6, "chi_sim", "en_US", "chi_tra", "script/Latin", "remote-v2")
+
+	t.Setenv("OCR_LANGUAGES", "")
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/settings/preferences", nil)
+	rec := httptest.NewRecorder()
+	s.GetPreferences(rec, req.WithContext(ctx))
+	var status RuntimePreferencesStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if !status.Managed.OCRLanguages || status.Managed.BackupInterval || !slices.Equal(status.OCRLanguages, []string{"eng"}) {
+		t.Fatalf("pinned settings = %+v", status)
+	}
+	save(`{"backup_interval_hours":8,"ocr_languages":["deu"]}`, http.StatusConflict)
+	check(6, "chi_sim", "en_US", "chi_tra", "script/Latin", "remote-v2")
+	save(`{"backup_interval_hours":8,"ocr_languages":["eng"]}`, http.StatusNoContent)
+	check(8, "chi_sim", "en_US", "chi_tra", "script/Latin", "remote-v2")
+	save(`{"backup_interval_hours":0}`, http.StatusNoContent)
+	t.Setenv("BACKUP_INTERVAL", "24h")
+	save(`{"backup_interval_hours":12}`, http.StatusConflict)
+	check(0, "chi_sim", "en_US", "chi_tra", "script/Latin", "remote-v2")
 }
 
 func TestSaveIngestSettingsNamesUnusableDirectory(t *testing.T) {

@@ -219,7 +219,7 @@ export const saveResearchContextMode = (research_context_mode) =>
 export const saveClassificationAutoApply = (auto_apply) =>
   api.patch('/api/admin/settings/llm', { auto_apply })
 export const testLLMSettings = (b) => api.post('/api/admin/settings/llm/test', b)
-export const getPreferences = () => api.get('/api/admin/settings/preferences')
+export const getPreferences = (params) => api.get(`/api/admin/settings/preferences${qs(params)}`)
 export const savePreferences = (b) => api.post('/api/admin/settings/preferences', b)
 export const getScanSettings = () => api.get('/api/admin/settings/scan')
 export const saveScanSettings = (b) => api.post('/api/admin/settings/scan', b)

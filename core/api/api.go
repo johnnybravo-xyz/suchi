@@ -75,8 +75,16 @@ type LLMTestResult struct {
 }
 
 type RuntimePreferencesStatus struct {
-	BackupIntervalHours int      `json:"backup_interval_hours"`
-	OCRLanguages        []string `json:"ocr_languages"`
+	BackupIntervalHours int                     `json:"backup_interval_hours"`
+	OCRLanguages        []string                `json:"ocr_languages"`
+	OCREngines          []string                `json:"ocr_engines"`
+	Managed             settings.PreferencePins `json:"managed,omitzero"`
+	Tesseract           *tesseractPacks         `json:"tesseract,omitempty"`
+}
+
+type tesseractPacks struct {
+	Installed []string `json:"installed"`
+	Missing   []string `json:"missing"`
 }
 
 type ScanSettingsStatus struct {

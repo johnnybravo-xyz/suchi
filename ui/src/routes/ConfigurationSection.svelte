@@ -8,6 +8,8 @@
            saveResearchContextMode, saveClassificationAutoApply, saveArchiveMatchingSettings,
            getPreferences, savePreferences, getScanSettings, saveScanSettings, getIngestSettings, saveIngestSettings } from '../lib/api.js'
   import { isLocalEndpoint } from '../lib/net.js'
+  import { displayLanguage } from '../lib/locale-options.js'
+  import { compareLocalized } from '../lib/format.js'
 
   let { section, notify } = $props()
   const RESEARCH_CONTEXT_MODES = [
@@ -169,7 +171,51 @@
   let llmTestResult = $state(null)
   let llmTestError = $state('')
   let llmTestGeneration = 0
-  let prefs = $state({ backup_interval_hours: 24, ocr_languages: 'eng' })
+  let prefs = $state.raw({ ocr_languages: [], ocr_engines: [] })
+  let backupHours = $state()
+  let ocrLanguages = $state.raw([])
+  let ocrQuery = $state('')
+  let customCode = $state('')
+  let addedCodes = $state([])
+  const httpOCR = $derived(prefs.ocr_engines?.includes('http'))
+  const localOCR = $derived(!httpOCR || prefs.ocr_engines.length > 1)
+  const ocrManaged = $derived(prefs.managed?.ocr_languages)
+  const backupManaged = $derived(prefs.managed?.backup_interval_hours)
+  const ocrChanged = $derived(!ocrManaged && ocrLanguages.join(',') !== prefs.ocr_languages.join(','))
+  const backupChanged = $derived(!backupManaged && backupHours !== prefs.backup_interval_hours)
+  const invalidHours = $derived(backupChanged && (!Number.isInteger(backupHours) || backupHours < 0 || backupHours > 720))
+  const installed = $derived(new Set(prefs.tesseract?.installed))
+  const missing = $derived(prefs.tesseract ? ocrLanguages.filter(code => !installed.has(code)) : [])
+
+  // Offer known Tesseract models even before installation. Keep engine IDs
+  // intact: only the name displayed beside a code uses a locale identifier.
+  const packCode = /^(script\/)?[A-Za-z][A-Za-z0-9_-]{0,63}$/
+  const ocrOptions = $derived.by(() => {
+    const known = `afr amh ara asm aze aze_cyrl bel ben bod bos bre bul cat ceb ces chi_sim chi_tra chr cos cym dan deu
+      div dzo ell eng enm epo est eus fao fas fil fin fra frm fry gla gle glg grc guj hat heb hin hrv hun hye iku ind
+      isl ita jav jpn kan kat kaz khm kir kmr kor lao lat lav lit ltz mal mar mkd mlt mon mri msa mya nep nld nor oci
+      ori pan pol por pus que ron rus san sin slk slv snd spa sqi srp srp_latn sun swa swe syr tam tat tel tgk tha tir
+      ton tur uig ukr urd uzb uzb_cyrl vie yid yor`
+    const codes = new Set([...prefs.ocr_languages, ...addedCodes])
+    for (const code of installed) {
+      if (packCode.test(code) && code !== 'osd' && code !== 'equ') codes.add(code)
+    }
+    const suggestions = known.split(/\s+/).filter(code => !codes.has(code)).map(ocrOption)
+    return [...Array.from(codes, ocrOption), ...suggestions.sort((a, b) => compareLocalized(a.name, b.name))]
+  })
+  function ocrOption(code) {
+    const base = code.replace(/_(vert|old)$/, '')
+    const locale = base === 'chi_sim' ? 'zh-Hans' : base === 'chi_tra' ? 'zh-Hant' : base.replaceAll('_', '-')
+    const name = displayLanguage(locale)
+    const native = displayLanguage(locale, locale)
+    return { code, name: name === locale ? code : name, native: native === locale || native === name ? '' : native }
+  }
+  const filteredOCR = $derived.by(() => {
+    const query = ocrQuery.trim().toLowerCase()
+    return query ? ocrOptions.filter(({ name, native, code }) =>
+      `${name} ${native} ${code}`.toLowerCase().includes(query)) : ocrOptions
+  })
+  const customValid = $derived(packCode.test(customCode.trim()))
   let scan = $state({
     scan_asn_mode: 'off', scan_asn_prefix: 'ASN', scan_split_dpi: 150,
     managed: { scan_asn_mode: false, scan_asn_prefix: false, scan_split_dpi: false },
@@ -228,9 +274,33 @@
     }
   }
   async function loadPreferences() {
-    const current = await getPreferences()
-    prefs.backup_interval_hours = current?.backup_interval_hours ?? 24
-    prefs.ocr_languages = (current?.ocr_languages || ['eng']).join(',')
+    prefs = await getPreferences({ inspect_ocr: 1 })
+    backupHours = prefs.backup_interval_hours
+    ocrLanguages = prefs.ocr_languages
+  }
+
+  function toggleOCR(code, enabled) {
+    ocrLanguages = enabled ? [...ocrLanguages, code] : ocrLanguages.filter(value => value !== code)
+  }
+
+  function addOCRCode(event) {
+    event.preventDefault()
+    const code = customCode.trim()
+    if (!customValid || ocrLanguages.includes(code) || busy) return
+    if (!ocrOptions.some(option => option.code === code)) addedCodes.push(code)
+    toggleOCR(code, true)
+    customCode = ''
+    ocrQuery = code
+  }
+
+  async function savePrefs() {
+    await saveAnd(async () => {
+      const changes = {}
+      if (backupChanged) changes.backup_interval_hours = backupHours
+      if (ocrChanged) changes.ocr_languages = ocrLanguages
+      await savePreferences(changes)
+      prefs = { ...prefs, ...changes }
+    }, translate("configurationSection.preferencesSaved"))
   }
   async function loadScan() {
     const current = await getScanSettings()
@@ -737,17 +807,73 @@
 
     {:else if section === 'preferences'}
       <h3>{translate("configurationSection.ocrAndBackups")}</h3>
-      <div class="field"><label for="p-ocr">{translate("configurationSection.ocrLanguagesCommaSeparatedTesseractCodes")}</label>
-        <input id="p-ocr" class="input mono" placeholder={translate("configurationSection.engHinNep")} bind:value={prefs.ocr_languages} /></div>
+      <div class="ocr-settings">
+        <div class="field">
+          <label for="p-ocr">{translate("configurationSection.ocrLanguages")}</label>
+          <input id="p-ocr" class="input" type="search" dir="auto" placeholder={translate("configurationSection.ocrSearch")}
+                 bind:value={ocrQuery} autocapitalize="none" spellcheck="false" />
+          {#if ocrManaged}<span class="sub">{translate("configurationSection.ocrManaged")}</span>{/if}
+        </div>
+        <div class="ocr-options" role="group" aria-label={translate("configurationSection.ocrLanguages")}>
+          {#each filteredOCR as option (option.code)}
+            {@const code = option.code}
+            {@const checked = ocrLanguages.includes(code)}
+            {@const active = installed.has(code) && prefs.ocr_languages.includes(code)}
+            <label class="ocr-option">
+              <input type="checkbox" {checked} disabled={busy || ocrManaged}
+                     onchange={event => toggleOCR(code, event.currentTarget.checked)} />
+              <span><bdi>{option.name}</bdi>{#if option.native} · <bdi>{option.native}</bdi>{/if}
+                {#if option.name !== code}<small class="mono" dir="ltr">{code}</small>{/if}
+              </span>
+              {#if prefs.tesseract}
+                <small class:active class:warning={checked && !installed.has(code)}>
+                  {translate(active ? "configurationSection.ocrActive" : installed.has(code) ? "configurationSection.ocrInstalled" : "configurationSection.ocrNotInstalled")}
+                </small>
+              {/if}
+            </label>
+          {:else}
+            <p class="sub">{translate("configurationSection.ocrNoMatches")}</p>
+          {/each}
+        </div>
+        <div class="ocr-summary" aria-live="polite">
+          {#if ocrLanguages.length}
+            <p>{translate("configurationSection.ocrSelected", { codes: ocrLanguages.join(', ') })}</p>
+          {:else}
+            <p class="warning">{translate("configurationSection.ocrRequired")}</p>
+          {/if}
+          {#if missing.length}
+            <p class="warning">{translate("configurationSection.ocrMissing", { codes: missing.join(', ') })}</p>
+          {/if}
+        </div>
+        {#if localOCR}
+          <p class="sub">{translate(prefs.tesseract ? "configurationSection.ocrInstallHelp" : "configurationSection.ocrUnavailable")}
+            <a href="https://docs.suchi.page/formats#additional-ocr-languages" target="_blank" rel="noopener noreferrer">{translate("configurationSection.ocrInstall")}</a>
+          </p>
+        {/if}
+        {#if httpOCR}<p class="sub">{translate("configurationSection.ocrHttp")}</p>{/if}
+        {#if !ocrManaged}
+          <details>
+            <summary>{translate("configurationSection.ocrCustom")}</summary>
+            <form onsubmit={addOCRCode}>
+              <input class="input mono" aria-label={translate("configurationSection.ocrCode")} dir="ltr"
+                     autocapitalize="none" autocomplete="off" spellcheck="false" bind:value={customCode} disabled={busy} />
+              <button class="btn sm" disabled={busy || !customValid || ocrLanguages.includes(customCode.trim())}>
+                {translate("configurationSection.ocrAdd")}
+              </button>
+            </form>
+            {#if customCode && !customValid}<p class="warning">{translate("configurationSection.ocrInvalid")}</p>{/if}
+          </details>
+        {/if}
+      </div>
       <div class="field"><label for="p-bk">{translate("configurationSection.databaseSnapshotIntervalHours0Disables")}</label>
-        <input id="p-bk" class="input" type="number" min="0" bind:value={prefs.backup_interval_hours} /></div>
+        <input id="p-bk" class="input" type="number" min="0" max="720" bind:value={backupHours} disabled={busy || backupManaged} />
+        {#if backupManaged}<span class="sub">{translate("configurationSection.setByServerConfiguration")}</span>{/if}
+        {#if invalidHours}<span class="warning">{translate("configurationSection.backupInvalid")}</span>{/if}
+      </div>
       <p class="wiz-p sub" style="font-size:.8rem">{translate("configurationSection.snapshotsIncludeOnlyTheDatabaseAComplete")}</p>
       <div class="toolbar">
-        <button class="btn primary sm" disabled={busy}
-                onclick={() => saveAnd(() => savePreferences({
-                  backup_interval_hours: Number(prefs.backup_interval_hours) || 0,
-                  ocr_languages: prefs.ocr_languages.split(',').map(x => x.trim()).filter(Boolean),
-                }), translate("configurationSection.preferencesSaved"))}>{translate("configurationSection.savePreferences")}</button>
+        <button class="btn primary sm" disabled={busy || invalidHours || !ocrLanguages.length || (!ocrChanged && !backupChanged)}
+                onclick={savePrefs}>{translate("configurationSection.savePreferences")}</button>
       </div>
     {/if}
   {/if}
@@ -755,6 +881,26 @@
 
 <style>
   .wiz-p { color: var(--muted); font-size: .92rem; margin: 6px 0 16px; max-width: 46em; }
+  .ocr-settings { margin: 16px 0; font-size: .84rem; overflow-wrap: anywhere; }
+  .ocr-settings p, .ocr-settings .field { margin: 6px 0; }
+  .ocr-options { max-height: min(16rem, 36dvh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--r-sm); }
+  .ocr-option { display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; min-height: 44px; padding: 7px 12px; }
+  .ocr-option + .ocr-option { border-top: 1px solid var(--line); }
+  .ocr-option:has(:enabled) { cursor: pointer; }
+  .ocr-option:has(:checked) { background: var(--tint); }
+  .ocr-option input { accent-color: var(--accent); }
+  .ocr-option small { color: var(--muted); font-size: .76rem; }
+  .ocr-option .active { color: var(--ok); }
+  .ocr-options p { padding: 8px 12px; }
+  .ocr-summary { margin-top: 10px; }
+  .warning { color: var(--warn); font-size: .8rem; }
+  .ocr-settings summary { cursor: pointer; padding-block: 8px; color: var(--accent); }
+  .ocr-settings form { display: flex; gap: 8px; }
+  .ocr-settings form input { min-width: 0; }
+  .ocr-settings form button { flex: none; }
+  @media (pointer: coarse) {
+    .ocr-settings .input, #p-bk { font-size: 16px; }
+  }
   .apply-mode { margin: 0 0 14px; display: flex; flex-direction: column; gap: 10px }
   .apply-opt { display: flex; gap: 10px; align-items: flex-start; cursor: pointer }
   .apply-opt input { margin-top: 3px }

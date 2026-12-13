@@ -617,6 +617,7 @@ func Run(ctx context.Context, opts Options) error {
 		return api.RuntimePreferencesStatus{
 			BackupIntervalHours: int(fresh.BackupInterval / time.Hour),
 			OCRLanguages:        fresh.OCRLanguages,
+			OCREngines:          cfg.OCREngines,
 		}, nil
 	}
 	apiSrv.RuntimePreferencesReloader = func(rctx context.Context) error {

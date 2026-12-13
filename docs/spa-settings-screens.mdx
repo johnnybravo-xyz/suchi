@@ -143,6 +143,16 @@ inactive label details, and disables fields named in the response's `managed`
 object. `ArchiveSettings.svelte` projects the same endpoint into the Advanced
 overview status. Marker grammar, deployment precedence, and legacy-token
 collision checks remain server-owned.
+
+**OCR and backups** adds `?inspect_ocr=1` to the existing admin preferences
+read only when the editor opens. The overview never starts Tesseract. For
+local engines the editor distinguishes installed, active and missing packs;
+an unavailable check leaves the selection editable. Local availability does
+not filter HTTP engine codes. The editor searches language names and model
+codes, keeps selection order, and posts only changed, unmanaged fields. See
+[Additional OCR languages](/formats#additional-ocr-languages). Verify both
+browser layouts with `cd ui && bun run e2e --grep 'OCR settings'`.
+
 `Automations.svelte` retains action parameter schemas, reuses the existing
 metadata, user-directory, and filing-system-membership APIs, and presents a
 list-first workspace with a mutually exclusive local editor state. Compact rows

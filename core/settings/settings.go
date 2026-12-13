@@ -633,6 +633,20 @@ type RuntimePreferences struct {
 	OCRLanguages   []string
 }
 
+// PreferencePins identifies the read-only values supplied at boot.
+type PreferencePins struct {
+	BackupInterval bool `json:"backup_interval_hours"`
+	OCRLanguages   bool `json:"ocr_languages"`
+}
+
+// PinnedPreferenceKeys includes config-file keys exported at boot, even empty ones.
+func PinnedPreferenceKeys() PreferencePins {
+	return PreferencePins{
+		BackupInterval: envSet("BACKUP_INTERVAL"),
+		OCRLanguages:   envSet("OCR_LANGUAGES"),
+	}
+}
+
 // ResolveRuntimePreferences fills values not pinned by boot configuration from
 // setup. Zero stored backup hours disables backups; OCR always retains at least
 // one language.
@@ -641,13 +655,14 @@ func ResolveRuntimePreferences(ctx context.Context, database *db.DB, fb RuntimeP
 		BackupInterval: fb.BackupInterval,
 		OCRLanguages:   append([]string(nil), fb.OCRLanguages...),
 	}
-	if !envSet("BACKUP_INTERVAL") {
+	pins := PinnedPreferenceKeys()
+	if !pins.BackupInterval {
 		var hours int
 		if err := Get(ctx, database, KeyBackupIntervalHours, &hours); err == nil && hours >= 0 && hours <= 720 {
 			out.BackupInterval = time.Duration(hours) * time.Hour
 		}
 	}
-	if !envSet("OCR_LANGUAGES") {
+	if !pins.OCRLanguages {
 		var languages []string
 		if err := Get(ctx, database, KeyOCRLanguages, &languages); err == nil && len(languages) > 0 {
 			out.OCRLanguages = append([]string(nil), languages...)

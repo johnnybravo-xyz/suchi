@@ -430,18 +430,26 @@ reading direction of mixed labels or straighten photographed perspective.
 
 ### Additional OCR languages
 
-Both supported OCR engines use Tesseract language data. The default is English
-(`eng`); selecting another language does not install its data. Additional
-languages require both installed packs and an OCR language setting. The examples
-below combine English, Nepali, and German; other codes are listed in
-[Tesseract's language data](https://github.com/tesseract-ocr/tessdata_fast).
-Orientation correction and QR decoding do not supply missing language data.
+Open **Settings → Archive configuration → Advanced → OCR and backups** as an
+administrator. Search by language name or code, check the languages you need
+in order, then choose **Save preferences**. English (`eng`) is the default.
+For a model that isn't listed, choose **Add a custom OCR code**. For example,
+Tesseract uses `chi_sim` for Simplified Chinese and `chi_tra` for Traditional
+Chinese. These choices affect OCR, not the web app's display language.
 
-When a configured language has no installed data, OCR runs with the configured
-languages that are installed and logs `post-ingest.ocr.languages_missing`
-naming the missing ones. Only when none is installed does OCR fail, and the
-document then shows **No text was extracted**. `suchi doctor` lists missing
-packs under **OCR languages**.
+Tesseract and OCRmyPDF use packs installed on the server. **Active locally**
+means the pack is installed and in the saved selection. You can select a missing
+pack, but Suchi does not download it. Install it using the instructions below,
+then reopen **OCR and backups** to check again. If Suchi cannot list packs,
+use `suchi doctor` on the server. The examples below combine English, Nepali
+and German; see [Tesseract's language data](https://github.com/tesseract-ocr/tessdata_fast)
+for other codes.
+
+Local OCR uses the selected packs it can find and logs
+`post-ingest.ocr.languages_missing` for the others. If none are installed,
+local OCR may leave the document without extracted text. **HTTP OCR** receives
+the full selection in order, including codes missing locally. Only the service
+can tell you which it supports. An HTTP-only configuration skips the local check.
 
 #### Docker installations
 
@@ -551,15 +559,12 @@ services:
 An entry in `.env` alone is not passed to the container unless Compose references
 it. Bare-metal file or environment changes take effect after a service restart.
 
-The web app's **Archive configuration → OCR and backups** settings can select
-the same comma-separated codes without a restart when neither a config file nor
-the process environment pins `OCR_LANGUAGES`. Pinned values override saved web
-settings, including when a boot key is present but empty. Removing that key and
-restarting or recreating the server allows live UI control; see
+Changes saved in the web app take effect without a restart. If the environment
+or configuration file sets `OCR_LANGUAGES` or `BACKUP_INTERVAL`, that field is
+read-only, even when its boot key is empty. Saving the other field leaves the
+stored preference beneath the override intact. Remove the key and restart or
+recreate the server to edit that field again; see
 [Configuration precedence](/config#precedence).
-The current settings form checks code syntax, not installed packs, and rejects
-some valid Tesseract names such as `chi_sim`. Those names can be selected through
-the environment or configuration file.
 
 Language changes affect subsequent OCR jobs, not previously stored text.
 After a small new upload confirms recognition, selecting existing documents in
@@ -588,8 +593,9 @@ A successful upload or job alone does not establish that all requested
 languages were read. Multiple enabled languages add CPU and memory work;
 detected document-language metadata does not choose OCR packs.
 
-OCR processing runs locally. The optional LLM classifier receives bounded
-extracted text rather than document images and does not act as an OCR fallback.
+OCR runs locally unless you configure the [HTTP engine](#ocr-engine-dispatch).
+The optional LLM classifier receives bounded extracted text rather than document
+images and does not act as an OCR fallback.
 Automatic remote vision OCR was not selected because it would disclose source
 image content to the configured provider and add image-inference costs.
 Local multilingual engines remain evaluation candidates rather than production

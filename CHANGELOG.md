@@ -6,6 +6,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- **OCR and backups** lists local language packs, flags missing selections and
+  lets administrators choose languages by name. It also accepts model codes
+  such as `chi_sim` and shows which preferences the server controls.
 - Suchi Companion can import a whole folder from the phone. The server's
   handshake now advertises the formats it ingests, and the new
   `POST /api/documents/hash-lookup` route reports which files you already have,

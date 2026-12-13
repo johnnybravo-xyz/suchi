@@ -1387,6 +1387,102 @@ test('opens Archive configuration after choosing a filing tree', async ({ page }
   await expect(advanced.getByRole('link').nth(2)).toHaveText('OCR and backups')
 })
 
+async function mockOCRSettings(page, preferences) {
+  await mockAPI(page, { filingTreeChosen: true })
+  const reads = []
+  const writes = []
+  await page.route('**/api/admin/settings/preferences*', async route => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      writes.push(request.postDataJSON())
+      return route.fulfill({ status: 204 })
+    }
+    const inspect = new URL(request.url()).searchParams.get('inspect_ocr')
+    reads.push(inspect)
+    const { tesseract, ...values } = preferences
+    return route.fulfill({ json: { ...values, tesseract: inspect === '1' ? tesseract : undefined } })
+  })
+  return { reads, writes }
+}
+
+test('OCR settings inspect only on opening, search local and missing packs and save in selection order', async ({ page }, testInfo) => {
+  const { reads, writes } = await mockOCRSettings(page, {
+    backup_interval_hours: 24, ocr_engines: ['http', 'tesseract'], ocr_languages: ['hin', 'eng'],
+    tesseract: { installed: ['eng', 'chi_sim', 'deu', 'osd'], missing: ['hin'] },
+  })
+  await page.goto('/#/settings?tab=archive')
+  await expect.poll(() => reads).toEqual([null])
+  await page.getByRole('link', { name: /OCR and backups/ }).last().click()
+  const search = page.getByRole('searchbox', { name: 'OCR languages' })
+  await expect(page.getByRole('checkbox', { name: /English.*eng.*Active locally/ })).toBeChecked()
+  await expect(page.getByText('Missing locally: hin', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('ocr-packs.png') })
+  await expect(page.getByRole('link', { name: 'How to install language packs' })).toHaveAttribute('href', /formats#additional-ocr-languages$/)
+  await expect(page.getByText(/HTTP OCR receives all selected codes/)).toBeVisible()
+  await search.fill('Chinese')
+  await page.getByRole('checkbox', { name: /chi_sim.*Installed/ }).check()
+  await page.getByRole('checkbox', { name: /chi_tra.*Not installed/ }).check()
+  await search.fill('हिन्दी')
+  await page.getByRole('checkbox', { name: /Hindi/ }).uncheck()
+  await search.fill('deu')
+  await page.getByRole('checkbox', { name: /German/ }).check()
+  await expect(page.getByText('Missing locally: chi_tra', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Save preferences' }).click()
+  await expect(page.getByText('Preferences saved', { exact: true })).toBeVisible()
+  expect(writes).toEqual([{ ocr_languages: ['eng', 'chi_sim', 'chi_tra', 'deu'] }])
+  expect(reads).toEqual([null, '1'])
+  await expect(page.getByRole('checkbox', { name: /German.*Active locally/ })).toBeChecked()
+})
+
+test('OCR settings preserve pinned languages when saving backups', async ({ page }) => {
+  const { writes } = await mockOCRSettings(page, {
+    backup_interval_hours: 12, ocr_engines: ['auto'], ocr_languages: ['chi_tra'],
+    managed: { ocr_languages: true, backup_interval_hours: false },
+  })
+  await page.goto('/#/settings?tab=archive&section=preferences')
+  await expect(page.getByText('OCR languages are set by server configuration.')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /chi_tra/ })).toBeDisabled()
+  await expect(page.getByText(/Could not check the Tesseract packs/)).toBeVisible()
+  await expect(page.getByText(/Missing locally:/)).toHaveCount(0)
+  await expect(page.getByText('Add a custom OCR code')).toHaveCount(0)
+  const hours = page.getByRole('spinbutton', { name: /Database snapshot interval/ })
+  const save = page.getByRole('button', { name: 'Save preferences' })
+  await hours.fill('')
+  await expect(save).toBeDisabled()
+  await hours.fill('0')
+  await save.click()
+  await expect.poll(() => writes).toEqual([{ backup_interval_hours: 0 }])
+})
+
+test('OCR settings keep HTTP-only codes and allow safe custom identifiers without local claims', async ({ page }) => {
+  const { writes } = await mockOCRSettings(page, {
+    backup_interval_hours: 24, ocr_engines: ['http'], ocr_languages: ['en_US'],
+    managed: { ocr_languages: false, backup_interval_hours: true },
+  })
+  await page.goto('/#/settings?tab=archive&section=preferences')
+  await expect(page.getByText(/HTTP OCR receives all selected codes/)).toBeVisible()
+  await expect(page.getByText(/Not installed|Missing locally|Could not check the Tesseract packs/)).toHaveCount(0)
+  await expect(page.getByRole('spinbutton', { name: /Database snapshot interval/ })).toBeDisabled()
+  const legacy = page.getByRole('checkbox', { name: /en_US/ })
+  const save = page.getByRole('button', { name: 'Save preferences' })
+  await legacy.uncheck()
+  await expect(page.getByText('Select at least one OCR language.')).toBeVisible()
+  await expect(save).toBeDisabled()
+  await legacy.check()
+  await page.getByText('Add a custom OCR code').click()
+  const input = page.getByRole('textbox', { name: 'Custom OCR code' })
+  await input.fill('../eng')
+  await expect(page.getByRole('button', { name: 'Add code' })).toBeDisabled()
+  const code = 'remote-v2-' + 'x'.repeat(54)
+  await input.fill(code)
+  await page.getByRole('button', { name: 'Add code' }).click()
+  await expect(page.getByRole('checkbox', { name: code })).toBeChecked()
+  const content = page.getByRole('region', { name: 'Configuration content' })
+  expect(await content.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await save.click()
+  await expect.poll(() => writes).toEqual([{ ocr_languages: ['en_US', code] }])
+})
+
 test('updates scan processing from Advanced configuration', async ({ page }) => {
   const requests = []
   await mockAPI(page, {
