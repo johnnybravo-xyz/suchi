@@ -1820,10 +1820,11 @@ Response:
 ### `POST /api/documents/{id}/correspondents/`
 
 Add a correspondent. Body: `{"name": "...", "role": "sender|recipient|cc|other"}`.
-Upserts the correspondent by name within the document's system. `role=sender` also mirrors to
-`documents.correspondent_id` when no primary is set — the single-
-correspondent code paths (list column, existing automations) still find
-the sender.
+Upserts the correspondent by name within the document's system and appends
+the role. Adding a sender does not replace an existing one. The first sender
+remains primary, but `sender:` searches and monthly Views match **any** sender.
+To correct an inferred sender, remove the incorrect role as well as adding
+the right one.
 
 ### `DELETE /api/documents/{id}/correspondents/{cid}/{role}`
 

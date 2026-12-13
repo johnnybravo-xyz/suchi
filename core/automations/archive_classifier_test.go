@@ -704,6 +704,12 @@ func TestArchiveAutomaticTagsPreserveHumanMetadataAndReviewCandidates(t *testing
 	must(t, automations.ApplyFromArchive(ctx, d, log, targetID))
 	assertArchiveCorrespondent(t, d, targetID, manualCorr)
 	assertArchiveProposals(t, d, targetID, "correspondent", inferredCorr, 0)
+	// A second sender would still match sender: searches and monthly Views.
+	var senders int
+	must(t, d.Read.QueryRow(`SELECT COUNT(*) FROM document_correspondents WHERE document_id = ? AND role = 'sender'`, targetID).Scan(&senders))
+	if senders != 1 {
+		t.Fatalf("got %d senders, want only the manually chosen sender", senders)
+	}
 	for _, tagID := range []int64{first, second, human, marker} {
 		var exists bool
 		must(t, d.Read.QueryRow(`SELECT EXISTS(SELECT 1 FROM document_tags WHERE document_id = ? AND tag_id = ?)`, targetID, tagID).Scan(&exists))
