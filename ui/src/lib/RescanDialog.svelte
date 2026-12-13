@@ -67,7 +67,7 @@
     </div>
     <p class="sub" role="status">{selected.length ? translate('configurationSection.ocrSelected', { codes: selected.join(', ') }) : translate('documents.rescanOnly')}</p>
   {/if}
-  <div class="toolbar actions">
+  <div class="modal-actions">
     <button class="btn" onclick={() => dialog.close()}>{translate('common.cancel')}</button>
     <button class="btn primary" disabled={mode === 'custom' && !selected.length}
             onclick={() => onConfirm(mode === 'custom' ? { ocr_languages: selected } : {})}>{translate('documents.rescanStart')}</button>
@@ -86,6 +86,5 @@
   .languages label:has(:checked) { background:var(--tint) }
   small { margin-inline-start:auto }
   p { margin:10px 0 0 }
-  .actions { margin:16px 0 0; justify-content:flex-end }
   @media (pointer:coarse) { label, .btn { min-height:44px } }
 </style>

@@ -735,7 +735,7 @@
           </span>
         </a>
         <button class="side-user-out" onclick={handleSignOut} title={translate("app.signOut")} aria-label={translate("app.signOut")}>
-          <Icon name="out" size={14} />
+          <Icon name="out" />
         </button>
       </div>
     </aside>

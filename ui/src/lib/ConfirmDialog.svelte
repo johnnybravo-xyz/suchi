@@ -28,11 +28,11 @@
       <button class="btn sm" disabled={busy} onclick={cancel} title={translate("common.close")} aria-label={translate("confirmDialog.closeConfirmation")}><Icon name="x" size={13} /></button>
     </div>
     <p class="sub" style="margin:0;color:var(--muted)">{message}</p>
-    <div class="toolbar" style="margin:16px 0 0">
+    <div class="modal-actions">
+      <button class="btn sm" disabled={busy} onclick={cancel} bind:this={cancelButton}>{translate("common.cancel")}</button>
       <button class="btn sm danger" disabled={busy} onclick={() => onConfirm?.()}>
         {busy ? busyLabel : confirmLabel}
       </button>
-      <button class="btn sm" disabled={busy} onclick={cancel} bind:this={cancelButton}>{translate("common.cancel")}</button>
     </div>
 </dialog>
 

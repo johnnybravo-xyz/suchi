@@ -120,19 +120,14 @@
       <button class="btn sm" onclick={() => onClose?.(false)} title={translate("common.close")} aria-label={translate("oAuthDeviceCodeModal.closeMicrosoftSignIn")}><Icon name="x" size={13} /></button>
     </div>
 
-    {#if err}
-      <div class="err">{err}</div>
-      <div class="toolbar" style="margin-top:10px">
-        <button class="btn sm" onclick={begin} disabled={starting}>{translate("common.retry")}</button>
+    {#if err || expired}
+      <div class="err">{err || translate("oAuthDeviceCodeModal.signInExpiredCloseAndRetry")}</div>
+      <div class="modal-actions">
+        <button class="btn sm" onclick={() => onClose?.(false)}>{translate("common.close")}</button>
+        <button class="btn primary sm" onclick={begin} disabled={starting}>{translate("common.retry")}</button>
       </div>
     {:else if !flow}
       <p class="sub">{translate("oAuthDeviceCodeModal.startingSignIn")}</p>
-    {:else if expired}
-      <p class="sub" style="color:var(--danger)">{translate("oAuthDeviceCodeModal.signInExpiredCloseAndRetry")}</p>
-      <div class="toolbar" style="margin-top:10px">
-        <button class="btn primary sm" onclick={begin} disabled={starting}>{translate("common.retry")}</button>
-        <button class="btn sm" onclick={() => onClose?.(false)}>{translate("common.close")}</button>
-      </div>
     {:else}
       <ol class="sub" style="margin:0 0 12px 18px;line-height:1.7;color:var(--muted)">
         <li>{translate("oAuthDeviceCodeModal.openTheLinkBelowInABrowser")}</li>

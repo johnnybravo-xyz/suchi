@@ -116,7 +116,7 @@
              autocapitalize="characters" spellcheck="false" bind:value={twoFactorCode} disabled={busy} />
       <span class="sub optional">{translate('adminTwoFactorResetDialog.onlyIfEnabled')}</span>
       {#if error}<div class="err" role="alert">{error}</div>{/if}
-      <div class="form-actions">
+      <div class="modal-actions">
         <button class="btn" type="button" disabled={busy} onclick={close}>{translate('common.cancel')}</button>
         <button class="btn danger" disabled={busy || !currentPassword}>
           {busy ? translate('common.working') : translate('adminTwoFactorResetDialog.resetTwoFactor')}
@@ -131,10 +131,4 @@
   .reset-modal > p { margin:0 0 8px;overflow-wrap:anywhere }
   .reset-modal .field { margin-top:14px }
   .optional { display:block;margin-top:4px }
-  .form-actions { display:flex;justify-content:flex-end;gap:8px;margin-top:18px }
-  @media (max-width:520px) {
-    .reset-modal { width:94vw }
-    .form-actions { flex-direction:column-reverse }
-    .form-actions .btn { width:100%;justify-content:center }
-  }
 </style>

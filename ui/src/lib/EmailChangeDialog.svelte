@@ -173,7 +173,7 @@
         {/if}
       </div>
       {#if error}<div class="err email-change-error" role="alert">{error}</div>{/if}
-      <div class="form-actions">
+      <div class="modal-actions">
         <button class="btn" type="button" disabled={busy} onclick={close}>{translate("common.cancel")}</button>
         <button class="btn primary" disabled={busy || !newEmail || !confirmEmail || !currentPassword || (needsTwoFactor && !twoFactorCode.trim())}>
           {busy ? translate("emailChangeDialog.changing") : translate("emailChangeDialog.changeSignInEmail")}
@@ -194,12 +194,9 @@
   .email-fields .field { margin:0;min-width:0 }
   .email-fields .full { grid-column:1 / -1 }
   .email-change-error { margin-top:12px }
-  .form-actions { display:flex;justify-content:flex-end;gap:8px;margin-top:18px }
   @media (max-width: 520px) {
     .email-change-modal { width:94vw }
     .email-fields { grid-template-columns:minmax(0,1fr) }
     .email-fields .full { grid-column:auto }
-    .form-actions { flex-direction:column-reverse }
-    .form-actions .btn { width:100%;justify-content:center }
   }
 </style>

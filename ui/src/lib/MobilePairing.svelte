@@ -115,20 +115,22 @@
   {/if}
   <p class="privacy">{translate("mobilePairing.anyoneWithThisCodeCanConnectAs")}</p>
   <p class="fallback">{translate("mobilePairing.youCanAlsoEnterTheServerAddress")}</p>
-  <button class="btn" onclick={() => onClose?.()}>{translate("mobilePairing.done")}</button>
+  <div class="modal-actions">
+    <button class="btn" onclick={() => onClose?.()}>{translate("mobilePairing.done")}</button>
+  </div>
 </dialog>
 
 <style>
   .pairing-dialog { width:min(480px,94vw);margin:auto;color:var(--ink);max-height:90dvh;overflow:auto }
   dialog::backdrop { background:rgba(0,0,0,.45) }
   p { font-size:.86rem;line-height:1.5 }
-  form { display:flex;gap:12px;align-items:end;flex-wrap:wrap }
+  form { display:flex;gap:12px;align-items:end;justify-content:flex-end;flex-wrap:wrap }
   form .field { flex:1;min-width:160px;margin:0 }
   form button { min-height:37px }
   .pairing-code { text-align:center;margin:18px 0 }
   .pairing-code img { display:block;width:min(100%,320px);height:auto;margin:auto;background:white;border-radius:8px }
   .expiry { color:var(--muted);margin:8px 0 }
-  .field button { align-self:flex-start }
+  .field button { align-self:flex-end }
   .mono { font-size:.76rem;min-width:0 }
   .privacy, .fallback { color:var(--muted);font-size:.8rem }
   .copy-message { margin:0 }

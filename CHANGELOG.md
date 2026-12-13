@@ -40,6 +40,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- Dialog buttons now align at the end of the row, with **Cancel** before
+  the main action on both desktop and phones.
 - **Refile** and **File under** open a searchable picker beside the document
   or at the bottom of the screen on phones.
 - Disabling an account now ends its sessions and revokes API tokens, mobile

@@ -2496,7 +2496,7 @@
         <select class="input" style="max-width:130px" bind:value={accessDraft.perm_bits} aria-label={translate("documentDetail.accessLevel")}>
           {#each ACCESS_LEVELS as [value, label]}<option {value}>{label}</option>{/each}
         </select>
-        <button class="btn primary sm" disabled={!accessDraft.principal}><Icon name="plus" size={12} /> {translate("documentDetail.add")}</button>
+        <button class="btn primary sm" style="margin-inline-start:auto" disabled={!accessDraft.principal}><Icon name="plus" size={12} /> {translate("documentDetail.add")}</button>
       </form>
       {#if access.results?.length}
         <div class="index" style="border:0">

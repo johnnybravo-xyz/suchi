@@ -10,6 +10,7 @@
   import { isLocalEndpoint } from '../lib/net.js'
   import { ocrOption } from '../lib/locale-options.js'
   import { compareLocalized } from '../lib/format.js'
+  import Icon from '../lib/Icon.svelte'
 
   let { section, notify } = $props()
   const RESEARCH_CONTEXT_MODES = [
@@ -619,7 +620,10 @@
       {#if modelDialogOpen}
         <div class="mdl-dim" aria-hidden="true"></div>
         <div class="mdl" role="dialog" aria-label={translate("configurationSection.setUpDocumentModel")}>
-          <div class="mdl-head"><b>{translate("configurationSection.setUpDocumentModel")}</b><button class="act-link" style="color:var(--muted)" onclick={() => (modelDialogOpen = false)}>{translate("common.cancel")}</button></div>
+          <div class="mdl-head">
+            <b>{translate("configurationSection.setUpDocumentModel")}</b>
+            <button class="btn sm" aria-label={translate("common.close")} onclick={() => (modelDialogOpen = false)}><Icon name="x" size={13} /></button>
+          </div>
           <div class="mdl-body">
       <span class="seg" style="margin-bottom:14px">
         <button disabled={modelSaving || loginBusy} class:on={llmMode === 'local'} onclick={() => setLLMMode('local')}>{translate("configurationSection.localModel")}</button>
@@ -745,11 +749,14 @@
       {/if}
 
           </div>
-          <div class="mdl-foot"><span class="cls-note">{translate("configurationSection.enablingStartsSuggestionsForNewDocuments")}</span>
+          <div class="mdl-foot modal-actions">
+            <span class="cls-note">{translate("configurationSection.enablingStartsSuggestionsForNewDocuments")}</span>
             {#if llmStatus?.enabled}<button class="act-link" style="color:var(--muted)" disabled={busy || llmTesting}
                 onclick={() => saveAnd(() => saveClassifier(false), 'Model disabled; local matching settings unchanged').then(() => (modelDialogOpen = false))}>{translate("configurationSection.disableModel")}</button>{/if}
+            <button class="btn sm" onclick={() => (modelDialogOpen = false)}>{translate("common.cancel")}</button>
             <button class="btn primary sm" disabled={busy || llmTesting || modelSaving || !!modelSaveError || !llmTestResult || (llmMode !== 'subscription' && !llm.endpoint_url) || !llm.model || (llmMode === 'subscription' && (!llmStatus?.subscription_connected || modelsLoading || !subscriptionModels.some(model => model.id === llm.model))) || (llmIsRemote && !llm.egress_ack)}
-                onclick={() => saveAnd(() => saveClassifier(true), translate("configurationSection.modelEnabled")).then(() => (modelDialogOpen = false))}>{translate("configurationSection.enableModel")}</button></div>
+                onclick={() => saveAnd(() => saveClassifier(true), translate("configurationSection.modelEnabled")).then(() => (modelDialogOpen = false))}>{translate("configurationSection.enableModel")}</button>
+          </div>
         </div>
       {/if}
 
@@ -948,8 +955,8 @@
   .mdl-head { display: flex; justify-content: space-between; align-items: center; padding: 18px 26px; border-bottom: 1px solid var(--line) } .mdl-head b { font-size: 1rem }
   .mdl-body { padding: 22px 26px } .mdl-body .seg { display: flex; width: 100%; margin-bottom: 18px }
   .mdl-body .seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 1; }
-  .mdl-foot { display: flex; align-items: center; gap: 14px; padding: 16px 26px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)) }
-  .mdl-foot .btn.primary { margin-left: auto }
+  .mdl-foot { margin-top: 0; padding: 16px 26px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)) }
+  .mdl-foot .cls-note { flex: 1 1 240px; margin: 0; }
   .subscription-provider { margin-bottom: 14px; }
   .subscription-maturity { display: flex; margin: 0 0 8px; }
   .experimental-tag {
@@ -1033,6 +1040,5 @@
     .subscription-login,
     .subscription-test-main { align-items: flex-start; flex-direction: column; }
     .subscription-test.tested p { text-align: left; }
-    .mdl-foot { flex-wrap: wrap; }
   }
 </style>

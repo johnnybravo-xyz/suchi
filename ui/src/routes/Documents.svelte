@@ -1158,11 +1158,11 @@
                bind:this={bulkDecInput} disabled={bulkDecBusy}
                onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) runBulkDecrypt() }} />
       </div>
-      <div class="toolbar" style="margin-top:8px">
+      <div class="modal-actions">
+        <button class="btn sm" disabled={bulkDecBusy} onclick={() => (bulkDecOpen = false)}>{translate("common.cancel")}</button>
         <button class="btn primary sm" disabled={bulkDecBusy || !bulkDecPw.trim()} onclick={runBulkDecrypt}>
           {bulkDecBusy ? translate("documents.trying") : translate("documents.tryPassword")}
         </button>
-        <button class="btn sm" disabled={bulkDecBusy} onclick={() => (bulkDecOpen = false)}>{translate("common.cancel")}</button>
       </div>
     </div>
   </div>

@@ -361,7 +361,8 @@ input, select, textarea { font: inherit; color: inherit; }
 }
 textarea.input { resize: vertical; font-family: ui-monospace, monospace; font-size: .8rem; }
 
-.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.toolbar, .modal-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.toolbar { margin-bottom: 14px; }
 .toolbar select { max-width: 190px; }
 .document-search-toolbar { margin-bottom: 8px; }
 .document-search-toolbar > input[type="search"] {
@@ -792,6 +793,15 @@ textarea.input { resize: vertical; font-family: ui-monospace, monospace; font-si
 .modal { width: min(680px, 94vw); max-height: 82vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow); padding: 18px 20px; animation: rise-sm .16s ease backwards; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .modal-head h3 { font-size: 1rem; }
+.modal-actions { justify-content: flex-end; margin-top: 16px; }
+.modal-actions > .btn { justify-content: center; max-width: 100%; overflow-wrap: anywhere; }
+.modal-actions > .btn.danger {
+  color: var(--danger); background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+@media (pointer: coarse) {
+  .modal-actions > button { min-height: 44px; }
+}
 .share-preview {
   display: grid; gap: 3px; margin: 0 0 14px; padding: 11px 0;
   border-block: 1px solid var(--line); color: var(--muted);

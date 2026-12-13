@@ -336,7 +336,7 @@
                    bind:this={firstInput} bind:value={currentPassword} required disabled={busy} />
           </label>
           {#if dialogError}<div class="err" role="alert">{dialogError}</div>{/if}
-          <div class="form-actions">
+          <div class="modal-actions">
             <button class="btn" type="button" disabled={busy} onclick={() => void closeDialog()}>{translate('common.cancel')}</button>
             <button class="btn primary" disabled={busy || !currentPassword}>{busy ? translate('common.working') : translate('common.continue')}</button>
           </div>
@@ -358,7 +358,7 @@
                    bind:this={firstInput} bind:value={factorCode} required disabled={busy} />
           </label>
           {#if dialogError}<div class="err" role="alert">{dialogError}</div>{/if}
-          <div class="form-actions">
+          <div class="modal-actions">
             <button class="btn" type="button" disabled={busy} onclick={() => void closeDialog()}>{translate('common.cancel')}</button>
             <button class="btn primary" disabled={busy || !factorCode.trim()}>{busy ? translate('common.working') : translate('twoFactorSettings.enableTwoFactor')}</button>
           </div>
@@ -375,7 +375,7 @@
                    autocapitalize="characters" spellcheck="false" bind:value={factorCode} required disabled={busy} />
           </label>
           {#if dialogError}<div class="err" role="alert">{dialogError}</div>{/if}
-          <div class="form-actions">
+          <div class="modal-actions">
             <button class="btn" type="button" disabled={busy} onclick={() => void closeDialog()}>{translate('common.cancel')}</button>
             <button class="btn" class:danger={dialog === 'disable'} class:primary={dialog !== 'disable'}
                     disabled={busy || !currentPassword || !factorCode.trim()}>
@@ -395,7 +395,7 @@
           {#each recoveryCodes as code}<code>{code}</code>{/each}
         </div>
         {#if dialogError}<div class="err" role="alert">{dialogError}</div>{/if}
-        <div class="code-actions">
+        <div class="modal-actions">
           <button class="btn sm" type="button" onclick={() => copyText(recoveryCodes.join('\n'), translate('twoFactorSettings.recoveryCodesCopied'))}>{translate('twoFactorSettings.copyAll')}</button>
           <button class="btn sm" type="button" onclick={downloadCodes}>{translate('twoFactorSettings.download')}</button>
         </div>
@@ -403,7 +403,7 @@
           <input bind:this={firstInput} type="checkbox" bind:checked={acknowledged} />
           <span>{translate('twoFactorSettings.savedRecoveryCodes')}</span>
         </label>
-        <div class="form-actions">
+        <div class="modal-actions">
           <button class="btn primary" type="button" disabled={!acknowledged} onclick={() => void closeDialog()}>{translate('common.done')}</button>
         </div>
       {/if}
@@ -427,7 +427,6 @@
   .copy-row { display:flex;gap:8px;align-items:center }
   .copy-row input { min-width:0 }
   .mono { font-family:'Spline Sans Mono',ui-monospace,Menlo,monospace;letter-spacing:.06em }
-  .form-actions,.code-actions { display:flex;justify-content:flex-end;gap:8px;margin-top:18px }
   .warn { margin:6px 0 0;color:var(--warn);font-size:.82rem;line-height:1.45 }
   .token-note { margin:8px 0 0 }
   .recovery-codes { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 18px;margin:14px 0;padding:14px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-2) }
@@ -441,9 +440,6 @@
   }
   @media (max-width:520px) {
     .security-modal { width:94vw }
-    .form-actions { flex-direction:column-reverse }
-    .form-actions .btn,.code-actions .btn { width:100%;justify-content:center }
-    .code-actions { flex-direction:column }
     .recovery-codes { grid-template-columns:minmax(0,1fr) }
   }
 </style>

@@ -70,9 +70,11 @@
     <p class="share-advice">{translate("shareLinkForm.addAPasswordForConfidentialOrRestricted")}</p>
   {/if}
 
-  <button class="btn primary sm" type="submit" disabled={busy}>
-    {busy ? translate("shareLinkForm.creating") : submitLabel}
-  </button>
+  <div class="modal-actions">
+    <button class="btn primary sm" type="submit" disabled={busy}>
+      {busy ? translate("shareLinkForm.creating") : submitLabel}
+    </button>
+  </div>
 </form>
 
 <style>
@@ -92,9 +94,8 @@
   .share-fields label { display:grid; gap:5px; color:var(--muted); font-size:.72rem; font-weight:650; }
   .share-fields label > span small { color:var(--faint); font-weight:500; }
   .share-advice { margin:0; color:var(--warn); font-size:.76rem; }
-  .share-form > button { justify-self:start; }
+  .modal-actions { margin-top:0; }
   @media (max-width: 540px) {
     .share-fields { grid-template-columns:1fr; }
-    .share-form > button { width:100%; justify-content:center; }
   }
 </style>

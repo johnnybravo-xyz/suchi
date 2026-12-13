@@ -707,19 +707,14 @@
       </div>
     {/if}
 
-    <div class="toolbar" style="margin:14px 0 0">
+    <div class="modal-actions">
+      {#if isEdit}
+        <button class="btn sm danger" disabled={busy || !!confirmAction} onclick={del}>{translate("common.delete")}</button>
+        <button class="btn sm" disabled={busy} onclick={testConn}>{translate("mailAccountForm.testConnection")}</button>
+      {/if}
       <button class="btn primary sm" disabled={busy || !form.name || (viewerRole === 'admin' && !form.owner_id) || !form.username || !oauthCredentialReady} onclick={save}>
         {isEdit ? translate("mailAccountForm.saveChanges") : translate("mailAccountForm.createMailbox")}
       </button>
-      {#if isEdit}
-        <button class="btn sm" disabled={busy} onclick={testConn}>
-          <Icon name="mail" size={13} /> {translate("mailAccountForm.testConnection")}
-        </button>
-        <span class="spacer" style="flex:1"></span>
-        <button class="btn sm danger" disabled={busy || !!confirmAction} onclick={del}>
-          <Icon name="trash" size={13} /> {translate("common.delete")}
-        </button>
-      {/if}
     </div>
   </div>
 </div>
