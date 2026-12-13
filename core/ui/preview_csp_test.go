@@ -2,18 +2,6 @@
 
 package ui
 
-// Regression guard for the preview CSP header. The security posture
-// documented in SECURITY.md and docs/architecture-security.mdx claims two things
-// about the preview response:
-//
-//   - `sandbox` is applied so previewed hostile HTML runs in an opaque
-//     origin (no allow-same-origin) — script execution is structurally
-//     worthless because nothing is shared with the parent origin.
-//   - `frame-ancestors 'self'` locks framing to same-origin.
-//
-// If someone loosens the CSP (adds allow-same-origin, drops sandbox,
-// widens default-src), that's a security regression this test catches.
-
 import (
 	"context"
 	"net/http"
@@ -74,6 +62,84 @@ func TestPreviewCSP_SandboxHeaderSet(t *testing.T) {
 	// X-Frame-Options is the belt-and-braces backup for older browsers.
 	if got := rec.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
 		t.Errorf("X-Frame-Options = %q, want SAMEORIGIN", got)
+	}
+}
+
+func TestPreviewCSPOnlyExemptsInlinePDFs(t *testing.T) {
+	s := newUISrv(t)
+	id := seedEmailPreviewDoc(t, s, "")
+	cas, err := blob.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.CAS = cas
+	const pdf = "%PDF-1.7\npreview content"
+	const html = "<html><body>not a PDF</body></html>"
+	ctx := auth.WithPrincipal(t.Context(), &pluginapi.Principal{Kind: "user", UserID: 1, Role: "admin"})
+	for _, tc := range []struct {
+		name, mime, body string
+		archive, isPDF   bool
+	}{
+		{"original", "application/pdf", pdf, false, true},
+		{"converted image", "image/jpeg", pdf, true, true},
+		{"HTML", "text/html", html, false, false},
+		{"SVG", "image/svg+xml", "<svg/>", false, false},
+		{"mislabeled original", "application/pdf", html, false, false},
+		{"invalid archive", "image/jpeg", html, true, false},
+		{"non-PDF response type", "text/html", pdf, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ref, err := cas.Put(strings.NewReader(tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			original, archive := ref.SHA256, ""
+			if tc.archive {
+				original, archive = "source-image", ref.SHA256
+			}
+			if _, err := s.DB.ExecWrite(ctx, `UPDATE documents SET original_blob=?, archive_blob=NULLIF(?,''), mime_type=? WHERE id=?`,
+				original, archive, tc.mime, id); err != nil {
+				t.Fatal(err)
+			}
+
+			request := func(header, value string) *httptest.ResponseRecorder {
+				req := httptest.NewRequest(http.MethodGet, "/preview/1", nil).WithContext(ctx)
+				req.SetPathValue("id", strconv.FormatInt(id, 10))
+				if header != "" {
+					req.Header.Set(header, value)
+				}
+				rec := httptest.NewRecorder()
+				s.Preview(rec, req)
+				return rec
+			}
+			rec := request("", "")
+			if rec.Code != http.StatusOK || rec.Body.String() != tc.body {
+				t.Fatalf("preview = %d %q", rec.Code, rec.Body.String())
+			}
+			csp := rec.Header().Get("Content-Security-Policy")
+			if !strings.Contains(csp, "frame-ancestors 'self'") || rec.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
+				t.Fatalf("missing frame protection: %v", rec.Header())
+			}
+			if !tc.isPDF {
+				if !strings.Contains(csp, "sandbox") || strings.Contains(csp, "allow-") {
+					t.Fatalf("preview must stay sandboxed: %q", csp)
+				}
+				return
+			}
+			if strings.Contains(csp, "sandbox") || !strings.Contains(csp, "default-src 'none'") ||
+				!strings.Contains(csp, "style-src 'unsafe-inline'") || strings.Contains(csp, "script-src") ||
+				rec.Header().Get("Content-Type") != "application/pdf" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+				t.Fatalf("unexpected PDF policy: %v", rec.Header())
+			}
+			part := request("Range", "bytes=5-7")
+			if part.Code != http.StatusPartialContent || part.Body.String() != "1.7" || part.Header().Get("Content-Security-Policy") != csp {
+				t.Fatalf("PDF range = %d %q %v", part.Code, part.Body.String(), part.Header())
+			}
+			cached := request("If-None-Match", rec.Header().Get("ETag"))
+			if cached.Code != http.StatusNotModified || cached.Header().Get("Content-Security-Policy") != csp {
+				t.Fatalf("PDF revalidation = %d %v", cached.Code, cached.Header())
+			}
+		})
 	}
 }
 

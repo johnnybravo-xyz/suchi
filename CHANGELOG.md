@@ -46,6 +46,11 @@ Notable user-visible changes to Suchi are recorded here.
 - The built-in web server sends compressed scripts and styles to browsers
   that accept gzip, without requiring a reverse proxy.
 
+### Fixed
+
+- PDF previews no longer appear blank in Safari on macOS because of the
+  preview sandbox ([#12](https://github.com/johnnybravo-xyz/suchi/issues/12)).
+
 ## [0.6.0] - 2026-11-27
 
 ### Added

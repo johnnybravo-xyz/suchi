@@ -207,6 +207,12 @@ inserts them with document/job; the sibling demo repository owns content. See
 [Demo instance](/demo-instance).
 
 Preview/download aliases share `core/ui` object checks, Reveal, ETags and CSP.
+Inline previews allow only same-origin framing. HTML, email, SVG and other
+non-PDF content stay sandboxed. Safari's native PDF viewer needs an unsandboxed
+response, so only an inline PDF whose served type and file signature agree
+uses a separate policy: `nosniff`, inline styles for viewer sizing, same-origin
+objects only, no scripts or forms. This applies to original, decrypted and
+converted PDFs.
 Trashed bytes require owner/admin; ordinary ACL readers and public shares cannot
 fetch them. Thumbnails have a separate live-document handler. Sensitivity is a
 Reveal posture, not another access boundary: authorized API reads may contain

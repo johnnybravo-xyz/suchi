@@ -94,6 +94,10 @@ the new head. Folder-layout assignment is intentionally absent from Document
 Detail; administrators manage definitions under **Advanced > Folder layouts**,
 while controlled bulk/API and automation workflows assign them.
 
+PDFs open in your browser's built-in viewer, including in Safari on macOS.
+If a reverse proxy adds `Content-Security-Policy: sandbox` to PDF responses,
+Safari may show a blank preview. Preserve Suchi's own preview headers instead.
+
 On wide screens the preview and detail column keep one viewport-filling height;
 longer metadata, notes, and extracted text scroll inside the detail column
 instead of resizing the document view.

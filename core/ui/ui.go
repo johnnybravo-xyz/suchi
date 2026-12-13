@@ -270,8 +270,7 @@ func (s *Server) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
-	// `sandbox` deliberately omits `allow-same-origin`, so previewed
-	// content runs in an opaque origin and cannot share session state.
+	// Keep previews in an opaque origin unless serveBlob identifies a PDF.
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; sandbox")
 	var sens, mimeType, content sql.NullString
@@ -589,19 +588,24 @@ func (s *Server) serveBlob(w http.ResponseWriter, r *http.Request, preferArchive
 		return
 	}
 
-	switch {
-	case servingArchive:
-		// Archive blobs are always PDF by construction (post-ingest
-		// wraps raster images into PDF via imgpdf before OCR).
-		// Serving them with the source doc's mime_type (e.g. image/jpeg)
-		// sends PDF bytes with a jpeg Content-Type and the browser
-		// refuses to render them.
-		w.Header().Set("Content-Type", "application/pdf")
-	case mime.Valid && mime.String != "":
-		w.Header().Set("Content-Type", mime.String)
-	default:
-		w.Header().Set("Content-Type", "application/octet-stream")
+	contentType := mime.String
+	if servingArchive {
+		// Post-ingest can wrap a non-PDF original (e.g. JPEG) in a PDF.
+		contentType = mimeutil.ApplicationPDF
+	} else if contentType == "" {
+		contentType = mimeutil.ApplicationOctetStream
 	}
+	// Safari cannot render PDFs under CSP sandbox. Require both the selected
+	// type and the blob signature, not just a sender-supplied MIME label.
+	if disposition == "inline" && mimeutil.Lookup(contentType).IsPDF() && hasPDFHeader(content) {
+		contentType = mimeutil.ApplicationPDF
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// WebKit sizes its built-in PDF viewer with inline styles.
+		w.Header().Set("Content-Security-Policy",
+			"default-src 'none'; style-src 'unsafe-inline'; object-src 'self'; "+
+				"frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+	}
+	w.Header().Set("Content-Type", contentType)
 	// ETag = content SHA-256 — blobs are content-addressed and immutable by
 	// construction, so the strong validator is safe. Authenticated bytes must
 	// revalidate on every use so logout, account changes and ACL revocation take
@@ -632,6 +636,16 @@ func (s *Server) serveBlob(w http.ResponseWriter, r *http.Request, preferArchive
 		"filename": fname,
 	}))
 	http.ServeContent(w, r, fname, time.Time{}, content)
+}
+
+func hasPDFHeader(content io.ReadSeeker) bool {
+	reader, ok := content.(io.ReaderAt)
+	if !ok {
+		return false
+	}
+	var head [mimeutil.SniffBytes]byte
+	n, err := reader.ReadAt(head[:], 0)
+	return (err == nil || err == io.EOF) && mimeutil.DetectContentType(head[:n]) == mimeutil.ApplicationPDF
 }
 
 // ---------- render + helpers ----------

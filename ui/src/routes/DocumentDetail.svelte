@@ -1706,8 +1706,7 @@
           <button class="btn" onclick={() => (revealed = true)}><Icon name="eye" size={14} /> {translate("documentDetail.revealPreview")}</button>
         </div>
       {:else if previewable}
-        <!-- direct URL: session cookie authenticates; server CSP sandboxes;
-             streaming + immutable-ETag caching come back for free -->
+        <!-- The server authenticates, streams and sets the preview policy for the selected file. -->
         <iframe src={previewPath(id, highSensitivity)} title={translate("documentDetail.documentPreview")}></iframe>
       {:else}
         <div class="reveal">
