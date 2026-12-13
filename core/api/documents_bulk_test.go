@@ -399,6 +399,112 @@ func TestBulkFailedAndLifecycleEditsDoNotRunDocumentUpdatedAutomations(t *testin
 	}
 }
 
+func TestRescanLanguagesReflectAvailableEngines(t *testing.T) {
+	s := newBulkServer(t)
+	seedUser(t, s.DB, 1)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	if err := os.WriteFile(filepath.Join(bin, "tesseract"), []byte(`#!/bin/sh
+printf '%s\n' eng chi_sim script/Latin osd equ --help ../eng
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	engines := []string{"auto"}
+	languages := []string{"eng"}
+	s.RuntimePreferencesReader = func(context.Context) (RuntimePreferencesStatus, error) {
+		return RuntimePreferencesStatus{
+			BackupIntervalHours: 12, OCREngines: engines, OCRLanguages: languages,
+		}, nil
+	}
+	mux := http.NewServeMux()
+	s.Register(mux)
+	const path = "/api/documents/rescan-languages"
+	denied := httptest.NewRecorder()
+	mux.ServeHTTP(denied, scopedReaderRequest(path, "", nil))
+	if denied.Code != http.StatusForbidden {
+		t.Fatalf("unscoped language probe: %d", denied.Code)
+	}
+	check := func(want string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req.WithContext(auth.WithPrincipal(req.Context(), memberPrincipal(1))))
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+			t.Fatalf("engines=%v status=%d choices=%s", engines, rec.Code, rec.Body)
+		}
+	}
+	// Extra installed packs aren't a reason to prompt in an English-only archive.
+	check(`{"available":[]}`)
+	languages = []string{"eng", "eng"}
+	check(`{"available":[]}`)
+	languages = []string{"fra", "eng", "-l"}
+	check(`{"available":["chi_sim","eng","script/Latin"]}`)
+	engines = []string{"http", "ocrmypdf"}
+	check(`{"available":["chi_sim","eng","fra","script/Latin"]}`)
+	engines = []string{"http"}
+	check(`{"available":["eng","fra"]}`)
+	t.Setenv("PATH", t.TempDir())
+	engines = []string{"tesseract"}
+	check(`{"available":[]}`)
+}
+
+func TestBulkRescanLanguagesAreValidatedAndLimitedToAuthorizedJobs(t *testing.T) {
+	s := newBulkServer(t)
+	inbox := seedStatsJDInbox(t, s.DB)
+	allowed := seedStatsDoc(t, s.DB, 1, "rescan-allowed", "Allowed", inbox, false, 0)
+	denied := seedStatsDoc(t, s.DB, 1, "rescan-denied", "Denied", inbox, false, 0)
+	seedUser(t, s.DB, 2)
+	if _, err := s.DB.ExecWrite(t.Context(), `INSERT INTO object_acls(
+		object_kind,object_id,principal_kind,principal_id,perm_bits,created_at,created_by
+	) VALUES('document',?,'user',2,?,0,1)`, allowed, int(authz.PermView|authz.PermChange)); err != nil {
+		t.Fatal(err)
+	}
+	s.RuntimePreferencesReader = func(context.Context) (RuntimePreferencesStatus, error) {
+		return RuntimePreferencesStatus{OCREngines: []string{"http"}, OCRLanguages: []string{"eng", "fra", "deu"}}, nil
+	}
+	params := map[string]any{"ocr_languages": []string{"deu", "eng"}}
+	body := BulkEditRequest{Documents: []int64{allowed, denied}, Method: "rescan_enqueue", Parameters: params}
+	reader := &pluginapi.Principal{Kind: "token", UserID: 1, Role: "admin", Scopes: []string{auth.ScopeDocumentsRead}}
+	if code, _ := doBulkEdit(t, s, body, reader); code != http.StatusForbidden {
+		t.Fatalf("read-only rescan status=%d", code)
+	}
+	p := memberPrincipal(2)
+	code, result := doBulkEdit(t, s, body, p)
+	if code != http.StatusOK || result.Applied != 1 || !result.Results[0].OK || result.Results[1].Code != "forbidden" {
+		t.Fatalf("mixed rescan status=%d result=%+v", code, result)
+	}
+	body.Documents = []int64{denied}
+	if code, result := doBulkEdit(t, s, body, p); code != http.StatusOK || result.Applied != 0 {
+		t.Fatalf("denied rescan status=%d result=%+v", code, result)
+	}
+	body.Documents = []int64{allowed}
+	for _, bad := range []any{nil, "fra", []string{}, []any{1}, []string{"eng", "eng"}, []string{"eng", "spa"},
+		[]string{"../eng"}, []string{"-l"}, []string{"fra+eng"}, []string{"eng;exit"}} {
+		params["ocr_languages"] = bad
+		if code, _ := doBulkEdit(t, s, body, p); code != http.StatusBadRequest {
+			t.Fatalf("ocr_languages=%v status=%d", bad, code)
+		}
+	}
+	body.Parameters = nil
+	s.RuntimePreferencesReader = func(context.Context) (RuntimePreferencesStatus, error) {
+		t.Fatal("ordinary rescan must not probe or snapshot language settings")
+		return RuntimePreferencesStatus{}, nil
+	}
+	if code, result := doBulkEdit(t, s, body, p); code != http.StatusOK || result.Applied != 1 {
+		t.Fatalf("default rescan status=%d result=%+v", code, result)
+	}
+	var total, overrides, defaults int
+	if err := s.DB.Read.QueryRow(`SELECT COUNT(*),
+		COUNT(*) FILTER (WHERE doc_id=? AND json_extract(payload,'$.ocr_languages')='["deu","eng"]'),
+		COUNT(*) FILTER (WHERE doc_id=? AND json_type(payload,'$.ocr_languages') IS NULL)
+		FROM jobs WHERE kind='post-ingest'`, allowed, allowed).Scan(&total, &overrides, &defaults); err != nil {
+		t.Fatal(err)
+	}
+	if total != 2 || overrides != 1 || defaults != 1 {
+		t.Fatalf("jobs: total=%d overrides=%d defaults=%d", total, overrides, defaults)
+	}
+}
+
 func TestBulkEdit_Anonymous(t *testing.T) {
 	s := newBulkServer(t)
 	code, _ := doBulkEdit(t, s, map[string]any{"documents": []int64{1}, "method": "trash"}, nil)

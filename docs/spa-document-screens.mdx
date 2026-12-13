@@ -105,6 +105,11 @@ the shared type-to-select picker before sending one
 selected primary sender or clears sender roles with ID `0`, preserves other role
 relations in local state, and rejects late responses through the same generation
 guard.
+Documents and Detail share `RescanDialog.svelte`. On **Rescan** it checks
+the language choices before opening. With fewer than two it submits the
+archive defaults immediately. Changing the selection or leaving the document
+cancels a pending lookup. Only an explicit override adds `parameters.ocr_languages`.
+
 The detail-toolbar **Rescan** action sends one guarded `bulk_edit
 rescan_enqueue` operation for the open live document. It is hidden while the
 document is waiting for its PDF password, and a caller without change

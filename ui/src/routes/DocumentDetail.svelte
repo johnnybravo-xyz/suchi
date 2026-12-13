@@ -21,6 +21,7 @@
   import { copyText } from '../lib/clipboard.js'
   import LinkQR from '../lib/LinkQR.svelte'
   import Lazy from '../lib/Lazy.svelte'
+  import RescanDialog from '../lib/RescanDialog.svelte'
   import ShareLinkForm from '../lib/ShareLinkForm.svelte'
   import { markUploaded } from '../lib/upload_bus.svelte.js'
   import { processingBus, requestStatusRefresh } from '../lib/processing_bus.svelte.js'
@@ -121,6 +122,7 @@
   let trashBusy = $state(false)
   let deleteOpen = $state(false)
   let recoveryBusy = $state(false)
+  let rescanOpen = $state(false)
   let rescanBusy = $state(false)
   let noteDraft = $state('')
   let noteEditID = $state(null)
@@ -393,6 +395,7 @@
     trashBusy = false
     deleteOpen = false
     recoveryBusy = false
+    rescanOpen = false
     rescanBusy = false
     noteDraft = ''
     noteEditID = null
@@ -1502,14 +1505,15 @@
     }
   }
 
-  async function rescanDocument() {
+  async function rescanDocument(parameters) {
+    rescanOpen = false
     if (rescanBusy || !canRescan || doc?.processing) return
     const version = loadVersion
     const scope = captureScope()
     const documentID = Number(id)
     rescanBusy = true
     try {
-      const result = await bulkEdit([documentID], 'rescan_enqueue', {})
+      const result = await bulkEdit([documentID], 'rescan_enqueue', parameters)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       const outcome = result?.results?.find(item => item.id === documentID)
       if (!outcome?.ok) {
@@ -1656,7 +1660,7 @@
     {/if}
     {#if canReadFile}<a class="btn sm" href={downloadPath(id)} download><Icon name="download" size={13} /> {translate("documentDetail.download")}</a>{/if}
     {#if canRescan}
-      <button class="btn sm" disabled={rescanBusy || doc.processing} onclick={rescanDocument}
+      <button class="btn sm" disabled={rescanBusy || doc.processing} onclick={() => (rescanOpen = true)} aria-busy={rescanOpen || rescanBusy}
               title={doc.processing ? translate("documentDetail.stillProcessing") : translate("documentDetail.readAndProcessThisDocumentAgain")}>
         <Icon name="refresh" size={13} /> {rescanBusy ? translate("common.working") : translate("documentDetail.rescan")}
       </button>
@@ -2548,6 +2552,10 @@
     busy={recoveryBusy}
     onConfirm={permanentlyDelete}
     onCancel={() => (deleteOpen = false)} />
+{/if}
+
+{#if rescanOpen && doc && canRescan && !doc.processing}
+  <RescanDialog count={1} {notify} onConfirm={rescanDocument} onClose={() => (rescanOpen = false)} />
 {/if}
 
 {#if documentLinkOpen && doc && !trashed}

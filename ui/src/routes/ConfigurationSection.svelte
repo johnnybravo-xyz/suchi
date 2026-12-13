@@ -8,7 +8,7 @@
            saveResearchContextMode, saveClassificationAutoApply, saveArchiveMatchingSettings,
            getPreferences, savePreferences, getScanSettings, saveScanSettings, getIngestSettings, saveIngestSettings } from '../lib/api.js'
   import { isLocalEndpoint } from '../lib/net.js'
-  import { displayLanguage } from '../lib/locale-options.js'
+  import { ocrOption } from '../lib/locale-options.js'
   import { compareLocalized } from '../lib/format.js'
 
   let { section, notify } = $props()
@@ -203,13 +203,6 @@
     const suggestions = known.split(/\s+/).filter(code => !codes.has(code)).map(ocrOption)
     return [...Array.from(codes, ocrOption), ...suggestions.sort((a, b) => compareLocalized(a.name, b.name))]
   })
-  function ocrOption(code) {
-    const base = code.replace(/_(vert|old)$/, '')
-    const locale = base === 'chi_sim' ? 'zh-Hans' : base === 'chi_tra' ? 'zh-Hant' : base.replaceAll('_', '-')
-    const name = displayLanguage(locale)
-    const native = displayLanguage(locale, locale)
-    return { code, name: name === locale ? code : name, native: native === locale || native === name ? '' : native }
-  }
   const filteredOCR = $derived.by(() => {
     const query = ocrQuery.trim().toLowerCase()
     return query ? ocrOptions.filter(({ name, native, code }) =>

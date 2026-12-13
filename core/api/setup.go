@@ -756,16 +756,25 @@ func (s *Server) GetPreferences(w http.ResponseWriter, r *http.Request) {
 	}
 	status.Managed = settings.PinnedPreferenceKeys()
 	// The overview reads these settings too. Only the editor needs a subprocess.
-	httpOnly := len(status.OCREngines) == 1 && status.OCREngines[0] == "http"
-	if r.URL.Query().Get("inspect_ocr") == "1" && !httpOnly {
-		if path, err := exec.LookPath(tessocr.DefaultTesseract); err == nil {
-			installed, missing, err := tessocr.InspectLanguages(r.Context(), path, status.OCRLanguages)
-			if err == nil {
-				status.Tesseract = &tesseractPacks{Installed: installed, Missing: missing}
-			}
-		}
+	if r.URL.Query().Get("inspect_ocr") == "1" {
+		status.Tesseract = status.inspectOCR(r.Context())
 	}
 	s.writeJSON(w, http.StatusOK, status)
+}
+
+func (status RuntimePreferencesStatus) inspectOCR(ctx context.Context) *tesseractPacks {
+	if len(status.OCREngines) == 1 && status.OCREngines[0] == "http" {
+		return nil
+	}
+	path, err := exec.LookPath(tessocr.DefaultTesseract)
+	if err != nil {
+		return nil
+	}
+	installed, missing, err := tessocr.InspectLanguages(ctx, path, status.OCRLanguages)
+	if err != nil {
+		return nil
+	}
+	return &tesseractPacks{Installed: installed, Missing: missing}
 }
 
 func (s *Server) SavePreferences(w http.ResponseWriter, r *http.Request) {

@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -383,6 +384,70 @@ func TestEmptyPDFTextRecordsExtractionNote(t *testing.T) {
 	}
 }
 
+func TestRescanOCRLanguagesSurviveRetryWithoutChangingArchiveDefaults(t *testing.T) {
+	bin := t.TempDir()
+	writeExecutable(t, filepath.Join(bin, "qpdf"), "#!/bin/sh\n/bin/cat in.pdf\n")
+	writeExecutable(t, filepath.Join(bin, "pdftotext"), "#!/bin/sh\nexit 0\n")
+	writeExecutable(t, filepath.Join(bin, "magick"), "#!/bin/sh\necho '%PDF-1.7' > out.pdf\n")
+	t.Setenv("PATH", bin)
+	for _, mime := range []string{"application/pdf", "image/png"} {
+		t.Run(mime, func(t *testing.T) {
+			d, cas := openPostIngestHarness(t)
+			ctx := t.Context()
+			docID := seedPostIngestDocument(t, d, cas, mime, []byte("scan"))
+			var attempts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := r.ParseMultipartForm(1 << 20); err != nil {
+					t.Errorf("parse multipart: %v", err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				codes := strings.Join(r.MultipartForm.Value["ocr_lang"], ",")
+				if attempts.Add(1) == 1 {
+					if codes != "hin,eng" {
+						t.Errorf("first attempt languages=%s", codes)
+					}
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				fmt.Fprintf(w, `{"status":"success","document":{"md_content":%q}}`, codes)
+			}))
+			defer server.Close()
+
+			defaults := []string{"eng"}
+			h := New(d, cas, testActions(t), slog.New(slog.NewTextHandler(io.Discard, nil)),
+				WithLanguageState(func() []string { return defaults }),
+				WithOCREngines([]string{OCREngineHTTP}), WithHTTPOCR(httpocr.Options{Endpoint: server.URL}))
+			opts := rescan.Options{SystemID: 1, IDs: []int64{docID}, OCRLanguages: []string{"hin", "eng"}}
+			if n, err := rescan.Enqueue(ctx, d, opts); err != nil || n != 1 {
+				t.Fatalf("enqueue: n=%d err=%v", n, err)
+			}
+			var raw string
+			if err := d.Read.QueryRow(`SELECT payload FROM jobs WHERE kind=? AND doc_id=?`, Kind, docID).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			event := pluginapi.Event{DocID: docID, Payload: map[string]any{"raw": raw}}
+			if err := h.Handle(ctx, event); err == nil || !strings.Contains(err.Error(), "HTTP 503") {
+				t.Fatalf("first attempt: %v", err)
+			}
+			defaults = []string{"fra"}
+			for _, want := range []string{"hin,eng", "fra"} {
+				if err := h.Handle(ctx, event); err != nil {
+					t.Fatal(err)
+				}
+				var content string
+				if err := d.Read.QueryRow(`SELECT content FROM documents WHERE id=?`, docID).Scan(&content); err != nil {
+					t.Fatal(err)
+				}
+				if content != want {
+					t.Fatalf("OCR content=%q, want %q", content, want)
+				}
+				event.Payload = nil // Next ordinary job uses live settings.
+			}
+		})
+	}
+}
+
 func TestOrderedOCREnginesFallBackAfterHTTPFailure(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusServiceUnavailable} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
@@ -407,20 +472,20 @@ if [ "$1" = "--list-langs" ]; then
   echo eng
   exit 0
 fi
-echo "local fallback text"
+echo "local fallback text $4"
 `)
 			t.Setenv("PATH", binDir)
 
 			h := New(nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)),
-				WithLanguages([]string{"fra", "eng"}),
+				WithLanguages([]string{"deu"}),
 				WithOCREngines([]string{OCREngineHTTP, OCREngineTesseract}),
 				WithHTTPOCR(httpocr.Options{Endpoint: server.URL}),
 			)
-			out, err := h.runOCR(t.Context(), h.log, []byte("pdf"), false)
+			out, err := h.runOCR(t.Context(), h.log, []byte("pdf"), false, []string{"fra", "eng"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.TrimSpace(out.Text) != "local fallback text" || out.Note != "" {
+			if strings.TrimSpace(out.Text) != "local fallback text eng" || out.Note != "" {
 				t.Fatalf("OCR output = %+v", out)
 			}
 			if strings.Join(receivedLanguages, ",") != "fra,eng" {
@@ -459,7 +524,7 @@ func TestOrderedOCREnginesRetainOnlyUnrecoveredFailures(t *testing.T) {
 				WithOCREngines([]string{OCREngineHTTP, OCREngineTesseract}),
 				WithHTTPOCR(httpocr.Options{Endpoint: server.URL}),
 			)
-			out, err := h.runOCR(t.Context(), h.log, []byte("pdf"), false)
+			out, err := h.runOCR(t.Context(), h.log, []byte("pdf"), false, nil)
 			if tc.wantError {
 				if err == nil || !strings.Contains(err.Error(), "HTTP 503") {
 					t.Fatalf("runOCR error = %v", err)
@@ -499,7 +564,7 @@ func TestOrderedOCREnginesStopOnCancellation(t *testing.T) {
 		WithOCREngines([]string{OCREngineHTTP, OCREngineTesseract}),
 		WithHTTPOCR(httpocr.Options{Endpoint: server.URL}),
 	)
-	if _, err := h.runOCR(ctx, h.log, []byte("pdf"), false); !errors.Is(err, context.Canceled) {
+	if _, err := h.runOCR(ctx, h.log, []byte("pdf"), false, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("runOCR error = %v, want context cancellation", err)
 	}
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
@@ -550,7 +615,7 @@ func TestOCRmyPDFArchiveWaitsForFallbackOutcome(t *testing.T) {
 				WithHTTPOCR(httpocr.Options{Endpoint: server.URL}),
 			)
 
-			out, err := h.runOCR(t.Context(), h.log, []byte("archive candidate"), false)
+			out, err := h.runOCR(t.Context(), h.log, []byte("archive candidate"), false, nil)
 			if tc.wantError {
 				if err == nil || !strings.Contains(err.Error(), "HTTP 503") {
 					t.Fatalf("runOCR error = %v", err)

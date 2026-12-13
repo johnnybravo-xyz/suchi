@@ -6,6 +6,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- **Rescan** starts immediately with one OCR language. When several are
+  configured and available, choose languages for this run without changing
+  the archive's settings.
 - Open a passage from Search in context or find text inside a document. Step
   through the matches without leaving the document.
 - **Views > Create a missing-document view** saves a monthly check by document

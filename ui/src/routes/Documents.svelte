@@ -14,6 +14,7 @@
   import Icon from '../lib/Icon.svelte'
   import DocumentUnlockStatus from '../lib/DocumentUnlockStatus.svelte'
   import ConfirmDialog from '../lib/ConfirmDialog.svelte'
+  import RescanDialog from '../lib/RescanDialog.svelte'
   import TypeaheadPicker from '../lib/TypeaheadPicker.svelte'
   import { createQueryAssistant } from '../lib/queryAssist.js'
   import { copyText } from '../lib/clipboard.js'
@@ -405,6 +406,7 @@
   const selectedHighSensitivity = $derived(docs.some(doc => sel.has(doc.id) && isHighSensitivity(doc.sensitivity)))
   let lastIdx = $state(-1)      // anchor for shift-range and j/k cursor
   let bulkBusy = $state(false)
+  let rescanSelection = $state.raw(null)
   let shareURL = $state('')
   let bulkShareOpen = $state(false)
   const blankShareInput = () => ({ visibility: 'network', expiry: '0', password: '' })
@@ -505,6 +507,7 @@
   }
   function clearSel() {
     sel = new Set()
+    rescanSelection = null
     lastIdx = -1
     closeBulkTags()
     if (!bulkBusy) bulkShareOpen = false
@@ -546,7 +549,10 @@
   const bulkRefile = (jdId) => bulk(translate("documents.refiled"), 'set_jd_category', { jd_category_id: Number(jdId) }, previousCategories)
   const bulkSens = (s) => bulk(translate("documents.sensitivitySet"), 'set_sensitivity', { sensitivity: s })
   const bulkCorrespondent = (id) => bulk(translate("documents.correspondentSet"), 'set_correspondent', { correspondent_id: Number(id) })
-  const bulkRescan = () => bulk(translate("documents.rescanStarted"), 'rescan_enqueue', {})
+  function bulkRescan(parameters) {
+    rescanSelection = null
+    if (!bulkBusy && sel.size) return bulk(translate("documents.rescanStarted"), 'rescan_enqueue', parameters)
+  }
   const bulkTrash = () => (trashRequest = { kind: 'bulk', count: sel.size })
   function openBulkShare() {
     if (bulkBusy || !sel.size) return
@@ -768,7 +774,7 @@
     <button class="btn sm danger" disabled={bulkBusy} onclick={bulkTrash}>{translate("documents.trash")}</button>
     <span class="spacer"></span>
     {#if bulkBusy}<span class="sub">{translate("documents.working")}</span>{/if}
-    <button class="btn sm" disabled={bulkBusy} onclick={bulkRescan} title={translate("documents.readAndProcessTheSelectedDocumentsAgain")}>
+    <button class="btn sm" disabled={bulkBusy} onclick={() => (rescanSelection = sel)} aria-busy={rescanSelection === sel} title={translate("documents.readAndProcessTheSelectedDocumentsAgain")}>
       <Icon name="zap" size={12} /> {translate("documents.rescan")}
     </button>
     <button class="btn sm" disabled={bulkBusy} onclick={clearSel}>{translate("documents.clear")}</button>
@@ -788,6 +794,10 @@
       </div>
     {/if}
   </div>
+{/if}
+
+{#if rescanSelection === sel && !bulkBusy}
+  <RescanDialog count={sel.size} {notify} onConfirm={bulkRescan} onClose={() => (rescanSelection = null)} />
 {/if}
 
 {#if bulkShareOpen}

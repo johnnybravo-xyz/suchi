@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -131,6 +132,22 @@ func (s *Server) BulkEdit(w http.ResponseWriter, r *http.Request) {
 		authorized = append(authorized, id)
 	}
 
+	// Language discovery may run Tesseract. Never probe inside the writer or
+	// for an ordinary rescan, which resolves live settings at execution time.
+	var ocrLanguages []string
+	if raw, present := body.Parameters["ocr_languages"]; body.Method == "rescan_enqueue" && present && len(authorized) > 0 {
+		status, err := s.effectivePreferences(r.Context())
+		if err != nil {
+			s.serverErr(w, "bulk_edit.rescan_languages", err)
+			return
+		}
+		ocrLanguages = selectedRescanLanguages(raw, status.availableRescanLanguages(r.Context()))
+		if len(ocrLanguages) == 0 {
+			s.writeError(w, http.StatusBadRequest, "bad_parameters", "ocr_languages must be a nonempty list of distinct available OCR language codes")
+			return
+		}
+	}
+
 	// Execute the method in one WriteTx across the authorized set.
 	// Mark each id ok=true after the tx commits — a per-id error
 	// inside the tx aborts the whole batch by design; partial writes
@@ -149,11 +166,21 @@ func (s *Server) BulkEdit(w http.ResponseWriter, r *http.Request) {
 				return errSystemUnavailable
 			}
 		}
+		if body.Method == "rescan_enqueue" {
+			// Empty IDs would otherwise select the entire filing system.
+			if len(authorized) == 0 {
+				return nil
+			}
+			_, err := rescan.EnqueueInTx(r.Context(), tx, rescan.Options{
+				SystemID: systemID, IDs: authorized, OCRLanguages: ocrLanguages,
+			})
+			return err
+		}
 		if err := s.applyBulkEdit(r, tx, systemID, body.Method, body.Parameters, authorized); err != nil {
 			return err
 		}
 		switch body.Method {
-		case "restore", "rescan_enqueue":
+		case "restore":
 			return nil
 		case "trash", "delete":
 			_, err := approvals.ReconcileDocumentChangesInTx(r.Context(), tx, systemID, authorized)
@@ -476,11 +503,65 @@ func (s *Server) applyBulkEdit(r *http.Request, tx *sql.Tx, systemID int64, meth
 			}
 		}
 		return nil
-	case "rescan_enqueue":
-		_, err := rescan.EnqueueInTx(r.Context(), tx, rescan.Options{SystemID: systemID, IDs: ids})
-		return err
 	}
 	return errBadMethod
+}
+
+// rescanLanguages exposes choices, not the administrator's runtime settings.
+func (s *Server) rescanLanguages(w http.ResponseWriter, r *http.Request) {
+	if !auth.RequireScope(w, r, auth.ScopeDocumentsRead) {
+		return
+	}
+	if _, ok := s.requireSystem(w, r, auth.FromContext(r.Context())); !ok {
+		return
+	}
+	status, err := s.effectivePreferences(r.Context())
+	if err != nil {
+		s.serverErr(w, "documents.rescan_languages", err)
+		return
+	}
+	// An archive with one configured language needs no picker or Tesseract probe.
+	available := []string{}
+	for _, code := range status.OCRLanguages {
+		if code != status.OCRLanguages[0] {
+			available = status.availableRescanLanguages(r.Context())
+			break
+		}
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"available": available})
+}
+
+func (status RuntimePreferencesStatus) availableRescanLanguages(ctx context.Context) []string {
+	// HTTP has no discovery protocol. Accept its configured codes as well as
+	// locally installed language models when both engines are enabled.
+	codes := []string{}
+	if packs := status.inspectOCR(ctx); packs != nil {
+		codes = packs.Installed
+	}
+	if slices.Contains(status.OCREngines, "http") {
+		codes = append(codes, status.OCRLanguages...)
+	}
+	codes = slices.DeleteFunc(codes, func(code string) bool {
+		return code == "osd" || code == "equ" || !ocrPackCode.MatchString(code)
+	})
+	slices.Sort(codes)
+	return slices.Compact(codes)
+}
+
+func selectedRescanLanguages(raw any, available []string) []string {
+	values, ok := raw.([]any)
+	if !ok || len(values) == 0 || len(values) > len(available) {
+		return nil
+	}
+	selected := make([]string, 0, len(values))
+	for _, value := range values {
+		code, ok := value.(string)
+		if !ok || !slices.Contains(available, code) || slices.Contains(selected, code) {
+			return nil
+		}
+		selected = append(selected, code)
+	}
+	return selected
 }
 
 // reconcileClassifierReview closes classifier-owned review state in the same

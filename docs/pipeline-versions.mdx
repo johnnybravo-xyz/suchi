@@ -107,8 +107,16 @@ images in Documents and choose **Rescan**, or accept the relevant proposal, to
 regenerate their archive and indexed text from the immutable original. Upgrading
 alone does not repair previously processed images.
 
-Use the Documents selection controls for ordinary operator-driven rescans. The
-CLI provides narrower filters and dry runs:
+For an ordinary rescan, open a document or select several in **Documents**
+and choose **Rescan**. With a single OCR language, processing starts immediately.
+If prompted, keep **Use archive settings** and choose **Start rescan** to use
+the current OCR languages when each job runs. **Choose languages** applies an
+[ordered language selection](/formats#select-languages-and-reprocess-documents)
+to this rescan and its retries, including pages split into new PDFs. It does
+not change archive settings, pipeline revisions, or future rescans. Automatic
+proposals and CLI rescans continue to use archive settings.
+
+The CLI provides narrower filters and dry runs:
 
 ```sh
 suchi rescan --stale llm --dry-run

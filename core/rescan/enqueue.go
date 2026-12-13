@@ -67,6 +67,9 @@ type Options struct {
 	// PDF decryption. Automatic proposals set this; explicit CLI rescans do not.
 	OnlyRunnable bool
 
+	// OCRLanguages overrides the archive languages for this rescan only.
+	OCRLanguages []string
+
 	// Pipeline version constants at the caller's binary. Passed in
 	// so this package doesn't import postingest or the LLM plugin.
 	OCRVersion     int
@@ -192,7 +195,7 @@ func Enqueue(ctx context.Context, d *db.DB, opts Options) (int, error) {
 		}
 		batch := picks[i:end]
 		if err := d.WriteTx(ctx, func(tx *sql.Tx) error {
-			return enqueueRows(ctx, tx, opts.SystemID, batch)
+			return enqueueRows(ctx, tx, opts, batch)
 		}); err != nil {
 			return enqueued, fmt.Errorf("enqueue batch %d: %w", i/batchSize, err)
 		}
@@ -207,19 +210,24 @@ func EnqueueInTx(ctx context.Context, tx *sql.Tx, opts Options) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := enqueueRows(ctx, tx, opts.SystemID, picks); err != nil {
+	if err := enqueueRows(ctx, tx, opts, picks); err != nil {
 		return 0, err
 	}
 	return len(picks), nil
 }
 
-func enqueueRows(ctx context.Context, tx *sql.Tx, systemID int64, picks []Row) error {
+func enqueueRows(ctx context.Context, tx *sql.Tx, opts Options, picks []Row) error {
 	for _, row := range picks {
-		payload, err := json.Marshal(map[string]any{"sha256": row.SHA256, "size": row.Size, "mime_type": row.MIME})
+		payload, err := json.Marshal(struct {
+			SHA256       string   `json:"sha256"`
+			Size         int64    `json:"size"`
+			MIME         string   `json:"mime_type"`
+			OCRLanguages []string `json:"ocr_languages,omitempty"`
+		}{row.SHA256, row.Size, row.MIME, opts.OCRLanguages})
 		if err != nil {
 			return err
 		}
-		if err := jobs.Enqueue(ctx, tx, PostIngestKind, row.ID, systemID, string(payload)); err != nil {
+		if err := jobs.Enqueue(ctx, tx, PostIngestKind, row.ID, opts.SystemID, string(payload)); err != nil {
 			return err
 		}
 	}

@@ -289,6 +289,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// Bulk metadata edit. One tx, one audit event, per-id ACL check
 	// with a granular result array. See documents_bulk.go.
 	mux.HandleFunc("POST /api/documents/bulk_edit", s.BulkEdit)
+	mux.HandleFunc("GET /api/documents/rescan-languages", s.rescanLanguages)
 	// Companion folder import asks which hashes the caller already owns.
 	mux.HandleFunc("POST /api/documents/hash-lookup", s.HashLookup)
 	// Watched folders: paired apps report theirs; the web app lists them

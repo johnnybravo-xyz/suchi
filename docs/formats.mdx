@@ -130,8 +130,8 @@ uses local Tesseract if the service returns no text or rejects the document.
 A timeout, connection failure, HTTP 408/429/5xx, malformed response, or
 oversized response remains retryable unless a later engine returns text. If a
 later engine does return text, that result is final even when the earlier
-outage was temporary. A rescan does not later upgrade a document that already
-has text.
+outage was temporary. Suchi does not automatically retry an earlier engine
+after a later one succeeds.
 
 `tesseract` is the smaller runtime path and does not produce a searchable-PDF
 archive; FTS and full-text search still use `documents.content`. Pick
@@ -572,6 +572,23 @@ After a small new upload confirms recognition, selecting existing documents in
 do not change the pipeline version, so a version-based stale rescan does not
 necessarily select affected documents. The empty-content filter also misses
 documents with partial OCR or decoded barcode text.
+
+Open a document or select several in **Documents** and choose **Rescan**.
+With only one configured OCR language, the rescan starts immediately.
+If the archive has several configured languages and at least two choices are
+available, you can keep **Use archive settings** or select **Choose languages**.
+Select the languages in the order you want OCR to use them and choose
+**Start rescan**. For example, choose German first and English second for a
+German invoice with English line items. **Use archive settings** is the default
+each time you open Rescan.
+
+The list includes installed local language packs and, if HTTP OCR is enabled,
+the codes configured for that service. HTTP OCR receives the selected codes;
+the service decides which it supports. With fewer than two choices, Suchi
+uses the archive settings. The choice applies only when
+server OCR runs: native PDF text and accepted device text still take precedence.
+Choosing OCR languages does not set or lock document language labels or
+enable a different engine.
 
 Run `suchi doctor` in the same host or container as the server before enabling
 additional languages. Its **OCR languages** section invokes the selected

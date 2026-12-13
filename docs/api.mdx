@@ -867,6 +867,18 @@ server logs a warning. Admins change it through
 caller's own active app tokens in this system that reported at least one
 folder.
 
+### `GET /api/documents/rescan-languages`
+
+Requires `documents:read` and access to the selected filing system. Returns
+OCR picker choices, for example `{"available":["deu","eng"]}`. An archive
+configured for a single language returns `{"available":[]}` without probing
+Tesseract. Otherwise choices come from installed packs and, when HTTP OCR is
+enabled, configured codes.
+For `bulk_edit` with `method: "rescan_enqueue"`, pass an ordered, nonempty
+list of distinct available codes in `parameters.ocr_languages`, or omit
+the field. Invalid choices return `400 bad_parameters`. The selection
+survives retries and automatic PDF splitting; it does not force OCR.
+
 ### `GET /api/documents/`
 
 Paginated ACL-scoped document list. Every SPA list view + mobile
@@ -1322,7 +1334,7 @@ Scope: `documents:write`. Cap: 500 documents per call.
 | `remove_tag`             | `{tag_id}`                                                                                                                                                                                                                   |
 | `trash` (alias `delete`) | `{}`                                                                                                                                                                                                                         |
 | `restore`                | `{}`                                                                                                                                                                                                                         |
-| `rescan_enqueue`         | `{}` — enqueue one `post-ingest` job per selected doc; the same path `suchi rescan` uses. Content, OCR, LLM classify all re-run. Response `ok: true` per id means "enqueued", not "completed" — the job runs asynchronously. |
+| `rescan_enqueue`         | `{}` uses current settings. Optional `{"ocr_languages":["deu","eng"]}` overrides OCR languages for these jobs only. `ok: true` per id means enqueued, not completed. |
 
 **Response**
 

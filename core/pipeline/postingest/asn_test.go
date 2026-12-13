@@ -17,7 +17,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johnnybravo-xyz/suchi/core/automations"
 	ingestmeta "github.com/johnnybravo-xyz/suchi/core/ingest"
 	"github.com/johnnybravo-xyz/suchi/core/jobs"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/docsplit"
@@ -92,7 +91,7 @@ func TestASNFanoutIsAtomicAndPreservesContext(t *testing.T) {
 		{Start: 3, End: 4, ASN: 43, MarkerPage: 3},
 	}}
 	fanOut, err := h.fanOutPlan(t.Context(), h.log, parentID, "", []byte("source"), plan,
-		automations.Context{Filename: "batch.pdf", SourcePath: "/scanner/batch.pdf", MailRuleID: 7},
+		&postIngestPayload{Filename: "batch.pdf", SourcePath: "/scanner/batch.pdf", MailRuleID: 7, OCRLanguages: []string{"hin", "eng"}},
 		"application/pdf", nil)
 	if err != nil || !fanOut {
 		t.Fatalf("fanout=%v err=%v", fanOut, err)
@@ -124,6 +123,7 @@ func TestASNFanoutIsAtomicAndPreservesContext(t *testing.T) {
 		if !strings.Contains(payload, `"filename":"batch.pdf"`) ||
 			!strings.Contains(payload, `"source_path":"/scanner/batch.pdf"`) ||
 			!strings.Contains(payload, `"mail_rule_id":7`) ||
+			!strings.Contains(payload, `"ocr_languages":["hin","eng"]`) ||
 			!strings.Contains(payload, `"skip_marker_planning":true`) ||
 			!strings.Contains(payload, `"protect_first_page":true`) {
 			t.Fatalf("child payload = %s", payload)
@@ -164,7 +164,7 @@ func TestASNFanoutConflictIsTerminalAndAtomic(t *testing.T) {
 		{Start: 2, End: 2, ASN: 43, MarkerPage: 2},
 	}}
 	fanOut, err := h.fanOutPlan(t.Context(), h.log, parentID, "", []byte("source"), plan,
-		automations.Context{}, "application/pdf", nil)
+		&postIngestPayload{}, "application/pdf", nil)
 	wantDetail := fmt.Sprintf("archive_serial_number_conflict page=1 asn=42 doc=%d", holderID)
 	if fanOut || !errors.Is(err, jobs.ErrTerminal) || !strings.HasSuffix(err.Error(), wantDetail) {
 		t.Fatalf("fanout=%v err=%v", fanOut, err)

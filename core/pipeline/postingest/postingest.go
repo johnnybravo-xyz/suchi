@@ -55,9 +55,7 @@ import (
 	pluginapi "github.com/johnnybravo-xyz/suchi/plugin-api"
 )
 
-// postIngestPayload mirrors the api-side struct — kept as a value-type
-// duplicate rather than a shared package because the shape is tiny
-// and the API is the only other producer today.
+// postIngestPayload carries job-local inputs from intake, rescans and PDF splits.
 type postIngestPayload struct {
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
@@ -71,6 +69,9 @@ type postIngestPayload struct {
 	MailRuleID         int64  `json:"mail_rule_id,omitempty"` // set by mail-intake plugins that own a rule id
 	SkipMarkerPlanning bool   `json:"skip_marker_planning,omitempty"`
 	ProtectFirstPage   bool   `json:"protect_first_page,omitempty"`
+	EmailFilesOnly     bool   `json:"email_files_only,omitempty"`
+
+	OCRLanguages []string `json:"ocr_languages,omitempty"`
 }
 
 // PostClassifyKind is the job kind the LLM classifier plugin's Subscriber
@@ -320,8 +321,8 @@ func (h *Handler) Kinds() []string { return []string{Kind} }
 // in state=dead and shows up in /api/tasks/.
 func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 	log := h.log.With("doc_id", e.DocID)
-	consCtx := consumptionContextFromPayload(e.Payload)
-	skipMarkerPlanning := payloadBool(e.Payload, "skip_marker_planning")
+	job := decodePostIngestPayload(e.Payload)
+	skipMarkerPlanning := job.SkipMarkerPlanning
 	scanSplit := h.scanSplit
 	if h.scanSplitState != nil {
 		scanSplit = h.scanSplitState()
@@ -343,7 +344,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		protectedPages    []int
 		bodyRewritten     bool
 	)
-	if payloadBool(e.Payload, "protect_first_page") {
+	if job.ProtectFirstPage {
 		protectedPages = []int{1}
 	}
 
@@ -365,7 +366,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 			var handled bool
 			var plan *docsplit.Result
 			preflightPDFBytes, plan, handled, err = h.preflightPDF(
-				ctx, log, e.DocID, input, origBytes, mime, consCtx, scanSplit,
+				ctx, log, e.DocID, input, origBytes, mime, &job, scanSplit,
 			)
 			if err != nil {
 				return err
@@ -382,6 +383,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 
 	// Each ordinary document and each selected split child runs consumption
 	// automations exactly once. A combined ASN batch returns above before here.
+	consCtx := automations.Context{Filename: job.Filename, SourcePath: job.SourcePath, MailRuleID: job.MailRuleID}
 	if err := automations.ApplyOnConsumption(ctx, h.db, h.actions, log, e.DocID, consCtx); err != nil {
 		return fmt.Errorf("consumption automations: %w", err)
 	}
@@ -480,8 +482,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 	// parent doc, fan out one child doc per attachment. See
 	// core/pipeline/eml/ for the parser + docs/formats.mdx#email.
 	if format.IsEmail() {
-		filesOnly := emailFilesOnlyFromPayload(e.Payload)
-		retired, err := h.handleEmail(ctx, log, e.DocID, origBytes, filesOnly)
+		retired, err := h.handleEmail(ctx, log, e.DocID, origBytes, job.EmailFilesOnly)
 		if err != nil {
 			return fmt.Errorf("email: %w", err)
 		}
@@ -542,7 +543,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 			"mime", mime, "pdf_bytes", len(pdfRes.PDF),
 			"took", pdfRes.Duration.String())
 
-		ocr, err := h.runOCR(ctx, log, pdfRes.PDF, true)
+		ocr, err := h.runOCR(ctx, log, pdfRes.PDF, true, job.OCRLanguages)
 		if err != nil {
 			return fmt.Errorf("image.ocr: %w", err)
 		}
@@ -679,7 +680,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 	// Legacy-only splitting retains its historical automation/pre-consume
 	// order. ASN-enabled input was already planned before either hook above.
 	if scanSplit.Enabled && !skipMarkerPlanning && len(preflightPDFBytes) == 0 {
-		fanOut, err := h.splitAndFanOut(ctx, log, e.DocID, pdfBytes, consCtx, mime, scanSplit)
+		fanOut, err := h.splitAndFanOut(ctx, log, e.DocID, pdfBytes, &job, mime, scanSplit)
 		if err != nil {
 			return fmt.Errorf("scan split: %w", err)
 		}
@@ -728,7 +729,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		log.Info("post-ingest.route.device_ocr", "chars", len([]rune(content)))
 	} else {
 		// No accepted text exists; run the configured server OCR path.
-		ocr, err := h.runOCR(ctx, log, pdfBytes, false)
+		ocr, err := h.runOCR(ctx, log, pdfBytes, false, job.OCRLanguages)
 		if err != nil {
 			return err
 		}
@@ -794,7 +795,7 @@ func (h *Handler) preflightPDF(
 	input documentInput,
 	accepted []byte,
 	mime string,
-	consCtx automations.Context,
+	job *postIngestPayload,
 	scanSplit ScanSplit,
 ) ([]byte, *docsplit.Result, bool, error) {
 	candidates, pwdSources, err := h.gatherDecryptCandidates(ctx, log, docID)
@@ -836,7 +837,7 @@ func (h *Handler) preflightPDF(
 	if fanOut {
 		created, err := h.fanOutPlan(
 			ctx, log, docID, input.OriginalBlob, normalized.Data, plan,
-			consCtx, mime, decryption,
+			job, mime, decryption,
 		)
 		return nil, plan, created, err
 	}
@@ -1041,7 +1042,7 @@ func (h *Handler) splitAndFanOut(
 	log *slog.Logger,
 	parentID int64,
 	pdfBytes []byte,
-	consCtx automations.Context,
+	job *postIngestPayload,
 	mime string,
 	scanSplit ScanSplit,
 ) (bool, error) {
@@ -1062,7 +1063,7 @@ func (h *Handler) splitAndFanOut(
 			"pages", plan.TotalPages, "separators", len(plan.SeparatorPages))
 		return false, nil
 	}
-	return h.fanOutPlan(ctx, log, parentID, "", pdfBytes, plan, consCtx, mime, nil)
+	return h.fanOutPlan(ctx, log, parentID, "", pdfBytes, plan, job, mime, nil)
 }
 
 type preparedSegment struct {
@@ -1081,7 +1082,7 @@ func (h *Handler) fanOutSegments(
 ) (bool, error) {
 	return h.fanOutPlan(ctx, log, parentID, "", pdfBytes, &docsplit.Result{
 		Mode: docsplit.ModeSeparator, Segments: segments,
-	}, automations.Context{}, "", nil)
+	}, &postIngestPayload{}, "", nil)
 }
 
 func (h *Handler) fanOutPlan(
@@ -1091,7 +1092,7 @@ func (h *Handler) fanOutPlan(
 	originalBlob string,
 	pdfBytes []byte,
 	plan *docsplit.Result,
-	consCtx automations.Context,
+	job *postIngestPayload,
 	mime string,
 	decryption *preparedDecryption,
 ) (bool, error) {
@@ -1215,9 +1216,9 @@ func (h *Handler) fanOutPlan(
 			}
 			payload, err := json.Marshal(postIngestPayload{
 				SHA256: part.blob, Size: part.size, MIME: childMIME,
-				Filename: consCtx.Filename, SourcePath: consCtx.SourcePath,
-				MailRuleID: consCtx.MailRuleID, SkipMarkerPlanning: true,
-				ProtectFirstPage: segment.ASN > 0,
+				Filename: job.Filename, SourcePath: job.SourcePath,
+				MailRuleID: job.MailRuleID, SkipMarkerPlanning: true,
+				ProtectFirstPage: segment.ASN > 0, OCRLanguages: job.OCRLanguages,
 			})
 			if err != nil {
 				return err
@@ -2084,7 +2085,10 @@ func (h *Handler) configuredOCREngine(name string) (ocrEngine, error) {
 // runOCR tries the configured engines in order. Retryable failures are ignored
 // only when a later engine returns text; otherwise they keep the durable job
 // retryable.
-func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte, imageInput bool) (ocrOutput, error) {
+func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte, imageInput bool, languages []string) (ocrOutput, error) {
+	if len(languages) == 0 {
+		languages = h.ocrLanguages()
+	}
 	engines := h.ocrEngineNames
 	if len(engines) == 1 && engines[0] == OCREngineAuto {
 		if tessocr.Available() {
@@ -2098,7 +2102,7 @@ func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte,
 		pdf:                 pdfBytes,
 		imageInput:          imageInput,
 		maxTextBytes:        h.limits.PDF,
-		configuredLanguages: h.ocrLanguages(),
+		configuredLanguages: languages,
 	}
 	var (
 		notes          []string
@@ -2336,75 +2340,23 @@ func (h *Handler) generateThumb(ctx context.Context, log *slog.Logger, docID int
 	log.Info("post-ingest.thumb.written", "doc_id", docID, "sha", ref.SHA256, "size", len(res.PNG))
 }
 
-func payloadBool(payload map[string]any, key string) bool {
-	if direct, ok := payload[key].(bool); ok {
-		return direct
+// The dispatcher supplies raw JSON; in-process callers can pass decoded fields.
+// Decode once so the whole job, including split children, sees the same inputs.
+func decodePostIngestPayload(p map[string]any) postIngestPayload {
+	var job postIngestPayload
+	if len(p) == 0 {
+		return job
 	}
-	raw, ok := payload["raw"].(string)
-	if !ok || raw == "" {
-		return false
-	}
-	var decoded map[string]any
-	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
-		return false
-	}
-	value, _ := decoded[key].(bool)
-	return value
-}
-
-// emailFilesOnlyFromPayload extracts the email_files_only
-// flag emailwatch stamps on its post-ingest payload. Dispatcher hands
-// the raw JSON as e.Payload["raw"] (see core/jobs/jobs.go), so we
-// unmarshal that string instead of reading a top-level map key.
-// Missing / non-string raw / non-email producer → false.
-func emailFilesOnlyFromPayload(p map[string]any) bool {
-	if p == nil {
-		return false
-	}
-	raw, ok := p["raw"].(string)
-	if !ok || raw == "" {
-		return false
-	}
-	var pl struct {
-		EmailFilesOnly bool `json:"email_files_only"`
-	}
-	if err := json.Unmarshal([]byte(raw), &pl); err != nil {
-		return false
-	}
-	return pl.EmailFilesOnly
-}
-
-// consumptionContextFromPayload pulls the trigger-filter fields
-// producers put on the job payload. Missing fields become zero
-// values, which map to "no filter" in automations.ApplyOnConsumption.
-func consumptionContextFromPayload(p map[string]any) automations.Context {
-	var c automations.Context
-	if p == nil {
-		return c
-	}
-	if raw, ok := p["raw"].(string); ok && raw != "" {
-		var payload postIngestPayload
-		if json.Unmarshal([]byte(raw), &payload) == nil {
-			c.Filename = payload.Filename
-			c.SourcePath = payload.SourcePath
-			c.MailRuleID = payload.MailRuleID
+	if raw, ok := p["raw"].(string); ok {
+		_ = json.Unmarshal([]byte(raw), &job)
+		if len(p) == 1 {
+			return job
 		}
 	}
-	if s, ok := p["filename"].(string); ok {
-		c.Filename = s
+	if fields, err := json.Marshal(p); err == nil {
+		_ = json.Unmarshal(fields, &job)
 	}
-	if s, ok := p["source_path"].(string); ok {
-		c.SourcePath = s
-	}
-	switch n := p["mail_rule_id"].(type) {
-	case float64:
-		c.MailRuleID = int64(n)
-	case int64:
-		c.MailRuleID = n
-	case int:
-		c.MailRuleID = int64(n)
-	}
-	return c
+	return job
 }
 
 // documentInput is the immutable row state needed to route one ingest job.

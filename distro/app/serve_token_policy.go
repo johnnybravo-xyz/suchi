@@ -86,6 +86,7 @@ func tokenRouteScopes() map[string]string {
 		"POST /api/documents/{id}/notes/":                        auth.ScopeDocumentsWrite,
 		"PATCH /api/documents/{id}/notes/{note}":                 auth.ScopeDocumentsWrite,
 		"DELETE /api/documents/{id}/notes/{note}":                auth.ScopeDocumentsWrite,
+		"GET /api/documents/rescan-languages":                    auth.ScopeDocumentsRead,
 		"GET /api/documents/pending-decryption":                  auth.ScopeDocumentsWrite,
 		"POST /api/documents/{id}/decrypt":                       auth.ScopeDocumentsWrite,
 		"POST /api/documents/decrypt-batch":                      auth.ScopeDocumentsWrite,

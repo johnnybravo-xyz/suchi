@@ -4100,6 +4100,7 @@ test('reopens an existing password-protected share QR and clears it on revocatio
 test('rescans one document from its detail toolbar without duplicate enqueue', async ({ page }, testInfo) => {
   const documentDetails = {}
   await mockAPI(page, { documentDetails })
+  await page.route('**/api/documents/rescan-languages', route => route.fulfill({ json: { available: ['eng'] } }))
   const writes = []
   let pending
   await page.route('**/api/documents/bulk_edit', route => {
@@ -4113,6 +4114,7 @@ test('rescans one document from its detail toolbar without duplicate enqueue', a
   await page.screenshot({ path: testInfo.outputPath('document-detail-rescan.png'), fullPage: true })
   await rescan.click()
   await expect(page.getByRole('button', { name: 'Working…', exact: true })).toBeDisabled()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(writes).toEqual([{ documents: [42], method: 'rescan_enqueue', parameters: {} }])
 
   // The enqueued job makes the server report the document as processing.

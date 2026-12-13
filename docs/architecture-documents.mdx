@@ -43,6 +43,16 @@ content. All-soft outcomes store joined sanitized reasons; any unrecovered
 retryable failure leaves the job retryable. OCRmyPDF archive bytes enter CAS
 only after that decision, so later text discards a pending archive and job
 retries persist none. No engine-attempt or provider provenance schema is added.
+
+For an explicit rescan, `GET /api/documents/rescan-languages` exposes only
+picker choices in an accessible system. It skips pack discovery when the archive
+has only one configured language. `BulkEdit` checks the optional ordered
+`ocr_languages` against the same inventory before entering the writer. After
+rechecking change permission, `core/rescan` queues it on each authorized
+`post-ingest` job. The worker passes that selection to the existing OCR chain
+and any PDF split jobs; retries read the same payload. Without an override,
+live archive preferences still apply. See [OCR languages](/formats#select-languages-and-reprocess-documents).
+
 `core/mimeutil` owns the normalized document-format registry: MIME aliases,
 filename-refinement hints, output extensions, and post-ingest capabilities.
 Mail, filesystem intake, post-ingest routing, downloads, and rendered filenames
