@@ -6,7 +6,8 @@
   import { search, listLanguages, resolveAddress } from '../lib/api.js'
   import { isCanonicalFilingAddress, resolvedFilingAddressHash } from '../lib/filing-address.js'
   import { route, go } from '../lib/router.svelte.js'
-  import { fmtDate, plural } from '../lib/format.js'
+  import { fmtDate, formatNumber, plural } from '../lib/format.js'
+  import { displayLanguage, languageCode } from '../lib/locale-options.js'
   import { addDays, localISODate } from '../lib/intelligence.js'
   import Icon from '../lib/Icon.svelte'
   import { createQueryAssistant } from '../lib/queryAssist.js'
@@ -14,7 +15,7 @@
   let { onScopeChange } = $props()
 
   const urlQuery = $derived(route.query.get('q') || '')
-  const urlLanguage = $derived(route.query.get('lang') || '')
+  const urlLanguage = $derived((route.query.get('lang') || '').trim().toLowerCase())
   let q = $state('')
   let lang = $state('')
   let hits = $state([])
@@ -36,7 +37,7 @@
 
   function publishEmptyScope() {
     onScopeChange?.({
-      label: lang ? translate("search.currentSearchResults") : translate("search.allDocuments"), query: '', document_ids: [], jd_category_id: 0,
+      label: translate("search.allDocuments"), query: '', document_ids: [], jd_category_id: 0,
       sensitivity: '', tag_ids: [], correspondent_ids: [],
       created_at_gte: null, created_at_lte: null, language: lang,
     })
@@ -58,7 +59,7 @@
     loading = false
     err = ''
     const query = q.trim()
-    if (!query) {
+    if (!query && !lang) {
       hits = []; count = 0; searched = false
       publishEmptyScope()
       return
@@ -127,8 +128,10 @@
     else go(hash)
   }
 
+  const selectedLanguage = $derived(languages.some(item => item.code === lang) ? lang : languageCode(lang))
+
   function setLang(code) {
-    lang = code === lang ? '' : code
+    lang = code === selectedLanguage ? '' : code
     page = 1
     navigateToQuery()
   }
@@ -169,13 +172,13 @@
     {/each}
   </datalist>
 
-  {#if languages.length}
+  {#if languages.length || lang}
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px;align-items:center">
       <span class="sub">{translate("search.language")}</span>
-      <button class="pill" class:accent={!lang} type="button" onclick={() => setLang('')}>{translate("search.all")}</button>
+      <button class="pill" class:accent={!lang} aria-pressed={!lang} type="button" onclick={() => setLang('')}>{translate("search.all")}</button>
       {#each languages as l}
-        <button class="pill" class:accent={lang === l.code} type="button" onclick={() => setLang(l.code)}>
-          {l.code} <span class="sub">({l.count})</span>
+        <button class="pill" class:accent={selectedLanguage === l.code} aria-pressed={selectedLanguage === l.code} title={l.code} type="button" onclick={() => setLang(l.code)}>
+          <bdi>{displayLanguage(l.code)}</bdi> <span class="sub">({formatNumber(l.count)})</span>
         </button>
       {/each}
     </div>

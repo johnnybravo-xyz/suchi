@@ -69,6 +69,10 @@ alongside the dynamic import. Detail consumes that request and reloads only
 when its document ID changes or an explicit action requests refresh. Navigation
 aborts the opening request and the previous document's background reads, not
 writes. Arrival of sidebar categories must not restart reads or discard edits.
+The language picker uses browser-provided names, not a downloaded catalog.
+It submits selected codes only, never partial search text. Search gets
+language counts from `/api/languages/` and keeps `lang` in the route and Ask
+scope even when `q` is empty.
 Metadata/language saves capture the document ID before the request. The save
 and its eight-second Undo keep writing that captured document; local state
 follows only while detail shows that same document in the same filing scope,

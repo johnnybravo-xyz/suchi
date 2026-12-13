@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/language"
 )
 
 type Predicate struct {
@@ -187,6 +189,19 @@ func compileText(clause Clause) string {
 	}
 }
 
+// LanguagePredicate matches a normalized code and its legacy ISO 639-3
+// spelling without matching a prefix of an unrelated language.
+func LanguagePredicate(code string) Predicate {
+	p := Predicate{SQL: "d.languages LIKE ?", Args: []any{"%," + code + ",%"}}
+	if len(code) == 2 {
+		if base, err := language.ParseBase(code); err == nil {
+			p.SQL = "(d.languages LIKE ? OR d.languages LIKE ?)"
+			p.Args = append(p.Args, "%,"+base.ISO3()+",%")
+		}
+	}
+	return p
+}
+
 func compileFilter(clause ResolvedClause) Predicate {
 	switch clause.Filter {
 	case "jd":
@@ -226,10 +241,11 @@ func compileFilter(clause ResolvedClause) Predicate {
 		}
 		return Predicate{SQL: "d.sensitivity = ?", Args: []any{clause.Value}}
 	case "lang":
+		p := LanguagePredicate(clause.Value)
 		if clause.Negated {
-			return Predicate{SQL: "d.languages NOT LIKE ?", Args: []any{"%," + clause.Value + ",%"}}
+			p.SQL = "NOT (" + p.SQL + ")"
 		}
-		return Predicate{SQL: "d.languages LIKE ?", Args: []any{"%," + clause.Value + ",%"}}
+		return p
 	case "added":
 		return compileAdded(clause)
 	case "date":

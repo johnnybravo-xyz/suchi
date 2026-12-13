@@ -11,6 +11,7 @@ import (
 
 	"github.com/johnnybravo-xyz/suchi/core/customfield"
 	"github.com/johnnybravo-xyz/suchi/core/intelligence"
+	"github.com/johnnybravo-xyz/suchi/core/lang"
 )
 
 type Candidate struct {
@@ -139,11 +140,11 @@ func Resolve(ctx context.Context, query Query, resolver Resolver) (ResolvedQuery
 					[]string{"public", "internal", "confidential", "restricted"})
 			}
 		case "lang":
-			if !validLanguage(clause.Value) {
+			item.Value = lang.Code(clause.Value)
+			if item.Value == "" {
 				return ResolvedQuery{}, filterError(clause.Position, clause.Filter,
 					"lang must be a 2 or 3 letter language code", nil)
 			}
-			item.Value = strings.ToLower(clause.Value)
 		case "added":
 			day, err := time.Parse("2006-01-02", clause.Value)
 			if err != nil {
@@ -208,16 +209,4 @@ func validSensitivity(value string) bool {
 	default:
 		return false
 	}
-}
-
-func validLanguage(value string) bool {
-	if len(value) < 2 || len(value) > 3 {
-		return false
-	}
-	for _, r := range value {
-		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
-			return false
-		}
-	}
-	return true
 }

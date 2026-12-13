@@ -5,7 +5,7 @@ package lang
 import "strings"
 
 // FromPDFLang normalises a PDF /Lang tag (a BCP-47 / RFC 3066
-// language tag) to a 2-letter ISO-639-1 code. PDF authors write
+// language tag) to an ISO language code. PDF authors write
 // values like "en", "en-US", "de-DE", "zh-Hant" — we take the
 // primary subtag and lowercase.
 //
@@ -14,18 +14,10 @@ import "strings"
 //	FromPDFLang("DE-de")    == "de"
 //	FromPDFLang("zh-Hant")  == "zh"
 //	FromPDFLang("")         == ""
-//	FromPDFLang("xxx-YY")   == ""    // not ISO-639-1 shape
+//	FromPDFLang("hin-IN")   == "hi"
 func FromPDFLang(tag string) string {
-	tag = strings.TrimSpace(tag)
-	if tag == "" {
-		return ""
-	}
-	primary := strings.SplitN(tag, "-", 2)[0]
-	primary = strings.ToLower(strings.TrimSpace(primary))
-	if !iso6391Re.MatchString(primary) {
-		return ""
-	}
-	return primary
+	primary, _, _ := strings.Cut(tag, "-")
+	return Code(primary)
 }
 
 // FromContentLanguage normalises an RFC 3282 Content-Language

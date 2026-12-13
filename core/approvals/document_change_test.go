@@ -160,7 +160,7 @@ func TestAutomaticLanguageKeepsHumanLocksAndSystemAttribution(t *testing.T) {
 	if err := e.DB().Read.QueryRow(`SELECT actor_kind FROM audit_events WHERE action='document.suggestion_autoapply' AND object_id=10`).Scan(&actor); err != nil {
 		t.Fatal(err)
 	}
-	if lang.Primary(value) != "eng" || locked || actor != "system" {
+	if lang.Primary(value) != "en" || locked || actor != "system" {
 		t.Fatalf("automatic change claimed human ownership: language=%q locked=%t actor=%q", value, locked, actor)
 	}
 	if _, err := e.DB().Write.Exec(`UPDATE documents SET languages=?,languages_locked=1 WHERE id=10`, lang.Format("fra")); err != nil {
@@ -177,7 +177,7 @@ func TestAutomaticLanguageKeepsHumanLocksAndSystemAttribution(t *testing.T) {
 	if err := e.DB().Read.QueryRow(`SELECT languages,languages_locked FROM documents WHERE id=10`).Scan(&value, &locked); err != nil {
 		t.Fatal(err)
 	}
-	if lang.Primary(value) != "fra" || !locked {
+	if lang.Primary(value) != "fr" || !locked {
 		t.Fatalf("automatic change replaced locked language: %q locked=%t", value, locked)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"sort"
 
 	"github.com/johnnybravo-xyz/suchi/core/lang"
+	"github.com/johnnybravo-xyz/suchi/core/searchquery"
 )
 
 // LanguageCount is one entry in the /api/languages/ response.
@@ -46,12 +47,14 @@ func (s *Server) ListLanguages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	where := "d.trashed_at IS NULL AND d.languages != ''"
-	visibility, args, err := s.collectionVisibility(r.Context(), principal)
+	visibility, args, groups, err := s.collectionVisibilityWithGroups(r.Context(), principal)
 	if err != nil {
 		s.serverErr(w, "api.languages.visibility", err)
 		return
 	}
-	where += " AND " + visibility
+	latest, latestArgs := documentVersionWhere(r.Context(), principal, groups, searchquery.VersionLatest)
+	where += " AND " + visibility + " AND " + latest
+	args = append(args, latestArgs...)
 	rows, err := s.DB.Read.QueryContext(r.Context(),
 		"SELECT d.languages FROM documents d WHERE "+where, args...)
 	if err != nil {

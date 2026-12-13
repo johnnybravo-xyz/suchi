@@ -16,6 +16,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- Choose document languages by name or code. Search can now show all documents
+  in a language without search terms, including older records with equivalent
+  codes such as `hi` and `hin`.
 - Opening the web app or following a bookmark takes fewer round trips before
   the first screen appears.
 - Archive configuration loads editors only when opened. Status badges and

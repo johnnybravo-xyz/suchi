@@ -964,8 +964,7 @@ func validateResult(r *Result) error {
 	}
 	r.Tags = tags
 	if strings.TrimSpace(r.Language) != "" {
-		formatted := lang.Format(r.Language)
-		languages := lang.Parse(formatted)
+		languages := lang.Parse(r.Language)
 		if len(languages) == 0 || len(languages) > 3 {
 			return errors.New("language must contain 1 to 3 ISO language codes")
 		}

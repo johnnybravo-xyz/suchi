@@ -7,7 +7,8 @@
   import { SUGGESTION_FIELDS, canApplySuggestion } from '../lib/suggestions.js'
   import { listTasks, resolveApprovalTask, retryDeadJob, dismissDeadJob, thumbPath,
            listIntelligence, resolveIntelligence } from '../lib/api.js'
-  import { fmtDate, formatNumber, isHighSensitivity, plural } from '../lib/format.js'
+  import { fmtDate, formatList, formatNumber, isHighSensitivity, plural } from '../lib/format.js'
+  import { displayLanguage } from '../lib/locale-options.js'
   import { DATE_ROLES, formatIntelligenceValue, canReviewDate, reviewFailure } from '../lib/intelligence.js'
   import Icon from '../lib/Icon.svelte'
   import RuleWorkspace from '../lib/RuleWorkspace.svelte'
@@ -253,8 +254,12 @@
     return Array.isArray(t.vars?.target_documents) ? t.vars.target_documents : []
   }
 
-  function suggestionValue(vars) {
-    return typeof vars?.proposed_value === 'string' ? vars.proposed_value : translate("tasks.unavailable")
+  function suggestionValue(vars, key = 'proposed_value') {
+    const value = vars?.[key]
+    if (typeof value !== 'string') return translate("tasks.unavailable")
+    return vars.field === 'language' && value
+      ? formatList(value.split(',').map(code => displayLanguage(code.trim())))
+      : value
   }
 
   function sourceLabel(source) {
@@ -843,7 +848,7 @@
                         {#if t.vars?.field === 'tag'}
                           <span class="addition-mark" aria-hidden="true">+</span>
                         {:else}
-                          <span>{typeof t.vars?.current_value === 'string' ? (t.vars.current_value || translate("tasks.notSet")) : translate("tasks.unavailable")}</span>
+                          <span>{suggestionValue(t.vars, 'current_value') || translate("tasks.notSet")}</span>
                           <span class="transition-arrow" aria-hidden="true">→</span>
                         {/if}
                         <strong>{suggestionValue(t.vars)}</strong>

@@ -883,7 +883,7 @@ Query params (all optional):
 | `document_ids`                       | CSV of at most 100 positive document IDs; useful for exact snapshots. ACLs still apply.                                     |
 | `q`                                  | [Rich query string](/query-language); Search and Documents share its matching plan.                                              |
 | `created_at__gte`, `created_at__lte` | Unix-seconds date range (inclusive).                                                                                        |
-| `lang`                               | Two- or three-letter language code. Input is trimmed and lowercased; exact stored language membership is required.           |
+| `lang`                               | Two- or three-letter language code. Equivalent ISO 639-1 and ISO 639-3 codes match the same documents.                        |
 | `share_link`                         | `active` returns live documents in an unexpired, unrevoked share link created by the caller. Current ACL and ownership rules still apply. |
 | `trashed`                            | `1` or `true` returns only trashed rows; default returns live.                                                              |
 
@@ -1119,12 +1119,14 @@ without a second round-trip. See [`GET /api/jd/categories/`](#get-apijdcategorie
 for the picker enumeration. `jd_area_code` is deliberately omitted —
 the category's own `code` encodes the area (e.g. 31 → area 30–39).
 
-`languages` is a CSV of ISO-639-1 codes detected by the LLM classifier or
-provided through metadata; it is empty when nothing was detected.
+`languages` is a CSV of two- or three-letter language codes. ISO 639-3 codes
+with a two-letter equivalent use that shorter form (`hin` → `hi`); codes
+like `kok` are retained. Each language appears once, in first-seen order.
 `languages_locked` is `true` once a user has set the value via PATCH, preventing
 later automatic detection from overwriting it. Set `languages` (as CSV string or JSON array) via
-`PATCH /api/documents/{id}` to correct the detection; passing an
-empty value clears both the value and the lock.
+`PATCH /api/documents/{id}` to correct the detection. An empty string or
+array clears both the value and the lock. A malformed entry returns
+`400 bad_languages` without changing either.
 
 Successful metadata PATCH and bulk metadata/tag edits remove only the
 classifier-owned `needs-review` assignment in the same transaction. Manually
@@ -1508,12 +1510,12 @@ Metadata filters cannot expose foreign names or a document the caller cannot vie
 
 | Param                                                | Purpose                                                                                                                          |
 | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `q`                                                  | Rich query string described below. Empty → empty envelope.                                                                    |
+| `q`                                                  | Rich query string described below. Empty returns no results unless `lang` is set.                                               |
 | `page`, `page_size`                                  | Standard pagination (default 25, max 100).                                                                                       |
 | `recency`                                            | `off` disables the recency-decay term in ranking.                                                                                |
 | `tags__id__in`, `correspondents__id__in`             | Up to 100 positive ID tokens per field, deduplicated in first-seen order; doc matches ANY.                                         |
 | `jd_category_id`, `sensitivity`                     | Single-value filters.                                                                                                            |
-| `lang`                                               | Two- or three-letter language token (`de`, `kn`, `hin`). Narrows to docs whose `languages` includes the token; input is trimmed and lowercased. Invalid values return `400 bad_lang`. |
+| `lang`                                               | Two- or three-letter document language code. `hi` and `hin` match the same documents. Invalid values return `400 bad_lang`. |
 
 Ranking uses title-weighted BM25 plus an optional bounded recency term.
 `recency=off` returns raw BM25 ordering. Formula, score direction, weights,
@@ -1609,9 +1611,9 @@ the source had no extracted body text. `method` is currently `fts`.
 
 ### `GET /api/languages/`
 
-Language facet — distinct codes across the caller's visible live documents in the
-selected system, with per-code counts. Powers the SPA's search-page language filter
-and doc-detail chip picker. Ordered by count descending, then code ascending.
+Language facet for the newest visible live versions in the selected system.
+Each document counts once per language, including older records that list both
+spellings. Ordered by count descending, then code ascending.
 
 **200 OK**
 
@@ -1626,9 +1628,8 @@ and doc-detail chip picker. Ordered by count descending, then code ascending.
 ```
 
 Filter the search endpoint by language via
-[`GET /api/search/?lang=de`](#get-apisearch). The filter uses a
-comma-bracketed LIKE against `documents.languages` so 2-letter
-codes don't false-match 3-letter neighbours (`de` vs `deu`).
+[`GET /api/search/?lang=de`](#get-apisearch). This finds German documents
+recorded as `de` or `deu`, even without a text query.
 
 ## Filing and metadata
 

@@ -383,7 +383,7 @@ func TestChatAppliesCompleteDocumentScope(t *testing.T) {
 		INSERT INTO correspondents(system_id, id, name, slug, created_at, updated_at) VALUES (1, 6, 'Scope Person', 'scope-person', 0, 0);
 		INSERT INTO custom_fields(id, system_id, name, data_type, created_at, updated_at)
 		VALUES (8, 1, 'scope-note', 'text', 0, 0);
-		UPDATE documents SET languages = ',de,', created_at = 100 WHERE id = 50;
+		UPDATE documents SET languages = ',deu,', created_at = 100 WHERE id = 50;
 		INSERT INTO document_tags(document_id, tag_id) VALUES (50, 5);
 		INSERT INTO document_custom_field_values(document_id, field_id, value_text) VALUES (50, 8, 'present');
 		INSERT INTO document_correspondents(document_id, correspondent_id, role) VALUES (50, 6, 'sender')

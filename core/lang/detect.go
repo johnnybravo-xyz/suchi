@@ -15,15 +15,16 @@
 // future xberg-sidecar or vendored lingua-go integration.
 //
 // Storage format: documents.languages stores comma-bracketed
-// ISO-639-1 codes (,de,  ,de,en,). Empty = not detected yet.
+// ISO language codes (,de,  ,de,en,). Empty = not detected yet.
 // Callers should Format() before writing to the column and
 // Parse() when reading back into a []string.
 
 package lang
 
 import (
-	"regexp"
 	"strings"
+
+	"golang.org/x/text/language"
 )
 
 // Result is one detector's finding. Code is an ISO-639-1
@@ -54,12 +55,26 @@ type Detector interface {
 	Detect(text string) ([]Result, error)
 }
 
-// iso6391Re accepts the ISO-639-1 shape (2 lowercase letters).
-// Some cousin standards like ISO-639-3 use 3 letters; we
-// tolerate 3-letter codes as a passthrough so plugins can emit
-// e.g. `kok` (Konkani, not in 639-1) without the chain rejecting
-// them. Length checks in Format() enforce sanity, not identity.
-var iso6391Re = regexp.MustCompile(`^[a-z]{2,3}$`)
+// Code prefers ISO 639-1 for an equivalent ISO 639-3 code (hin → hi).
+// Preserve other two- and three-letter identifiers supplied by plugins.
+func Code(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) < 2 || len(value) > 3 {
+		return ""
+	}
+	for _, c := range value {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+			return ""
+		}
+	}
+	value = strings.ToLower(value)
+	if len(value) == 3 {
+		if base, err := language.ParseBase(value); err == nil && base.ISO3() == value {
+			return base.String()
+		}
+	}
+	return value
+}
 
 // Format writes an ISO code (single, or comma-separated) as the
 // storage form used by documents.languages: comma-bracketed and
@@ -72,21 +87,7 @@ var iso6391Re = regexp.MustCompile(`^[a-z]{2,3}$`)
 //	Format("")          == ""
 //	Format("bad code")  == ""    // sanitised out
 func Format(codes string) string {
-	codes = strings.TrimSpace(codes)
-	if codes == "" {
-		return ""
-	}
-	parts := strings.Split(codes, ",")
-	out := make([]string, 0, len(parts))
-	seen := map[string]bool{}
-	for _, p := range parts {
-		p = strings.ToLower(strings.TrimSpace(p))
-		if p == "" || seen[p] || !iso6391Re.MatchString(p) {
-			continue
-		}
-		seen[p] = true
-		out = append(out, p)
-	}
+	out := Parse(codes)
 	if len(out) == 0 {
 		return ""
 	}
@@ -100,12 +101,12 @@ func Parse(stored string) []string {
 	if stored == "" {
 		return nil
 	}
-	parts := strings.Split(stored, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
+	var out []string
+	seen := map[string]bool{}
+	for part := range strings.SplitSeq(stored, ",") {
+		if code := Code(part); code != "" && !seen[code] {
+			seen[code] = true
+			out = append(out, code)
 		}
 	}
 	return out

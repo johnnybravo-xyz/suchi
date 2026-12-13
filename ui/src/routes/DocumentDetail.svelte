@@ -7,6 +7,7 @@
   import { listIntelligence, getDocument, getDocumentIntrinsic, patchDocument, deleteDocument, restoreDocument, permanentlyDeleteDocument, documentVersions, documentBacklinks, documentEmailAttachments, uploadDocumentVersion, setDocumentCustomField, clearDocumentCustomField, createDocumentNote, updateDocumentNote, deleteDocumentNote, createShareLink, listShareLinks, deleteShareLink, previewPath, downloadPath, similarDocs, listGrants, putGrant, deleteGrant, listAllTags, listCorrespondents, listCustomFields, listDocuments, bulkEdit } from '../lib/api.js'
   import { go } from '../lib/router.svelte.js'
   import { SENSITIVITY_OPTIONS, compareLocalized, customFieldLabel, fmtDate, fmtBytes, formatDaysAway, formatLabel, isHighSensitivity, plural, sensDot, sensitivityLabel } from '../lib/format.js'
+  import { displayLanguage, languageCode, languageNames } from '../lib/locale-options.js'
   import { originalNames, sourceGroups } from '../lib/documentSources.js'
   import { session } from '../lib/session.svelte.js'
   import { hasCapability } from '../lib/capabilities.js'
@@ -69,7 +70,17 @@
   let titleDraft = $state('')
   let titleOwnerBusy = $state(false)
   let editingLanguages = $state(false)
-  let languagesDraft = $state('')
+  let languagesDraft = $state([])
+  let languageQuery = $state('')
+  let languagesBusy = $state(false)
+  const languageOptions = $derived(languageNames())
+  const languageMatches = $derived.by(() => {
+    const slug = languageQuery.trim().toLowerCase()
+    if (!/^[a-z]{3}$/.test(slug)) return languageOptions
+    const id = languageCode(slug)
+    // A three-letter code may be an alias (hin) or stand on its own (kok).
+    return [{ id, slug, name: displayLanguage(id) }, ...languageOptions.filter(option => option.id !== id)]
+  })
   let editingArchiveSerialNumber = $state(false)
   let archiveSerialNumberDraft = $state('')
   let archiveSerialNumberBusy = $state(false)
@@ -346,6 +357,7 @@
     editingTitle = false
     titleOwnerBusy = false
     editingLanguages = false
+    languagesBusy = false
     editingArchiveSerialNumber = false
     archiveSerialNumberDraft = ''
     archiveSerialNumberBusy = false
@@ -971,7 +983,10 @@
     if (!showsDocument(documentID, scope)) return
     doc = { ...doc, ...patch }
     if ('title' in patch && !('title_owner' in patch)) doc.title_owner = 'human'
-    if ('languages' in patch) doc.languages_locked = patch.languages !== ''
+    if ('languages' in patch) {
+      doc.languages_locked = patch.languages !== ''
+      editingLanguages = false
+    }
     if (previous) await refreshFiling(documentID, scope)
     await refreshReviewTags(loadVersion, documentID, scope)
     if (!showsDocument(documentID, scope)) return
@@ -1191,14 +1206,17 @@
   }
 
   function startEditLanguages() {
-    languagesDraft = doc?.languages || ''
+    languagesDraft = doc.languages ? doc.languages.split(',') : []
+    languageQuery = ''
     editingLanguages = true
   }
 
-  function saveLanguages() {
-    const trimmed = languagesDraft.trim()
-    editingLanguages = false
-    return save({ languages: trimmed }, trimmed ? translate("documentDetail.languagesUpdated") : translate("documentDetail.languagesCleared"))
+  async function saveLanguages() {
+    const languages = languagesDraft.join(',')
+    const version = loadVersion
+    languagesBusy = true
+    await save({ languages }, languages ? translate("documentDetail.languagesUpdated") : translate("documentDetail.languagesCleared"))
+    if (version === loadVersion) languagesBusy = false
   }
 
   async function addNote(event) {
@@ -1902,28 +1920,36 @@
           </dd>
           <dt>{translate("documentDetail.languages")}</dt>
           <dd>
-            {#if editingLanguages}
-              <form onsubmit={(e) => { e.preventDefault(); saveLanguages() }} style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                <input class="input mono" style="max-width:200px" bind:value={languagesDraft}
-                       placeholder={translate("documentDetail.eGDeEnEmptyClears")} />
-                <button class="btn sm" type="submit">{translate("common.save")}</button>
-                <button class="btn sm" type="button" onclick={() => (editingLanguages = false)}>{translate("common.cancel")}</button>
-                <span class="sub" style="width:100%">{translate("documentDetail.commaSeparatedIsoCodesEmptyClearsUnlocks")}</span>
-              </form>
-            {:else}
-              <div class="metadata-display">
-                <div class="metadata-value">
-                  {#if doc.languages}
-                    {#each doc.languages.split(',') as code}
-                      <span class="pill">{code.trim()}</span>
-                    {/each}
-                    {#if doc.languages_locked}<span class="sub" title={translate("documentDetail.setByUserAutomaticDetectionWonT")}>{translate("documentDetail.locked")}</span>{/if}
-                  {:else}
-                    <span class="sub">{translate("documentDetail.notDetected")}</span>
-                  {/if}
-                </div>
-                {#if !trashed}<div class="metadata-actions"><button class="btn sm" onclick={startEditLanguages} type="button">{translate("documentDetail.edit")}</button></div>{/if}
+            <div class="metadata-display">
+              <div class="metadata-value tag-pills">
+                {#each editingLanguages ? languagesDraft : (doc.languages?.split(',').filter(Boolean) ?? []) as code}
+                  {@const name = displayLanguage(code)}
+                  <span class="pill" title={code}><bdi>{name}</bdi>
+                    {#if editingLanguages}
+                      <button class="tag-remove" type="button" aria-label={translate("documentDetail.removeLanguage", { name })}
+                              disabled={languagesBusy} onclick={() => languagesDraft = languagesDraft.filter(id => id !== code)}><Icon name="x" size={12} /></button>
+                    {/if}
+                  </span>
+                {:else}
+                  {#if !editingLanguages}<span class="sub">{translate("documentDetail.notDetected")}</span>{/if}
+                {/each}
+                {#if doc.languages_locked && !editingLanguages}<span class="sub" title={translate("documentDetail.setByUserAutomaticDetectionWonT")}>{translate("documentDetail.locked")}</span>{/if}
               </div>
+              {#if !trashed && !editingLanguages}
+                <div class="metadata-actions"><button class="btn sm" aria-label={translate("documentDetail.editLanguages")} onclick={startEditLanguages} type="button">{translate("documentDetail.edit")}</button></div>
+              {/if}
+            </div>
+            {#if editingLanguages}
+              <div class="tag-actions language-actions">
+                <TypeaheadPicker items={languageMatches} excludedValues={languagesDraft} menuId="document-language-options"
+                                 label={translate("documentDetail.addLanguage")} placeholder={translate("documentDetail.eGDeEnEmptyClears")}
+                                 emptyText={translate("documentDetail.noMatchingLanguages")} disabled={languagesBusy}
+                                 onQueryChange={value => languageQuery = value}
+                                 onChoose={item => { languagesDraft.push(item.id); languageQuery = ''; return true }} />
+                <button class="btn sm primary" type="button" disabled={languagesBusy || !!languageQuery.trim()} onclick={saveLanguages}>{translate("common.save")}</button>
+                <button class="btn sm" type="button" disabled={languagesBusy} onclick={() => (editingLanguages = false)}>{translate("common.cancel")}</button>
+              </div>
+              <span class="sub">{translate("documentDetail.commaSeparatedIsoCodesEmptyClearsUnlocks")}</span>
             {/if}
           </dd>
           {#if showMoreFields}
@@ -2729,6 +2755,7 @@
   .tag-remove:disabled { cursor:default; opacity:.5 }
   .tag-actions { margin:8px 0 4px }
   .tag-actions :global(.typeahead-picker) { flex:1 1 140px }
+  .language-actions :global(.typeahead-picker) { flex-basis:100%; }
   .inline-state { display:flex; align-items:center; justify-content:space-between; gap:10px; }
   .custom-field-value { min-width:0; }
   .custom-field-add .input { flex:1 1 180px; width:auto; max-width:none; padding:4px 8px; font-size:.8rem; }

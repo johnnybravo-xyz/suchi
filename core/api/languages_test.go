@@ -14,6 +14,67 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/authz"
 )
 
+func TestDocumentLanguageFilterAliases(t *testing.T) {
+	s, mux := newSystemsBoundaryServer(t)
+	seedSystemsBoundary(t, s)
+	if _, err := s.DB.Write.Exec(`
+		UPDATE documents SET languages=',hin,' WHERE id IN (101,102,104,201);
+		UPDATE documents SET languages=',hi,kok,' WHERE id=103;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		query string
+		count int
+	}{
+		{"search/?lang=hi", 2},
+		{"search/?lang=HIN&page_size=1", 2},
+		{"search/?q=lang:hin", 2},
+		{"search/?q=needle&lang=hi", 2},
+		{"search/?q=-lang:hi", 0},
+		{"search/?q=lang:ko", 0},
+		{"search/?q=lang:kok", 1},
+		{"search/?q=", 0},
+		{"documents/?lang=hin", 2},
+		{"documents/?q=-lang:kok", 1},
+	} {
+		rec := systemsBoundaryRequest(mux, http.MethodGet, "/api/"+tc.query+"&system=S01", "", memberPrincipal(5))
+		var result searchResponse
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &result) != nil || result.Count != tc.count {
+			t.Fatalf("%s: want %d, got %d %s", tc.query, tc.count, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestPatchDocumentLanguagesPreservesLocks(t *testing.T) {
+	s, mux := newSystemsBoundaryServer(t)
+	seedSystemsBoundary(t, s)
+	for _, tc := range []struct {
+		input  string
+		status int
+		want   string
+	}{
+		{`["hi","HIN","kok"]`, 200, ",hi,kok,"},
+		{`"Hindi"`, 400, ",hi,kok,"},
+		{`["en","bad code"]`, 400, ",hi,kok,"},
+		{`[null]`, 400, ",hi,kok,"},
+		{`""`, 200, ""},
+		{`"deu,en"`, 200, ",de,en,"},
+		{`[]`, 200, ""},
+	} {
+		rec := systemsBoundaryRequest(mux, http.MethodPatch, "/api/documents/101?system=S01",
+			`{"languages":`+tc.input+`}`, adminPrincipal(1))
+		var stored string
+		var locked bool
+		if err := s.DB.Read.QueryRow(`SELECT languages,languages_locked FROM documents WHERE id=101`).Scan(&stored, &locked); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != tc.status || stored != tc.want || locked != (tc.want != "") {
+			t.Fatalf("PATCH %s: %d %s, stored=%q locked=%t", tc.input, rec.Code, rec.Body, stored, locked)
+		}
+	}
+}
+
 func TestListLanguagesCountsOnlyVisibleDocuments(t *testing.T) {
 	s := newStatsServer(t)
 	category := seedStatsJDInbox(t, s.DB)
@@ -21,10 +82,16 @@ func TestListLanguagesCountsOnlyVisibleDocuments(t *testing.T) {
 	hidden := seedStatsDoc(t, s.DB, 1, "hidden-language", "hidden", category, false, now)
 	owned := seedStatsDoc(t, s.DB, 2, "owned-language", "owned", category, false, now)
 	granted := seedStatsDoc(t, s.DB, 3, "granted-language", "granted", category, false, now)
+	older := seedStatsDoc(t, s.DB, 2, "old-language", "older", category, false, now)
+	head := seedStatsDoc(t, s.DB, 2, "new-language", "newest", category, false, now)
+	if _, err := s.DB.Write.Exec(`UPDATE documents SET version_family_key='v:22222222222222222222222222222222' WHERE id IN (?,?)`, older, head); err != nil {
+		t.Fatal(err)
+	}
 	for id, languages := range map[int64]string{
 		hidden:  ",de,",
-		owned:   ",en,",
-		granted: ",en,fr,",
+		older:   ",hi,",
+		owned:   ",eng,en,",
+		granted: ",en,fra,",
 	} {
 		if _, err := s.DB.ExecWrite(context.Background(),
 			`UPDATE documents SET languages = ? WHERE id = ?`, languages, id); err != nil {

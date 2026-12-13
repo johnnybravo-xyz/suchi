@@ -33,7 +33,7 @@
       const secondary = String(item?.slug || '').toLocaleLowerCase(localeState.locale)
       return !excluded.has(String(item?.[valueKey])) &&
         (!needle || name.includes(needle) || secondary.includes(needle))
-    }).sort((a, b) => compareLocalized(a.name, b.name) || a.id - b.id)
+    }).sort((a, b) => Number(b.slug === needle) - Number(a.slug === needle) || compareLocalized(a.name, b.name) || a.id - b.id)
     return inline ? filtered : filtered.slice(0, 8)
   })
 
@@ -46,10 +46,10 @@
     if (!inline && box && !box.contains(event.target)) close()
   }
 
-  function queryChanged() {
+  function queryChanged(event) {
     open = true
     highlight = -1
-    onQueryChange?.(query)
+    onQueryChange?.(event.currentTarget.value)
   }
 
   async function choose(item) {

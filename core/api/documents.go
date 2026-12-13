@@ -989,21 +989,24 @@ func parseArchiveSerialNumberUpdate(raw json.RawMessage) (sql.NullInt64, bool, e
 // that decode to neither — with a message the API can bubble to
 // the client.
 func parseLanguagesUpdate(raw json.RawMessage) (string, error) {
-	trimmed := strings.TrimSpace(string(raw))
-	if trimmed == "" || trimmed == "null" {
-		return "", nil
+	var codes []string
+	if err := json.Unmarshal(raw, &codes); err != nil {
+		var csv string
+		if err := json.Unmarshal(raw, &csv); err != nil {
+			return "", fmt.Errorf("languages must be a string or array of strings")
+		}
+		if strings.TrimSpace(csv) == "" {
+			return "", nil
+		}
+		codes = strings.Split(csv, ",")
 	}
-	// Try JSON array first.
-	var arr []string
-	if err := json.Unmarshal(raw, &arr); err == nil {
-		return lang.Format(strings.Join(arr, ",")), nil
+	// Detector output is best-effort; a bad edit must never clear a human lock.
+	for _, code := range codes {
+		if lang.Code(code) == "" {
+			return "", fmt.Errorf("languages must be two- or three-letter codes")
+		}
 	}
-	// Fall back to JSON string.
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
-		return lang.Format(s), nil
-	}
-	return "", fmt.Errorf("languages must be a string or array of strings")
+	return lang.Format(strings.Join(codes, ",")), nil
 }
 
 // SensitivityLevels is the closed vocabulary the API accepts. Empty

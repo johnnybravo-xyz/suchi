@@ -19,6 +19,7 @@ func TestFormat(t *testing.T) {
 		{"bad code", ""},
 		{"en_US", ""}, // underscore isn't a valid separator
 		{"kok", ",kok,"},
+		{"hin,hi,KOK,deu,fra", ",hi,kok,de,fr,"},
 	}
 	for _, c := range cases {
 		if got := lang.Format(c.in); got != c.want {
@@ -35,6 +36,7 @@ func TestParse(t *testing.T) {
 		{"", nil},
 		{",de,", []string{"de"}},
 		{",de,en,", []string{"de", "en"}},
+		{",hin,hi,kok,", []string{"hi", "kok"}},
 	}
 	for _, c := range cases {
 		got := lang.Parse(c.in)
@@ -65,6 +67,7 @@ func TestFromPDFLang(t *testing.T) {
 		{"en-US", "en"},
 		{"DE-de", "de"},
 		{"zh-Hant", "zh"},
+		{"hin-IN", "hi"},
 		{"", ""},
 		{"xx", "xx"},   // 2 letters — accepted
 		{"xxx", "xxx"}, // 3 letters — accepted (ISO-639-3 codes like `kok`)

@@ -1039,7 +1039,7 @@ async function mockAPI(page, options = {}) {
         results: (payload.candidate_ids || []).map(id => ({ id, ok: true })),
       }
     }
-    else if (path === '/api/languages/') body = { languages: [] }
+    else if (path === '/api/languages/') body = { languages: options.languages || [] }
     else if (path === '/api/saved_views/' && request.method() === 'POST' && options.savedViewCreateError) {
       await route.fulfill({
         status: 400,
@@ -2587,6 +2587,27 @@ test('keeps the newest document detail response', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Old detail' })).toHaveCount(0)
 })
 
+test('searches by language alone and clears the active language', async ({ page }) => {
+  await mockAPI(page, {
+    languages: [{ code: 'hi', count: 1 }, { code: 'de', count: 1 }],
+    searchByQuery: { '': { results: [{ id: 42, title: 'बिजली बिल', created_at: 1780000000 }] } },
+  })
+  const searches = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/search/') searches.push(url.searchParams.get('lang'))
+  })
+  await page.goto('/#/search?lang=hin')
+  const hindi = page.getByRole('button', { name: 'Hindi (1)' })
+  await expect(hindi).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('बिजली बिल')).toBeVisible()
+  await page.getByRole('button', { name: 'German (1)' }).click()
+  await expect.poll(() => searches).toEqual(['hin', 'de'])
+  await page.getByRole('button', { name: 'all', exact: true }).click()
+  await expect(page).toHaveURL(/#\/search$/)
+  await expect(page.getByText('बिजली बिल')).toHaveCount(0)
+})
+
 test('runs a changed search once and keeps its newest response', async ({ page }) => {
   const queries = []
   page.on('request', request => {
@@ -3903,6 +3924,44 @@ test('offers Rescan only for a document that is not waiting for its password', a
     await expect(page.getByRole('button', { name: 'Download' }).or(page.getByRole('link', { name: 'Download' }))).toBeVisible()
     await expect(page.getByRole('button', { name: 'Rescan', exact: true })).toHaveCount(visible ? 1 : 0)
   }
+})
+
+test('edits document languages by native name or code and unlocks only on explicit removal', async ({ page }, testInfo) => {
+  await mockAPI(page, { documentDetails: { 42: { document: { languages: 'de', languages_locked: true } } } })
+  const writes = []
+  await page.route('**/api/documents/42', route => {
+    if (route.request().method() !== 'PATCH') return route.fallback()
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ json: { id: 42 } })
+  })
+  await page.goto('/#/doc/42')
+  const edit = page.getByRole('button', { name: 'Edit languages' })
+  await edit.click()
+  const picker = page.getByRole('combobox', { name: 'Add a language' })
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  await picker.fill('हिन्दी')
+  await expect(save).toBeDisabled()
+  await page.getByRole('option', { name: /Hindi/ }).click()
+  await picker.fill('hin')
+  await expect(page.locator('#document-language-options').getByRole('option', { name: /Hindi/ })).toHaveCount(0)
+  await picker.fill('kok')
+  await page.getByRole('option', { name: /Konkani/ }).click()
+  await page.getByRole('button', { name: 'Remove German' }).click()
+  await save.click()
+  await expect(edit).toBeVisible()
+  await expect(page.getByText('Konkani', { exact: true })).toBeVisible()
+  await edit.click()
+  await picker.fill('nonsense')
+  await expect(save).toBeDisabled()
+  await picker.clear()
+  await picker.press('Escape')
+  await picker.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('languages.png') })
+  await page.getByRole('button', { name: 'Remove Hindi' }).click()
+  await page.getByRole('button', { name: 'Remove Konkani' }).click()
+  await save.click()
+  await expect(page.getByText('not detected', { exact: true })).toBeVisible()
+  expect(writes).toEqual([{ languages: 'hi,kok' }, { languages: '' }])
 })
 
 test('edits document tags inline and preserves tags when a change is refused', async ({ page }, testInfo) => {

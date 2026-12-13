@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/johnnybravo-xyz/suchi/core/lang"
 	"github.com/johnnybravo-xyz/suchi/core/searchquery"
 	pluginapi "github.com/johnnybravo-xyz/suchi/plugin-api"
 )
@@ -195,8 +196,9 @@ func appendDocumentScopePredicates(ctx context.Context, where []string, args []a
 		args = append(args, *scope.CreatedAtLTE)
 	}
 	if scope.Language != "" {
-		where = append(where, "d.languages LIKE ?")
-		args = append(args, "%,"+scope.Language+",%")
+		p := searchquery.LanguagePredicate(scope.Language)
+		where = append(where, p.SQL)
+		args = append(args, p.Args...)
 	}
 	if scope.ShareLink == "active" {
 		where = append(where, "d.trashed_at IS NULL")
@@ -259,20 +261,13 @@ func parseVersionMode(value string) (searchquery.VersionMode, error) {
 }
 
 func normalizedScopeLanguage(value string) (string, error) {
-	value = strings.ToLower(strings.TrimSpace(value))
-	if value == "" {
-		return "", nil
-	}
-	if len(value) < 2 || len(value) > 3 {
+	code := lang.Code(value)
+	if code == "" && strings.TrimSpace(value) != "" {
 		return "", fmt.Errorf("invalid language code")
 	}
-	for _, r := range value {
-		if r < 'a' || r > 'z' {
-			return "", fmt.Errorf("invalid language code")
-		}
-	}
-	return value, nil
+	return code, nil
 }
+
 func (s *Server) loadSavedViewScope(ctx context.Context, principal *pluginapi.Principal, viewID int64) (documentScope, error) {
 	var filterJSON string
 	err := s.DB.Read.QueryRowContext(ctx, `

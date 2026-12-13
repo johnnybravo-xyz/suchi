@@ -14,6 +14,7 @@ import (
 
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 	"github.com/johnnybravo-xyz/suchi/core/jd/systems"
+	"github.com/johnnybravo-xyz/suchi/core/searchquery"
 )
 
 // SearchHit is one row in a search response. Preserves the pattern
@@ -54,7 +55,7 @@ const searchAddressJoins = ` LEFT JOIN jd_systems sys ON sys.id=d.system_id
 	LEFT JOIN jd_categories category ON category.id=d.jd_category_id AND category.system_id=d.system_id`
 
 // Search — GET /api/search/?q=<terms>&page=<n>&page_size=<n>&recency=off.
-// Empty q returns an empty envelope (no error).
+// With no text or language filter, return an empty envelope.
 //
 // Ranking: BM25F (title-weighted) blended with a hyperbolic
 // recency-decay boost. `?recency=off` disables the recency term for
@@ -75,7 +76,7 @@ func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw := r.URL.Query().Get("q")
-	if strings.TrimSpace(raw) == "" {
+	if strings.TrimSpace(raw) == "" && language == "" {
 		s.writeJSON(w, http.StatusOK,
 			BuildEnvelope(r, 0, PageParams{Page: 1, PageSize: 25}, []SearchHit{}))
 		return
@@ -416,14 +417,10 @@ func buildSearchFilters(r *http.Request, language string) (string, []any, error)
 		frag.WriteString(" AND d.sensitivity = ?")
 		args = append(args, v)
 	}
-	// Language — `?lang=de` narrows to docs whose detected/user-set
-	// language(s) include the given code. Storage format is
-	// comma-bracketed (,de,en,) so a LIKE with commas both sides
-	// dodges the `de` vs `deu` false-match trap. Search validates and
-	// normalizes this value before constructing any query.
-	if v := language; v != "" {
-		frag.WriteString(" AND d.languages LIKE ?")
-		args = append(args, "%,"+v+",%")
+	if language != "" {
+		p := searchquery.LanguagePredicate(language)
+		frag.WriteString(" AND " + p.SQL)
+		args = append(args, p.Args...)
 	}
 	return frag.String(), args, nil
 }
