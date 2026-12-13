@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { logout, whoami } from './api-core.js'
-import { getLoginPath, usesExternalLogin } from './login.js'
-import { resetSystems } from './systems.svelte.js'
+import { whoami } from './api-core.js'
 import { setLocale } from './i18n.svelte.js'
 
 export const session = $state({
@@ -24,17 +22,6 @@ export async function refreshSession() {
     session.user = null
   }
   session.checked = true
-}
-
-export async function signOut() {
-  try { await logout() } catch {}
-  resetSystems()
-  session.user = null
-  if (usesExternalLogin()) {
-    location.assign(getLoginPath())
-  } else {
-    location.hash = '#/login'
-  }
 }
 
 export function initTheme() {

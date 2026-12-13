@@ -4,9 +4,9 @@
   import { systems, resetSystems, selectSystem, captureScope, scopeCurrent, scopedHash as filingHref } from './lib/systems.svelte.js'
   import { tick, untrack } from 'svelte'
   import { route, go, scrollMemory } from './lib/router.svelte.js'
-  import { session, refreshSession, initTheme, setTheme, signOut } from './lib/session.svelte.js'
+  import { session, refreshSession, initTheme, setTheme } from './lib/session.svelte.js'
   import { refreshSystems, enterRoute } from './lib/system-routing.js'
-  import { getDocument, listJDCategories, listDocuments, setupState, stats as fetchStats, getDemoMode, mintDemoSession, chatStatus } from './lib/api-core.js'
+  import { getDocument, listJDCategories, listDocuments, setupState, stats as fetchStats, getDemoMode, mintDemoSession, chatStatus, logout } from './lib/api-core.js'
   import { hasCapability } from './lib/capabilities.js'
   import Icon from './lib/Icon.svelte'
   import Omnibox from './lib/Omnibox.svelte'
@@ -451,11 +451,21 @@
     })
   }
 
+  let signOutState = $state('')
   async function handleSignOut() {
-    forgetRecentDocuments(session.user?.user_id)
-    await signOut()
-    notify('')
-    clearScopedState()
+    if (signOutState === 'pending') return
+    signOutState = 'pending'
+    if (session.user) forgetRecentDocuments(session.user.user_id)
+    try {
+      await logout()
+      signOutState = ''
+      location.hash = '#/login'
+    } catch {
+      signOutState = 'failed'
+    } finally {
+      session.user = null
+      notify('')
+    }
   }
 
   function clearScopedState() {
@@ -609,8 +619,15 @@
   </div>
 {/if}
 
-{#if !session.checked}
+{#if !session.checked || signOutState === 'pending'}
   <div class="login-wrap"><div class="skel" style="width:220px"></div></div>
+{:else if signOutState === 'failed'}
+  <div class="login-wrap">
+    <div class="card login-card">
+      <p class="err" role="alert">{translate("app.signOutFailed")}</p>
+      <button class="btn primary" onclick={handleSignOut}>{translate("common.retry")}</button>
+    </div>
+  </div>
 {:else if !session.user}
   <Lazy load={lazyRoutes.login} props={{ onSignedIn: () => { go('#/dashboard') } }} />
 {:else}

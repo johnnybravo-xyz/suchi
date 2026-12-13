@@ -41,6 +41,7 @@
   let usersLoading = $state(false)
   let usersError = $state('')
   let userBusy = $state(false)
+  let disableUser = $state(null)
   let usersLoadVersion = 0
   let twoFactorResetUser = $state(null)
   let twoFactorResetTrigger
@@ -106,7 +107,7 @@
       u.disabled = disabled
       notify?.(disabled ? translate("peopleSettings.disabledValue", { "email": u.email }) : translate("peopleSettings.enabledValue", { "email": u.email }))
     } catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotUpdateUser")) }
-    finally { userBusy = false }
+    finally { userBusy = false; disableUser = null }
   }
 
   // ---------- groups ----------
@@ -492,6 +493,7 @@
       tagDeleteSuccess = ''
       tagDeleteRequest = null
       deleteRequest = null
+      disableUser = null
       activeTagDelete = null
       tagDeleteBusy = false
     }
@@ -557,7 +559,8 @@
               <span class="switch-control" title={isCurrentUser ? translate("peopleSettings.youCannotDisableYourOwnAccount") : undefined}>
                 <span>{u.disabled ? translate("peopleSettings.disabled") : translate("peopleSettings.active")}{isCurrentUser ? ' (you)' : ''}</span>
                 <button type="button" class="switch" role="switch" aria-checked={!u.disabled}
-                        aria-label={translate("peopleSettings.userValueActive", { "email": u.email })} disabled={userBusy || isCurrentUser} onclick={() => toggleDisabled(u)}></button>
+                        aria-label={translate("peopleSettings.userValueActive", { "email": u.email })} disabled={userBusy || isCurrentUser}
+                        onclick={() => u.disabled ? toggleDisabled(u) : (disableUser = u)}></button>
               </span>
             </div>
             {#if u.role !== 'admin'}
@@ -794,6 +797,17 @@
   </section>
 {/if}
 </div>
+
+{#if disableUser}
+  <ConfirmDialog
+    title={translate("peopleSettings.disableAccount", { email: disableUser.email })}
+    message={translate("peopleSettings.disableAccountConsequences")}
+    confirmLabel={translate("peopleSettings.confirmDisableAccount")}
+    busyLabel={translate("common.working")}
+    busy={userBusy}
+    onConfirm={() => toggleDisabled(disableUser)}
+    onCancel={() => (disableUser = null)} />
+{/if}
 
 {#if twoFactorResetUser}
   <AdminTwoFactorResetDialog user={twoFactorResetUser}

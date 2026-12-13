@@ -336,8 +336,9 @@ and sessions unchanged. Success redirects only to the fixed Settings notices
 ### `POST /api/logout`
 
 Revokes the current browser session and, when the request authenticated with an
-API token, that token. The SPA calls this endpoint before returning to the login
-screen.
+API token, that token. The SPA hides the archive immediately. If the request
+fails, it warns that the session may still be active and offers **Retry**
+instead of showing a successful sign-out.
 
 **204 No Content** on success. Logging out is idempotent.
 

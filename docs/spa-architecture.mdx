@@ -262,6 +262,11 @@ account change, and requires explicit acknowledgement before closing the
 one-time recovery-code display. `LinkQR.svelte` keeps HTTP(S) as its default
 allowlist; authenticator setup explicitly admits only `otpauth`.
 
+Signing out immediately hides the archive and invalidates in-flight reads.
+A failed logout clears local account state but leaves a warning and retry
+action, not the login screen or a redirect to the identity provider. Disabling
+another account requires confirmation because revocation is irreversible.
+
 Successful email or two-factor session rotation advances the request generation,
 invalidating unfinished reads/retries. `AdminTwoFactorResetDialog.svelte` clears
 the acting administrator's password and factor on every outcome. Concurrent

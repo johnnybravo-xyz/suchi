@@ -72,7 +72,8 @@ recoverable set.
 
 Browser cookies are marked Secure when `PUBLIC_URL` uses HTTPS. Signing out
 deletes the current session, revokes the current API token when applicable, and
-expires the browser cookie.
+expires the browser cookie. If sign-out cannot be confirmed, the web app hides
+the archive and offers a retry. Do not leave a shared browser until it succeeds.
 
 Suchi does not provide application-level encryption for original blobs or
 SQLite content in v0.1. Use encrypted storage and encrypted off-host backups

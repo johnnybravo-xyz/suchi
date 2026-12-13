@@ -93,6 +93,24 @@ test('completes local sign-in with an authenticator or recovery code', async ({ 
   ])
 })
 
+test('failed sign-out hides the archive and offers a retry instead of claiming success', async ({ page }) => {
+  await mockAPI(page, { filingTreeChosen: true })
+  let attempts = 0
+  await page.route('**/api/logout', route => route.fulfill({ status: ++attempts === 1 ? 503 : 204 }))
+  await page.goto('/#/dashboard')
+  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible()
+  const navigation = page.getByRole('button', { name: 'Open navigation', exact: true })
+  if (await navigation.isVisible()) await navigation.click()
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Your session may still be active')
+  await expect(page.locator('.shell')).toHaveCount(0)
+  const signIn = page.getByRole('button', { name: 'Sign in', exact: true })
+  await expect(signIn).toHaveCount(0)
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(signIn).toBeVisible()
+  expect(attempts).toBe(2)
+})
+
 test('clears account data and rejects late reads after signing in as another user', async ({ page }) => {
   await mockAPI(page, {
     documentsCount: 731,
@@ -3632,6 +3650,12 @@ test('prevents self-disable while allowing other users to be disabled and enable
   await expect(self).toBeChecked()
   await expect(self).toBeDisabled()
   await member.click()
+  const confirm = page.getByRole('alertdialog', { name: 'Disable member@example.test?' })
+  await expect(confirm).toContainText('Re-enabling this account will not restore them.')
+  await confirm.getByRole('button', { name: 'Cancel' }).click()
+  await expect(member).toBeChecked()
+  await member.click()
+  await confirm.getByRole('button', { name: 'Disable account' }).click()
   await expect(member).not.toBeChecked()
   await expect(self).toBeChecked()
   await member.click()
@@ -6574,6 +6598,7 @@ test('persists user and automation switches', async ({ page }) => {
   const userPatch = page.waitForRequest(request =>
     request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/admin/users/2')
   await userSwitch.click()
+  await page.getByRole('button', { name: 'Disable account' }).click()
   expect((await userPatch).postDataJSON()).toEqual({ disabled: true })
   await expect(userSwitch).toHaveAttribute('aria-checked', 'false')
 
