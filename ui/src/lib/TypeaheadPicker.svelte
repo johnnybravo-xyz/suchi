@@ -3,6 +3,7 @@
   import { untrack } from 'svelte'
   import { localeState } from './i18n.svelte.js'
   import { compareLocalized } from './format.js'
+  import Icon from './Icon.svelte'
 
   let {
     items = [],
@@ -29,11 +30,12 @@
     const needle = query.trim().toLocaleLowerCase(localeState.locale)
     const excluded = new Set(excludedValues.map(value => String(value)))
     const filtered = items.filter(item => {
-      const name = String(item?.name || '').toLocaleLowerCase(localeState.locale)
+      const name = (inline ? `${item.code} ${item.name}` : String(item?.name || '')).toLocaleLowerCase(localeState.locale)
       const secondary = String(item?.slug || '').toLocaleLowerCase(localeState.locale)
       return !excluded.has(String(item?.[valueKey])) &&
         (!needle || name.includes(needle) || secondary.includes(needle))
-    }).sort((a, b) => Number(b.slug === needle) - Number(a.slug === needle) || compareLocalized(a.name, b.name) || a.id - b.id)
+    }).sort((a, b) => inline ? compareLocalized(a.code, b.code)
+      : Number(b.slug === needle) - Number(a.slug === needle) || compareLocalized(a.name, b.name) || a.id - b.id)
     return inline ? filtered : filtered.slice(0, 8)
   })
 
@@ -92,6 +94,7 @@
 
 <svelte:window onmousedown={outside} />
 <div class="typeahead-picker" class:inline bind:this={box}>
+  {#if inline}<span class="lens"><Icon name="search" size={16} /></span>{/if}
   <!-- A search input consumes Escape to clear its value instead of closing the dialog. -->
   <input class="input" dir="auto" type={inline ? 'text' : 'search'} bind:value={query}
          disabled={!inline && disabled} readonly={inline && disabled}
@@ -107,6 +110,7 @@
                 id={`${menuId}-${i}`} role="option" aria-selected={highlight === i} tabindex={inline ? -1 : undefined}
                 disabled={working} onmousedown={(event) => event.preventDefault()}
                 onclick={() => choose(item)}>
+          {#if inline}<span class="filing-code">{item.code}</span>{/if}
           <bdi>{item.name}</bdi>
           {#if item.slug}<span class="secondary" dir="auto">{item.slug}</span>{/if}
         </button>
@@ -124,12 +128,15 @@
   .omni-row { min-width:0; justify-content:space-between; gap:12px; overflow-wrap:anywhere }
   .secondary { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.75rem }
   .empty { padding:10px; color:var(--muted); font-size:.85rem }
-  .inline { width:100%; }
+  .inline { display:flex; flex-direction:column; min-height:0; width:100%; padding:0 6px; }
+  .inline input { flex:none; width:calc(100% - 12px); margin-inline:6px; padding-inline-start:33px; min-height:38px; }
+  .lens { position:absolute; inset-inline-start:21px; top:11px; color:var(--muted); pointer-events:none; }
   .inline .omni-drop {
-    position:static; width:100%; height:min(42dvh, 350px); margin-top:10px;
-    border:0; box-shadow:none; padding:0; background:none; overscroll-behavior:contain;
+    position:static; width:100%; height:240px; margin-top:7px;
+    border:0; box-shadow:none; padding:0 0 6px; background:none; overscroll-behavior:contain;
   }
-  .inline .omni-row { font-size:.9rem; }
-  .inline .secondary { flex:none; max-width:40%; text-align:end; }
+  .inline .omni-row { font-size:.85rem; gap:9px; min-height:39px; }
+  .inline .secondary { margin-inline-start:auto; flex:none; max-width:36%; text-align:end; }
+  .inline bdi { flex:1; }
   @media (pointer: coarse) { .inline .omni-row { min-height:44px; } }
 </style>

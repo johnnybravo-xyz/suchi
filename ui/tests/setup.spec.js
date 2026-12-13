@@ -9217,6 +9217,50 @@ test('refreshes a processing document once archive status reports finished work'
   await expect(page.locator('.title-rename')).toHaveText('Electricity bill March 2026')
 })
 
+test('Refile stays next to the last row or in a phone sheet, with no accidental selection', async ({ page, isMobile }) => {
+  const writes = []
+  await mockAPI(page, {
+    filingTreeChosen: true,
+    jdCategories: [
+      { id: 11, code: 11, name: 'Identity', area_code: 10, area_name: 'Life admin' },
+      { id: 21, code: 21, name: 'Banking', area_code: 20, area_name: 'Money' },
+      { id: 22, code: 22, name: 'Investments', area_code: 20, area_name: 'Money' },
+    ],
+    documents: Array.from({ length: 22 }, (_, i) => ({
+      id: i + 1, title: `Statement ${i + 1}`, jd_category_id: 11, created_at: 1780000000, tags: [],
+    })),
+  })
+  await page.route('**/api/documents/22', route => {
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/#/documents')
+  const row = page.locator('.document-row').last()
+  await row.scrollIntoViewIfNeeded()
+  if (!isMobile) await row.hover()
+  const trigger = row.getByRole('button', { name: 'Refile Statement 22' })
+  await trigger.click()
+  const panel = page.getByRole('dialog', { name: 'Refile Statement 22' })
+  const search = panel.getByRole('combobox')
+  await expect(search).toBeFocused()
+  await expect(panel).toContainText('Currently in 11 Identity')
+  const box = await panel.boundingBox()
+  if (isMobile) expect(box.y + box.height).toBeCloseTo(page.viewportSize().height, 0)
+  else expect(box.y + box.height).toBeLessThan((await trigger.boundingBox()).y)
+  await search.fill('money')
+  await search.press('Enter')
+  await expect(panel.getByRole('option')).toHaveCount(2)
+  await page.mouse.click(5, 5)
+  await expect(panel).toHaveCount(0)
+  expect(writes).toEqual([])
+  if (!isMobile) await row.hover()
+  await trigger.click()
+  await search.fill('22')
+  await search.press('Enter')
+  await expect(page.locator('.notice')).toContainText('Filed under 22 Investments')
+  expect(writes).toEqual([{ jd_category_id: 22 }])
+})
+
 test('undoes Inbox filing from the notice and with the keyboard shortcut', async ({ page }) => {
   const writes = []
   await mockAPI(page, {

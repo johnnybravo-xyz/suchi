@@ -775,7 +775,7 @@ textarea.input { resize: vertical; font-family: ui-monospace, monospace; font-si
 .gmeta .sub { color: var(--muted); font-size: .8rem; }
 .hoveracts { display: inline-flex; gap: 6px; align-items: center; }
 @media (hover: hover) and (pointer: fine) {
-  .irow.hoverable:not(:hover):not(:focus-within):not(.cursor) .hoveracts { visibility: hidden; }
+  .irow.hoverable:not(:hover):not(:focus-within):not(.cursor):not(.filing) .hoveracts { visibility: hidden; }
 }
 @media (max-width: 700px) {
   .document-row { padding: 10px; gap: 8px; }
@@ -784,10 +784,8 @@ textarea.input { resize: vertical; font-family: ui-monospace, monospace; font-si
   .document-row .end > .sub { font-size: .7rem; }
   .hoveracts .btn.danger { display: none; }
 }
-.modal.filing-dialog { width: min(440px, 94vw); margin: auto; color: var(--ink); background: var(--surface); }
-.filing-dialog h3 { overflow-wrap: anywhere; }
-.filing-dialog .modal-head { gap: 12px; }
-.filing-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.document-row.filing { background: var(--tint); }
+.document-row.filing .filing-code { background: var(--surface); }
 
 /* ---------- modals / admin / locked ---------- */
 .modal-veil { position: fixed; inset: 0; z-index: 85; background: color-mix(in srgb, var(--ink) 28%, transparent); display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; }

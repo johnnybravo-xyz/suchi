@@ -40,6 +40,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- **Refile** and **File under** open a searchable picker beside the document
+  or at the bottom of the screen on phones.
 - Disabling an account now ends its sessions and revokes API tokens, mobile
   pairings and share links across filing systems. Re-enabling does not restore
   them. Role, status, membership and document access changes now require an

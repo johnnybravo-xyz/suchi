@@ -14,6 +14,7 @@
   import Icon from '../lib/Icon.svelte'
   import DocumentUnlockStatus from '../lib/DocumentUnlockStatus.svelte'
   import ConfirmDialog from '../lib/ConfirmDialog.svelte'
+  import CompactDialog from '../lib/CompactDialog.svelte'
   import RescanDialog from '../lib/RescanDialog.svelte'
   import TypeaheadPicker from '../lib/TypeaheadPicker.svelte'
   import { createQueryAssistant } from '../lib/queryAssist.js'
@@ -338,19 +339,16 @@
   }
 
   let filingDoc = $state(null)
+  let filingAnchor = $state(null)
   let filingError = $state('')
   const filingBusy = $derived(filingDoc && accepting.has(filingDoc.id))
   const filingChoices = $derived(jdCategories.map(c => ({
-    id: c.id, name: `${c.code} ${c.name}`, slug: c.area_name,
+    id: c.id, code: c.code, name: c.name, slug: c.area_name,
   })))
-  function openFiling(doc) {
+  function openFiling(doc, anchor) {
+    filingAnchor = anchor
     filingError = ''
     filingDoc = doc
-  }
-  function showFiling(dialog) {
-    dialog.showModal()
-    dialog.querySelector('input').focus()
-    return { destroy: () => dialog.close() }
   }
   async function file(doc, category, suggestion) {
     const previous = doc.jd_category_id
@@ -361,7 +359,7 @@
       else await patchDocument(doc.id, { jd_category_id: category.id })
       if (disposed) return false
       if (filingDoc === doc) filingDoc = null
-      const label = suggestion ? suggestionLabel(suggestion) : category.name
+      const label = suggestion ? suggestionLabel(suggestion) : `${category.code} ${category.name}`
       notify?.(translate("documents.filedUnderValue", { category: label }), { undo: async () => {
         await patchDocument(doc.id, { jd_category_id: previous })
         await load()
@@ -685,7 +683,8 @@
       const doc = docs[lastIdx]
       if (doc.encryption_state !== 'encrypted' && !accepting.has(doc.id)) {
         e.preventDefault()
-        openFiling(doc)
+        const row = document.querySelector(`[data-row="${lastIdx}"]`)
+        openFiling(doc, row.querySelector('[aria-haspopup="dialog"]') ?? row)
       }
     } else if (e.key === 'Enter' && docs[lastIdx]) {
       e.preventDefault()
@@ -1001,7 +1000,8 @@
   {:else}
   <div class="index" inert={loading} aria-busy={loading}>
     {#each docs as d, i (d.id)}
-      <div class="irow hoverable document-row filing-row" data-row={i} class:cursor={i === lastIdx} class:selected={sel.has(d.id)}>
+      <div class="irow hoverable document-row filing-row" data-row={i} class:cursor={i === lastIdx} class:selected={sel.has(d.id)}
+           class:filing={filingDoc?.id === d.id}>
         <input type="checkbox" class="rowcheck" checked={sel.has(d.id)} disabled={bulkBusy}
                onchange={(e) => toggleSel(i, e)}
                aria-label={translate("documents.selectValue", { "id": d.title || 'document ' + d.id })} />
@@ -1056,12 +1056,12 @@
             {/if}
             <button class="btn sm" aria-haspopup="dialog" disabled={accepting.has(d.id)}
                     aria-label={translate("documents.fileValueUnder", { id: d.title || translate("documents.documentNumber", { id: d.id }) })}
-                    onclick={() => openFiling(d)}>{translate("documents.fileUnder")}</button>
+                    onclick={event => openFiling(d, event.currentTarget)}>{translate("documents.fileUnder")}</button>
           {:else}
             <span class="hoveracts" role="group" aria-label={translate("documents.quickActionsForValue", { "id": d.title || 'document ' + d.id })}>
               <button class="btn sm" aria-haspopup="dialog" disabled={!jdCategories.length || accepting.has(d.id)}
                       aria-label={translate("documents.refileValue", { id: d.title || translate("documents.documentNumber", { id: d.id }) })}
-                      onclick={() => openFiling(d)}>{translate("documents.refile")}</button>
+                      onclick={event => openFiling(d, event.currentTarget)}>{translate("documents.refile")}</button>
               <button class="btn sm danger" title={translate("documents.trash")} aria-label={translate("documents.trashValue", { "id": d.title || `document ${d.id}` })}
                       onclick={() => (trashRequest = { kind: 'one', doc: d })}>
                 <Icon name="trash" size={12} /></button>
@@ -1094,19 +1094,32 @@
 {/if}
 
 {#if filingDoc}
-  <dialog class="modal filing-dialog" use:showFiling aria-labelledby="filing-title"
-          oncancel={event => { event.preventDefault(); if (!filingBusy) filingDoc = null }}>
-    <div class="modal-head">
-      <h3 id="filing-title">{translate(inboxMode ? "documents.fileValueUnder" : "documents.refileValue", {
-        id: filingDoc.title || translate("documents.documentNumber", { id: filingDoc.id }),
-      })}</h3>
-      <button class="btn sm" disabled={filingBusy} onclick={() => (filingDoc = null)} aria-label={translate("common.close")}><Icon name="x" size={14} /></button>
+  {@const title = filingDoc.title || translate('documents.documentNumber', { id: filingDoc.id })}
+  {@const current = jdCategories.find(c => c.id === filingDoc.jd_category_id)}
+  <CompactDialog anchor={filingAnchor} busy={filingBusy} onClose={() => (filingDoc = null)}
+                 label={translate(inboxMode ? 'documents.fileValueUnder' : 'documents.refileValue', { id: title })}>
+    <div class="filing-dialog">
+      <header>
+        <Icon name="docs" size={22} />
+        <div>
+          <b dir="auto" title={title}>{title}</b>
+          {#if current}
+            <span class="sub">{translate('documents.currentlyIn', { category: `${current.code} ${current.name}` })}</span>
+          {/if}
+        </div>
+        <button disabled={filingBusy} onclick={() => (filingDoc = null)} aria-label={translate("common.close")}><Icon name="x" size={16} /></button>
+      </header>
+      {#if filingError}<div class="err" role="alert">{filingError}</div>{/if}
+      <TypeaheadPicker inline items={filingChoices} excludedValues={[filingDoc.jd_category_id]} disabled={filingBusy} menuId="filing-options"
+                       label={translate("documents.findCategory")} placeholder={translate("documents.categoryHint")}
+                       emptyText={translate("documents.noCategoriesFound")} onChoose={category => file(filingDoc, category)} />
+      <footer>
+        <span><kbd>↑</kbd> <kbd>↓</kbd> {translate('documents.navigate')}</span>
+        <span><kbd>{translate('documents.enter')}</kbd> {translate('documents.file')}</span>
+        <span><kbd>{translate('documents.escape')}</kbd> {translate('common.cancel')}</span>
+      </footer>
     </div>
-    {#if filingError}<div class="err" role="alert">{filingError}</div>{/if}
-    <TypeaheadPicker inline items={filingChoices} disabled={filingBusy} menuId="filing-options"
-                     label={translate("documents.findCategory")} placeholder={translate("documents.findCategory")}
-                     emptyText={translate("documents.noCategoriesFound")} onChoose={category => file(filingDoc, category)} />
-  </dialog>
+  </CompactDialog>
 {/if}
 
 {#if trashRequest}
@@ -1154,3 +1167,21 @@
     </div>
   </div>
 {/if}
+
+<style>
+  .filing-dialog { display: flex; flex-direction: column; max-height: inherit; }
+  .filing-dialog header { display: flex; gap: 10px; align-items: center; padding: 13px 12px 10px; }
+  .filing-dialog header div { flex: 1; min-width: 0; }
+  .filing-dialog header b, .filing-dialog header span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .filing-dialog header span { font-size: .76rem; color: var(--muted); }
+  .filing-dialog header button { border: 0; background: none; border-radius: 7px; color: var(--muted); padding: 7px; display: flex; }
+  .filing-dialog header button:hover { background: var(--surface-2); }
+  .filing-dialog .err { padding: 0 12px 8px; }
+  .filing-dialog footer { display: flex; gap: 8px; flex-wrap: wrap; justify-content: space-between; padding: 9px 14px;
+    color: var(--muted); font-size: .72rem; border-top: 1px solid var(--line); background: var(--bg); }
+  .filing-dialog kbd { font-size: .66rem; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 4px; padding: 2px 4px; }
+  @media (max-width: 700px), (pointer: coarse) {
+    .filing-dialog footer { display: none; }
+    .filing-dialog header button { padding: 14px; }
+  }
+</style>
