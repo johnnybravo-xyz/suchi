@@ -642,6 +642,9 @@ When OIDC is configured, `POST /api/admin/users` returns **409**
 Revocation hooks compare effective access: promotion preserves resources the
 administrator can still use, while demotion revokes access not explicitly retained.
 
+- Disabling a user invalidates browser sessions, API and mobile tokens, pairing
+  codes and public share links across all systems. Re-enabling does not revive
+  them, including credentials left behind by older versions.
 - Disabling the caller's own account returns **403** `cannot_disable_self`,
   even when another active administrator exists.
 - A role or active-status update that would leave no active administrator returns
@@ -649,7 +652,7 @@ administrator can still use, while demotion revokes access not explicitly retain
 
 The active-administrator check and role/capability normalization use the current
 row inside the write transaction. Local mailbox, share-link and shared-view
-revocations use the same transaction. Capability audit records are also
+revocations use the same transaction. Role, status and capability audit records are also
 required there: successfully stored records follow committed transition order,
 while an audit insertion failure rejects and rolls back the user change and all
 dependent revocations. Rejected patches and cascade failures likewise leave the

@@ -577,11 +577,22 @@ func (s *PreparedSession) Rotate(ctx context.Context, tx *sql.Tx, userID int64) 
 }
 
 func (s *PreparedSession) insert(ctx context.Context, tx *sql.Tx, userID int64) error {
-	_, err := tx.ExecContext(ctx, `
+	// Password verification or an OIDC callback may have preceded a disable.
+	result, err := tx.ExecContext(ctx, `
 		INSERT INTO sessions(id, user_id, created_at, expires_at, last_seen_at, user_agent, ip)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`, s.digest, userID, s.createdAt, s.expiresAt, s.createdAt, s.userAgent, s.ip)
-	return err
+		SELECT ?, id, ?, ?, ?, ?, ? FROM users WHERE id = ? AND disabled = 0
+	`, s.digest, s.createdAt, s.expiresAt, s.createdAt, s.userAgent, s.ip, userID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return errInvalidCredentials
+	}
+	return nil
 }
 
 // PrepareSession creates a normal browser credential without taking the writer.

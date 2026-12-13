@@ -11,9 +11,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/johnnybravo-xyz/suchi/core/audit"
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 	"github.com/johnnybravo-xyz/suchi/core/authz"
 	"github.com/johnnybravo-xyz/suchi/core/jd/systems"
+	"github.com/johnnybravo-xyz/suchi/core/logx"
 	"github.com/johnnybravo-xyz/suchi/core/render/view"
 	pluginapi "github.com/johnnybravo-xyz/suchi/plugin-api"
 )
@@ -346,6 +348,7 @@ func (s *Server) PutSystemMembers(w http.ResponseWriter, r *http.Request) {
 	}
 	badMembers := errors.New("unknown or inactive new member")
 	var removed []int64
+	var records []audit.Record
 	oauthLocked := false
 	defer func() {
 		if oauthLocked {
@@ -394,6 +397,14 @@ func (s *Server) PutSystemMembers(w http.ResponseWriter, r *http.Request) {
 				if _, err := tx.ExecContext(r.Context(), "INSERT INTO jd_system_members(system_id,user_id,created_at) VALUES(?,?,?)", system.ID, id, now); err != nil {
 					return err
 				}
+				record, err := audit.RecordInTx(r.Context(), tx, audit.Event{
+					Actor: current, Action: "system.member_added", ObjectKind: "user", ObjectID: id,
+					After: map[string]any{"system_id": system.ID}, RequestID: logx.RequestID(r.Context()),
+				})
+				if err != nil {
+					return err
+				}
+				records = append(records, record)
 			}
 		}
 		for id := range existing {
@@ -412,6 +423,14 @@ func (s *Server) PutSystemMembers(w http.ResponseWriter, r *http.Request) {
 			if _, err := tx.ExecContext(r.Context(), "DELETE FROM mobile_pairings WHERE system_id = ? AND user_id = ?", system.ID, id); err != nil {
 				return err
 			}
+			record, err := audit.RecordInTx(r.Context(), tx, audit.Event{
+				Actor: current, Action: "system.member_removed", ObjectKind: "user", ObjectID: id,
+				Before: map[string]any{"system_id": system.ID}, RequestID: logx.RequestID(r.Context()),
+			})
+			if err != nil {
+				return err
+			}
+			records = append(records, record)
 			removed = append(removed, id)
 		}
 		if len(removed) != 0 {
@@ -442,6 +461,9 @@ func (s *Server) PutSystemMembers(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.serverErr(w, "systems.members.put", err)
 		return
+	}
+	for _, record := range records {
+		record.Emit(r.Context(), s.Log)
 	}
 	s.GetSystemMembers(w, r)
 }

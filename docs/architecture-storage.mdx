@@ -39,11 +39,11 @@ it after errors or panics, including when callers recover.
 Keep network calls, subprocesses and long processing outside write transactions.
 Enqueue required work with the state change, never as a later best-effort write.
 Ordinary audit persistence/delivery remains best-effort and is not the
-transactional job outbox. Identity binding, account-email changes and capability
-transitions are narrow exceptions: `core/audit.RecordInTx` is required inside
-their state transaction. An insertion failure rolls back the identity or
-capability change, dependent resource revocations, queued render work and session
-rotation. Sink fan-out still happens only after commit and cannot undo it.
+transactional job outbox. Identity and authentication changes, role, active
+status, capability, direct system membership and document ACL updates require
+`core/audit.RecordInTx` inside the state transaction. An insertion failure rolls
+back the change, dependent revocations, queued render work and session rotation.
+Sink fan-out still happens only after commit and cannot undo it.
 
 ## Filing systems, tags, and accounts
 

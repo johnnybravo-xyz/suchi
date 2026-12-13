@@ -13,7 +13,9 @@ import (
 
 	pluginapi "github.com/johnnybravo-xyz/suchi/plugin-api"
 
+	"github.com/johnnybravo-xyz/suchi/core/audit"
 	"github.com/johnnybravo-xyz/suchi/core/authz"
+	"github.com/johnnybravo-xyz/suchi/core/logx"
 )
 
 func (s *Server) ListGrants(w http.ResponseWriter, r *http.Request) {
@@ -79,46 +81,7 @@ func (s *Server) PutGrant(w http.ResponseWriter, r *http.Request) {
 			"perm_bits must be View (1), Edit (3), or Full control (7)")
 		return
 	}
-	store := authz.NewStore(s.DB)
-	if !s.requireGrantManager(w, r, store, p, kind, id) {
-		return
-	}
-	var g *authz.Grant
-	err := s.DB.WriteTx(r.Context(), func(tx *sql.Tx) error {
-		systemID, err := authz.ObjectSystemID(r.Context(), tx, kind, id)
-		if err != nil {
-			return err
-		}
-		current, err := s.currentWriterPrincipal(r.Context(), tx, p, systemID)
-		if err != nil {
-			return err
-		}
-		allowed, err := store.CanManageInTx(r.Context(), tx, systemPrincipal(r.Context(), current, nil), kind, id)
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			return errSystemUnavailable
-		}
-		g, err = store.Grant(r.Context(), tx, current.UserID, authz.Grant{
-			ObjectKind: string(kind), ObjectID: id,
-			PrincipalKind: body.PrincipalKind, PrincipalID: body.PrincipalID, PermBits: body.PermBits,
-		})
-		return err
-	})
-	if errors.Is(err, authz.ErrPrincipalNotFound) {
-		s.writeError(w, http.StatusBadRequest, "bad_principal", "principal does not exist")
-		return
-	}
-	if errors.Is(err, authz.ErrObjectNotFound) || errors.Is(err, errSystemUnavailable) || errors.Is(err, sql.ErrNoRows) {
-		s.writeError(w, http.StatusNotFound, "not_found", "object not found")
-		return
-	}
-	if err != nil {
-		s.writeError(w, http.StatusBadRequest, "grant_failed", err.Error())
-		return
-	}
-	s.writeJSON(w, http.StatusOK, g)
+	s.writeGrant(w, r, p, kind, id, body.PrincipalKind, body.PrincipalID, body.PermBits)
 }
 
 // DeleteGrant — DELETE /api/acls/{kind}/{id}?principal_kind=…&principal_id=…
@@ -141,11 +104,19 @@ func (s *Server) DeleteGrant(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "bad_principal", "principal_id must be positive")
 		return
 	}
+	s.writeGrant(w, r, p, kind, id, pk, pid, 0)
+}
+
+func (s *Server) writeGrant(w http.ResponseWriter, r *http.Request, p *pluginapi.Principal,
+	kind authz.Kind, id int64, pk string, pid int64, bits int) {
 	store := authz.NewStore(s.DB)
 	if !s.requireGrantManager(w, r, store, p, kind, id) {
 		return
 	}
-	err = s.DB.WriteTx(r.Context(), func(tx *sql.Tx) error {
+	var grant *authz.Grant
+	var record audit.Record
+	var changed bool
+	err := s.DB.WriteTx(r.Context(), func(tx *sql.Tx) error {
 		systemID, err := authz.ObjectSystemID(r.Context(), tx, kind, id)
 		if err != nil {
 			return err
@@ -161,7 +132,48 @@ func (s *Server) DeleteGrant(w http.ResponseWriter, r *http.Request) {
 		if !allowed {
 			return errSystemUnavailable
 		}
-		return store.Revoke(r.Context(), tx, string(kind), id, pk, pid)
+		prior, err := store.GetGrantInTx(r.Context(), tx, string(kind), id, pk, pid)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if r.Method == http.MethodDelete {
+			err = store.Revoke(r.Context(), tx, string(kind), id, pk, pid)
+		} else {
+			grant, err = store.Grant(r.Context(), tx, current.UserID, authz.Grant{
+				ObjectKind: string(kind), ObjectID: id,
+				PrincipalKind: pk, PrincipalID: pid, PermBits: bits,
+			})
+		}
+		if err != nil {
+			return err
+		}
+		if (prior == nil && grant == nil) || (prior != nil && grant != nil && prior.PermBits == grant.PermBits) {
+			return nil
+		}
+		// Keep access changes out of the filing-system activity feed.
+		state := func(bits int) map[string]any {
+			return map[string]any{"system_id": systemID, "principal_kind": pk, "principal_id": pid, "perm_bits": bits}
+		}
+		event := audit.Event{
+			Actor: current, ObjectKind: string(kind), ObjectID: id, RequestID: logx.RequestID(r.Context()),
+		}
+		if prior != nil {
+			event.Before = state(prior.PermBits)
+		}
+		if grant != nil {
+			event.After = state(grant.PermBits)
+		}
+		switch {
+		case prior == nil:
+			event.Action = "acl.granted"
+		case grant == nil:
+			event.Action = "acl.revoked"
+		default:
+			event.Action = "acl.updated"
+		}
+		changed = true
+		record, err = audit.RecordInTx(r.Context(), tx, event)
+		return err
 	})
 	if errors.Is(err, authz.ErrPrincipalNotFound) {
 		s.writeError(w, http.StatusBadRequest, "bad_principal", "principal does not exist")
@@ -170,10 +182,17 @@ func (s *Server) DeleteGrant(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusNotFound, "not_found", "object not found")
 		return
 	} else if err != nil {
-		s.serverErr(w, "acls.revoke", err)
+		s.serverErr(w, "acls.write", err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	if changed {
+		record.Emit(r.Context(), s.Log)
+	}
+	if r.Method == http.MethodDelete {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	s.writeJSON(w, http.StatusOK, grant)
 }
 
 func (s *Server) requireGrantManager(w http.ResponseWriter, r *http.Request, store *authz.Store,

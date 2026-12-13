@@ -274,6 +274,116 @@ func TestPatchUser_can_disable_another_admin(t *testing.T) {
 	}
 }
 
+func TestPatchUserDisableRevokesCredentialsAcrossSystems(t *testing.T) {
+	s, mux := newSystemsBoundaryServer(t)
+	seedSystemsBoundary(t, s)
+	if _, err := s.DB.Write.Exec(`
+		INSERT INTO sessions(id,user_id,created_at,expires_at,last_seen_at) VALUES
+			('first',6,0,unixepoch()+3600,0),('second',6,0,unixepoch()+3600,0),('other',5,0,unixepoch()+3600,0);
+		INSERT INTO api_tokens(system_id,user_id,name,token_hash,scopes,created_at,source) VALUES
+			(1,6,'api','api-secret','documents:read',0,''),
+			(2,6,'phone','phone-secret','documents:read',0,'mobile_pairing'),
+			(1,5,'other','other-secret','documents:read',0,'');
+		INSERT INTO mobile_pairings(system_id,user_id,code_hash,name,expires_at) VALUES
+			(2,6,hex(randomblob(32)),'new phone',unixepoch()+60),(1,5,hex(randomblob(32)),'other',unixepoch()+60);
+		INSERT INTO share_links(system_id,created_by,token,doc_ids_json,created_at) VALUES
+			(1,6,'local-secret','[102]',0),(2,6,'foreign-secret','[202]',0),(1,5,'other-secret','[101]',0);
+		CREATE TRIGGER fail_disable_audit BEFORE INSERT ON audit_events WHEN NEW.action='user.disabled'
+			BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	patch := func(body string, want int) {
+		t.Helper()
+		w := systemsBoundaryRequest(mux, "PATCH", "/api/admin/users/6", body, adminPrincipal(1))
+		if w.Code != want {
+			t.Fatalf("patch %s: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	check := func(id int, disabled bool, want [4]int) {
+		t.Helper()
+		var got [4]int
+		var inactive bool
+		err := s.DB.Read.QueryRow(`
+			SELECT disabled,
+				(SELECT count(*) FROM sessions WHERE user_id=u.id),
+				(SELECT count(*) FROM api_tokens WHERE user_id=u.id AND revoked_at IS NULL),
+				(SELECT count(*) FROM mobile_pairings WHERE user_id=u.id),
+				(SELECT count(*) FROM share_links WHERE created_by=u.id AND revoked_at IS NULL)
+			FROM users u WHERE id=?`, id).Scan(&inactive, &got[0], &got[1], &got[2], &got[3])
+		if err != nil || inactive != disabled || got != want {
+			t.Fatalf("user %d: disabled=%t live sessions/tokens/pairings/shares=%v, want %t %v; err=%v", id, inactive, got, disabled, want, err)
+		}
+	}
+	patch(`{"disabled":true}`, http.StatusInternalServerError)
+	check(6, false, [4]int{2, 2, 1, 2})
+	if _, err := s.DB.Write.Exec(`DROP TRIGGER fail_disable_audit`); err != nil {
+		t.Fatal(err)
+	}
+	patch(`{"disabled":false}`, http.StatusOK)
+	check(6, false, [4]int{2, 2, 1, 2})
+	patch(`{"disabled":true}`, http.StatusOK)
+	check(6, true, [4]int{})
+	patch(`{"disabled":true}`, http.StatusOK)
+	patch(`{"disabled":false}`, http.StatusOK)
+	check(6, false, [4]int{})
+	check(5, false, [4]int{1, 1, 1, 1})
+
+	var trail string
+	if err := s.DB.Read.QueryRow(`
+		SELECT group_concat(action, ',' ORDER BY id) FROM audit_events
+		WHERE actor_kind='user' AND actor_id=1 AND object_kind='user' AND object_id=6 AND system_id IS NULL
+	`).Scan(&trail); err != nil || trail != "user.disabled,user.enabled" {
+		t.Fatalf("account audit=%q err=%v", trail, err)
+	}
+
+	// A pre-upgrade disable may have left credentials in place.
+	if _, err := s.DB.Write.Exec(`UPDATE users SET disabled=1 WHERE id=5`); err != nil {
+		t.Fatal(err)
+	}
+	w := systemsBoundaryRequest(mux, "PATCH", "/api/admin/users/5", `{"disabled":false}`, adminPrincipal(1))
+	if w.Code != http.StatusOK {
+		t.Fatalf("enable legacy account: %d %s", w.Code, w.Body.String())
+	}
+	check(5, false, [4]int{})
+}
+
+func TestPatchUserRoleAuditRequiresCommittedChange(t *testing.T) {
+	d := openTestDB(t)
+	s := &Server{DB: d, Log: slog.Default()}
+	seedUser(t, d, 1)
+	seedMember(t, s, 2, `[]`)
+	if _, err := d.Write.Exec(`CREATE TRIGGER fail_role BEFORE INSERT ON audit_events WHEN NEW.action='user.role_changed'
+		BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	patch := func(body string, want int) {
+		t.Helper()
+		w := doAdmin(t, s, "PATCH", "/api/admin/users/2", body, adminPrincipal(1))
+		if w.Code != want {
+			t.Fatalf("patch %s: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	patch(`{"role":"member"}`, http.StatusOK)
+	patch(`{"role":"admin"}`, http.StatusInternalServerError)
+	u, err := s.readAdminUser(t.Context(), 2)
+	if err != nil || u.Role != "member" {
+		t.Fatalf("promotion committed without audit: role=%q err=%v", u.Role, err)
+	}
+	if _, err := d.Write.Exec(`DROP TRIGGER fail_role`); err != nil {
+		t.Fatal(err)
+	}
+	patch(`{"role":"admin"}`, http.StatusOK)
+	patch(`{"role":"admin"}`, http.StatusOK)
+	var changes int
+	if err := d.Read.QueryRow(`
+		SELECT count(*) FROM audit_events WHERE action='user.role_changed' AND system_id IS NULL
+			AND actor_id=1 AND object_id=2 AND json_extract(before_json,'$.role')='member'
+			AND json_extract(after_json,'$.role')='admin'`).Scan(&changes); err != nil || changes != 1 {
+		t.Fatalf("role changes=%d err=%v", changes, err)
+	}
+}
+
 func TestPatchUser_preserves_last_active_admin(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

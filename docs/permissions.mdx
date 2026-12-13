@@ -92,6 +92,12 @@ Under **Settings > Archive configuration > People > Users**, you cannot disable
 the account you are signed in with. Its Active switch is read-only.
 To disable that account, sign in as another active administrator.
 
+Confirming **Disable account** ends all Suchi browser sessions for that user,
+revokes API and mobile tokens, invalidates pending pairing codes, and revokes
+their public share links across all filing systems. Re-enabling the account
+does not restore them. The user must sign in again and issue new credentials.
+This does not sign the user out of an external identity provider.
+
 User updates must leave at least one active administrator. Disabled administrators
 do not count; promote or enable another administrator before demoting the last
 active one. The API enforces this inside the write transaction, including when
@@ -168,8 +174,9 @@ Removing a capability also closes the access it granted:
 - Removing `share_views` makes the member's shared views private. The saved
   views remain available to their owner.
 
-The database revocations, account change and required capability audit records
-succeed or fail together. A concurrent promotion or regrant cannot cause an
+Changes to roles, active status, capabilities, direct system membership and
+document ACLs require an audit record in the same database transaction. If
+recording fails, the change and its revocations roll back. A regrant cannot cause an
 older revocation to remove resources created after access was restored.
 Persisted capability events follow committed transition order; an audit
 insertion failure rolls back the transition. Post-commit audit-sink delivery

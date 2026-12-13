@@ -106,6 +106,11 @@ and configured audit sinks until deliberately removed; they are instance-wide,
 not part of the filing-system Activity feed. Sink delivery remains
 post-commit/best-effort and is not a tamper-evident ledger.
 
+Role, account status, direct system membership and document ACL changes also
+record instance-wide events, outside the filing-system Activity feed. These
+events use ordinary audit retention. Pruning runs on the backup schedule;
+disabling that schedule stops pruning.
+
 Account-email changes add no SMTP service, recovery mail, old-address
 notification, or new egress destination. OIDC synchronization contacts only
 the already configured identity provider through the ordinary authorization

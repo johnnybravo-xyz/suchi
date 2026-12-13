@@ -22,6 +22,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/emailaccounts"
 	"github.com/johnnybravo-xyz/suchi/core/i18n"
 	"github.com/johnnybravo-xyz/suchi/core/jd/systems"
+	"github.com/johnnybravo-xyz/suchi/core/logx"
 )
 
 var errLastActiveAdmin = errors.New("at least one active administrator is required")
@@ -351,7 +352,6 @@ func (s *Server) PatchUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	actor := auth.FromContext(r.Context())
 	defer func() {
 		if oauthLocked {
 			s.oauthFlows.mu.Unlock()
@@ -362,9 +362,10 @@ func (s *Server) PatchUser(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		var priorRole, priorCapsRaw string
+		var priorDisabled bool
 		if err := tx.QueryRowContext(r.Context(),
-			`SELECT role, COALESCE(capabilities, '[]') FROM users WHERE id=?`, uid,
-		).Scan(&priorRole, &priorCapsRaw); err != nil {
+			`SELECT role, disabled, COALESCE(capabilities, '[]') FROM users WHERE id=?`, uid,
+		).Scan(&priorRole, &priorDisabled, &priorCapsRaw); err != nil {
 			return err
 		}
 		priorSet, err := authz.ParseJSON([]byte(priorCapsRaw))
@@ -443,27 +444,45 @@ func (s *Server) PatchUser(w http.ResponseWriter, r *http.Request) {
 			}
 			revokedCounts[cap] = n
 		}
-		for cap := range added {
+		recordChange := func(action string, before, after any) error {
 			record, err := audit.RecordInTx(r.Context(), tx, audit.Event{
-				Actor: actor, Action: "user.capability_granted",
-				ObjectKind: "user", ObjectID: uid,
-				After: map[string]any{"capability": string(cap)},
+				Actor: p, Action: action, ObjectKind: "user", ObjectID: uid,
+				Before: before, After: after, RequestID: logx.RequestID(r.Context()),
 			})
 			if err != nil {
 				return err
 			}
 			auditRecords = append(auditRecords, record)
+			return nil
+		}
+		if priorRole != nextRole {
+			if err := recordChange("user.role_changed", map[string]string{"role": priorRole}, map[string]string{"role": nextRole}); err != nil {
+				return err
+			}
+		}
+		if body.Disabled != nil && *body.Disabled != priorDisabled {
+			// Also clear credentials on re-enable: accounts disabled before
+			// this policy may still have live rows from their last active period.
+			if err := revokeAccountCredentials(r.Context(), tx, uid, removed.Has(authz.CapShareLinks)); err != nil {
+				return err
+			}
+			action := "user.enabled"
+			if *body.Disabled {
+				action = "user.disabled"
+			}
+			if err := recordChange(action, map[string]bool{"disabled": priorDisabled}, map[string]bool{"disabled": *body.Disabled}); err != nil {
+				return err
+			}
+		}
+		for cap := range added {
+			if err := recordChange("user.capability_granted", nil, map[string]any{"capability": string(cap)}); err != nil {
+				return err
+			}
 		}
 		for cap := range removed {
-			record, err := audit.RecordInTx(r.Context(), tx, audit.Event{
-				Actor: actor, Action: "user.capability_revoked",
-				ObjectKind: "user", ObjectID: uid,
-				Before: map[string]any{"capability": string(cap)},
-			})
-			if err != nil {
+			if err := recordChange("user.capability_revoked", map[string]any{"capability": string(cap)}, nil); err != nil {
 				return err
 			}
-			auditRecords = append(auditRecords, record)
 		}
 		if body.Disabled != nil && *body.Disabled {
 			// Preserve writer -> flow-store lock order through commit. A later
@@ -566,10 +585,24 @@ var revokeHooks = map[authz.Capability]struct {
 	authz.CapShareViews: {revokeSharedViewsFor, "saved_views.capability_revoked", "unshared_count"},
 }
 
-// revokeShareLinksFor stamps revoked_at on every still-live share
-// link the user created. Called from the PATCH-user path when
-// CapShareLinks is removed. Mirror of the RevokeShareLink write path
-// (soft revoke, not hard delete) so audit trails stay intact.
+func revokeAccountCredentials(ctx context.Context, tx *sql.Tx, userID int64, sharesAlreadyRevoked bool) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE api_tokens SET revoked_at = unixepoch() WHERE user_id = ? AND revoked_at IS NULL`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM mobile_pairings WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+	if !sharesAlreadyRevoked {
+		_, err := revokeShareLinksFor(ctx, tx, userID)
+		return err
+	}
+	return nil
+}
+
+// revokeShareLinksFor soft-revokes the creator's live shares across all systems.
 func revokeShareLinksFor(ctx context.Context, tx *sql.Tx, userID int64) (int64, error) {
 	res, err := tx.ExecContext(ctx,
 		`UPDATE share_links SET revoked_at = ?

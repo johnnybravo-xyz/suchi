@@ -307,7 +307,7 @@ func (s *Store) Grant(ctx context.Context, tx *sql.Tx, actorUserID int64, g Gran
 	if err != nil {
 		return nil, err
 	}
-	return s.getGrant(ctx, tx, g.ObjectKind, g.ObjectID, g.PrincipalKind, g.PrincipalID)
+	return s.GetGrantInTx(ctx, tx, g.ObjectKind, g.ObjectID, g.PrincipalKind, g.PrincipalID)
 }
 
 // ValidatePermBits accepts the three access levels exposed by the UI.
@@ -447,10 +447,11 @@ func (s *Store) ListGrants(ctx context.Context, objectKind string, objectID int6
 	return out, rows.Err()
 }
 
-func (s *Store) getGrant(ctx context.Context, q queryRower, objectKind string, objectID int64,
+// GetGrantInTx reads a single grant in the writer's snapshot, or returns sql.ErrNoRows.
+func (s *Store) GetGrantInTx(ctx context.Context, tx *sql.Tx, objectKind string, objectID int64,
 	principalKind string, principalID int64) (*Grant, error) {
 	var g Grant
-	err := q.QueryRowContext(ctx, `
+	err := tx.QueryRowContext(ctx, `
 		SELECT id, object_kind, object_id, principal_kind, principal_id,
 		       perm_bits, created_at, COALESCE(created_by, 0)
 		FROM object_acls

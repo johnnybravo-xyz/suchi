@@ -491,6 +491,36 @@ func TestLoginHandlerCreatesOnlyBrowserSession(t *testing.T) {
 	}
 }
 
+func TestPreparedSessionCannotCommitAfterAccountDisable(t *testing.T) {
+	p := openTestPlugin(t)
+	if _, err := p.db.Write.Exec(`INSERT INTO users(id,email,display_name,role,created_at,updated_at)
+		VALUES(1,'member@example.test','Member','member',0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := p.PrepareSession(httptest.NewRequest("POST", "/api/login", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.db.Write.Exec(`UPDATE users SET disabled=1 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	err = p.db.WriteTx(t.Context(), func(tx *sql.Tx) error {
+		_, err := prepared.Rotate(t.Context(), tx, 1)
+		return err
+	})
+	if !errors.Is(err, errInvalidCredentials) {
+		t.Fatalf("session issuance for disabled account: %v", err)
+	}
+	if _, err := p.db.Write.Exec(`UPDATE users SET disabled=0 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(prepared.Cookie())
+	if principal, err := p.Authenticate(r); err != nil || principal != nil {
+		t.Fatalf("stale prepared cookie after re-enable: principal=%v err=%v", principal, err)
+	}
+}
+
 func TestPreparedSessionRotationCommitsOrRollsBackAtomically(t *testing.T) {
 	for _, outcome := range []string{"commit", "rollback"} {
 		t.Run(outcome, func(t *testing.T) {

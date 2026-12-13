@@ -122,8 +122,11 @@ These gates remain distinct:
   Updates read current role/capabilities there, reject self-disable/last-admin loss,
   store no hidden member grants on admins and derive revocations from effective
   access. Promotion must not quarantine still-authorized resources, nor demotion
-  revive hidden grants. Local mailbox/share/view revocations and required
-  capability audit writes share the transaction; either cascade or audit failure
+  revive hidden grants. Disabling or re-enabling revokes outstanding browser
+  sessions, API/mobile tokens, pairing codes and public links across systems;
+  session issuance rechecks active status under the writer. Role, status,
+  capability, direct system membership and document ACL changes require audit
+  writes in the same transaction as the mutation; either cascade or audit failure
   rolls back the transition. `core/audit.RecordInTx` captures outcomes without
   logging/fan-out; `Record.Emit` logs failures or delivers committed events
   afterward. Persisted rows retain writer order; post-commit sink delivery can

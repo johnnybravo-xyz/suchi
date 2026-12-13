@@ -491,6 +491,48 @@ func TestSystemsDisableOAuthFollowsCommit(t *testing.T) {
 	}
 }
 
+func TestSystemsMembershipAuditRollsBackReplacement(t *testing.T) {
+	s, mux := newSystemsBoundaryServer(t)
+	seedSystemsBoundary(t, s)
+	if _, err := s.DB.Write.Exec(`
+		INSERT INTO api_tokens(system_id,user_id,name,token_hash,scopes,created_at)
+			VALUES (2,6,'reader','token-secret','documents:read',0);
+		CREATE TRIGGER fail_removal BEFORE INSERT ON audit_events WHEN NEW.action='system.member_removed'
+			BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	replace := func(want int) {
+		t.Helper()
+		w := systemsBoundaryRequest(mux, "PUT", "/api/admin/jd/systems/S02/members", `{"user_ids":[5]}`, adminPrincipal(1))
+		if w.Code != want {
+			t.Fatalf("replace: %d %s", w.Code, w.Body.String())
+		}
+	}
+	replace(http.StatusInternalServerError)
+	var member, tokens, events int
+	if err := s.DB.Read.QueryRow(`
+		SELECT (SELECT group_concat(user_id) FROM jd_system_members WHERE system_id=2),
+			(SELECT count(*) FROM api_tokens WHERE user_id=6 AND revoked_at IS NULL),
+			(SELECT count(*) FROM audit_events WHERE action LIKE 'system.member_%')
+	`).Scan(&member, &tokens, &events); err != nil || member != 6 || tokens != 1 || events != 0 {
+		t.Fatalf("failed replacement: member=%d tokens=%d events=%d err=%v", member, tokens, events, err)
+	}
+	if _, err := s.DB.Write.Exec(`DROP TRIGGER fail_removal`); err != nil {
+		t.Fatal(err)
+	}
+	replace(http.StatusOK)
+	replace(http.StatusOK)
+	var trail string
+	if err := s.DB.Read.QueryRow(`
+		SELECT group_concat(action || ':' || object_id, ',' ORDER BY id) FROM audit_events
+		WHERE actor_id=1 AND object_kind='user' AND system_id IS NULL
+			AND coalesce(json_extract(before_json,'$.system_id'),json_extract(after_json,'$.system_id'))=2
+	`).Scan(&trail); err != nil || trail != "system.member_added:5,system.member_removed:6" {
+		t.Fatalf("membership audit=%q err=%v", trail, err)
+	}
+}
+
 func TestSystemsMembershipOAuthFollowsCommit(t *testing.T) {
 	for _, fail := range []bool{false, true} {
 		t.Run(fmt.Sprintf("rollback=%t", fail), func(t *testing.T) {
