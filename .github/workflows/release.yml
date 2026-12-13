@@ -131,7 +131,6 @@ jobs:
           fi
       - name: run release-only gates
         run: |
-          make security-check
           make smoke
           make bench-check
           docker build --check .

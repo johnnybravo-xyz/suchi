@@ -257,7 +257,7 @@ do not duplicate them here.
    This verifies that the local and GitHub tags resolve to the same commit and
    runs the release gates without packaging or publishing artifacts. The release
    race suite starts alongside the reusable quality jobs. Publication waits for
-   both it and preflight; preflight runs the tag, security, binary smoke,
+   both it and preflight; preflight runs the tag, binary smoke,
    benchmark, container, and documentation checks after the reusable jobs pass.
    Do not set `PUBLISH=true` for v0.6.0. The checked-in proposal policy is
    identical across every published binary and image; zero thresholds preserve
@@ -320,7 +320,8 @@ unset CR_PAT
 ### Build all release assets on devlab
 
 The v0.6.0 release uses the Debian 13 x86-64 `devlab` host, not GitHub Actions.
-The host needs Go 1.27.4, Bun 1.4.4, Docker Buildx with QEMU support, and Syft
+The host needs Go 1.27.4 for that tag (1.27.5 for current development),
+Bun 1.4.4, Docker Buildx with QEMU support, and Syft
 1.51.0. It holds no release signing key.
 
 From the detached signed tag, bind every output to that exact revision:
@@ -538,7 +539,8 @@ package; make it public and connect it to this repository.
 - `checks.yml` runs the complete repository validation graph when a maintainer
   manually dispatches it against a branch, tag or pull-request head.
 - `ci.yml` runs formatting, tests, vet, lint, documentation release-metadata
-  checks, UI checks and browser tests when called by it.
+  checks, Go and frontend advisory scans, full-history secret scanning, UI
+  checks and browser tests. The release workflow uses the same checks.
 - `smoke.yml` tests the built images and ingest paths when called by it.
   Both variants are rebuilt with the exported AnyDoc context and an unusable
   Rust base to catch accidental recompilation; binary and license bytes must

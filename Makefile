@@ -108,21 +108,12 @@ license-check:
 
 check: fmt-check license-check ui-check vet test lint
 
-# Release-time advisory and secret scans. Kept separate from `check` because they
-# query external databases and may install pinned scanners.
+# CI also runs these network-dependent scans. Use pinned, build-cached tools
+# without installing over the developer's binaries.
 security-check:
-	@tool="$$(command -v govulncheck || printf '%s/bin/govulncheck' "$$(go env GOPATH)")"; \
-	  actual=""; go_version="$$(go env GOVERSION)"; \
-	  test ! -x "$$tool" || actual="$$($$tool -version 2>/dev/null || true)"; \
-	  case "$$actual" in *"Go: $$go_version"*"Scanner: govulncheck@$(GOVULNCHECK_VERSION)"*) ;; \
-	    *) go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION);; esac; \
-	  "$$tool" ./...
-	@cd ui && bun audit
-	@tool="$$(command -v gitleaks || printf '%s/bin/gitleaks' "$$(go env GOPATH)")"; \
-	  want="$(patsubst v%,%,$(GITLEAKS_VERSION))"; actual=""; \
-	  test ! -x "$$tool" || actual="$$($$tool version 2>/dev/null || true)"; \
-	  test "$$actual" = "$$want" || go install github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION); \
-	  "$$tool" git --redact --no-banner --no-color .
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+	cd ui && bun audit
+	go run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --redact --no-banner --no-color .
 
 # Convenience: build + smoke-test the running server.
 smoke: build

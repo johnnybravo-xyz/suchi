@@ -6,9 +6,11 @@ services:
     # must set SUCHI_IMAGE to the selected release's published image digest.
     image: ${SUCHI_IMAGE:-ghcr.io/johnnybravo-xyz/suchi:latest}
     restart: unless-stopped
+    mem_limit: ${SUCHI_MEMORY_LIMIT:-2g}
+    pids_limit: ${SUCHI_PIDS_LIMIT:-256}
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:size=${SUCHI_TMP_SIZE:-512m},nosuid,nodev
     security_opt:
       - no-new-privileges:true
     cap_drop:

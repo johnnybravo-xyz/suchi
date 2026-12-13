@@ -69,6 +69,13 @@ proxy or storage layout. The default host binding is `127.0.0.1`; set
 `SUCHI_BIND_ADDRESS` deliberately if the proxy is on another host. Set
 `SUCHI_IMAGE` to the selected release's published digest before production.
 
+The example caps the container at 2 GiB of memory and 256 tasks (processes
+and threads), with a 512 MiB `/tmp` that counts toward the memory limit.
+For large scans or concurrent OCR, adjust `SUCHI_MEMORY_LIMIT`,
+`SUCHI_PIDS_LIMIT` and `SUCHI_TMP_SIZE` in `.env`, then recreate the container.
+An undersized limit can interrupt extraction or cause the host to kill Suchi.
+These limits do not isolate parsers from the archive or the network.
+
 ## Direct binary
 
 Download the binary for your platform from

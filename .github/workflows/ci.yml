@@ -24,6 +24,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.target_ref }}
+          fetch-depth: 0 # scan the complete Git history with gitleaks
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.work
@@ -32,6 +33,7 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: make ui-check
+      - run: make security-check
       - run: go test -count=1 ./core/uiassets ./core/ui
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:

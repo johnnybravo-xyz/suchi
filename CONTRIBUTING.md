@@ -5,7 +5,7 @@ still pre-1.0, so prefer clear designs over compatibility layers.
 
 ## Get started
 
-The workspace uses Go 1.27.4 or newer and Bun 1.4.4.
+The workspace uses Go 1.27.5 or newer and Bun 1.4.4.
 
 ```sh
 git clone git@github.com:johnnybravo-xyz/suchi.git
@@ -75,7 +75,7 @@ make ui-check     # Svelte checks/tests/build plus manifest and tracking guards
 make smoke        # build and probe a running server and its embedded SPA
 make bench-check  # binary, startup, memory, and goroutine guardrails
 make license-check  # every source file declares its licence
-make security-check # release-time Go and frontend advisory scan
+make security-check # Go, frontend and repository secret scans, also run in CI
 ```
 
 `make test` reuses Go's cache for unchanged packages. To force a fresh run,
