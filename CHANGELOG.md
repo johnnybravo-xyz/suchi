@@ -6,6 +6,11 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- **Browse** beside **Index** opens the numbered filing tree as folders.
+  It starts off for everyone, including administrators. Enabling it for a
+  person does not change which documents they can read.
+- A walkthrough in **People** helps administrators share individual documents
+  with family or a team using signed-in accounts.
 - Open **Processing** beside the search box to see progress by source, review
   suggestions together or find locked documents. Administrators can pause
   reading and classification in one filing system without stopping uploads.

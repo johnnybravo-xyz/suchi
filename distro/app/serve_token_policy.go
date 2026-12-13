@@ -37,6 +37,7 @@ func tokenRouteScopes() map[string]string {
 
 		// Document reads and the shared vocabularies needed to render them.
 		"GET /api/documents/":                     auth.ScopeDocumentsRead,
+		"GET /api/documents/folders":              auth.ScopeDocumentsRead,
 		"GET /api/documents/{id}":                 auth.ScopeDocumentsRead,
 		"GET /api/documents/{id}/thumb":           auth.ScopeDocumentsRead,
 		"GET /api/documents/{id}/similar":         auth.ScopeDocumentsRead,

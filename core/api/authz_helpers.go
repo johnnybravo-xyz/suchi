@@ -309,7 +309,7 @@ func (s *Server) requireCapability(w http.ResponseWriter, r *http.Request, cap a
 		s.writeError(w, http.StatusUnauthorized, "unauthenticated", "sign-in required")
 		return nil, false
 	}
-	if p.Role == "admin" {
+	if p.Role == "admin" && cap.ImplicitForAdmin() {
 		return p, true
 	}
 	caps, err := s.userCapabilities(r.Context(), p.UserID)
@@ -322,7 +322,7 @@ func (s *Server) requireCapability(w http.ResponseWriter, r *http.Request, cap a
 			string(cap)+" not enabled for this user")
 		return nil, false
 	}
-	return p, false
+	return p, p.Role == "admin"
 }
 
 func (s *Server) userCapabilities(ctx context.Context, userID int64) (authz.Set, error) {

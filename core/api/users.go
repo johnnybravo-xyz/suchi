@@ -380,9 +380,9 @@ func (s *Server) PatchUser(w http.ResponseWriter, r *http.Request) {
 		if body.Capabilities != nil {
 			nextSet = requestedCaps
 		}
-		// Admin grants are implicit. Demotion must not revive legacy hidden grants.
+		// Keep opt-ins across role changes without reviving legacy hidden grants.
 		if nextRole == "admin" || (priorRole == "admin" && body.Capabilities == nil) {
-			nextSet = nil
+			nextSet = nextSet.AdminGrants()
 		}
 		updateSets, updateArgs := sets, args
 		if capsWereTouched || priorRole == "admin" {
@@ -400,8 +400,8 @@ func (s *Server) PatchUser(w http.ResponseWriter, r *http.Request) {
 				// Diff effective access, not storage: promotion must not revoke resources.
 				added, removed = authz.NewSet(), authz.NewSet()
 				for cap := range authz.KnownCapabilities {
-					had := priorRole == "admin" || priorSet.Has(cap)
-					has := nextRole == "admin" || nextSet.Has(cap)
+					had := priorSet.Has(cap) || (priorRole == "admin" && cap.ImplicitForAdmin())
+					has := nextSet.Has(cap) || (nextRole == "admin" && cap.ImplicitForAdmin())
 					if has && !had {
 						added.Add(cap)
 					} else if had && !has {

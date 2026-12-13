@@ -3709,6 +3709,18 @@ test('shows shared views without offering to change another users view', async (
   await expect(page.getByRole('button', { name: 'Edit Shared tax review' })).toHaveCount(0)
 })
 
+test('guides an admin from household accounts to groups and document access', async ({ page }) => {
+  await mockAPI(page, { filingTreeChosen: true })
+  await page.goto('/#/settings?tab=archive&section=users')
+  const guide = page.locator('.sharing-guide')
+  await guide.getByText('Share documents with family or a team').click()
+  await guide.getByRole('link', { name: 'Groups' }).click()
+  await expect(page.getByRole('heading', { name: 'Create a group' })).toBeVisible()
+  await expect(guide).toContainText('choose Access')
+  await guide.getByRole('link', { name: 'Documents' }).click()
+  await expect(page).toHaveURL(/#\/documents$/)
+})
+
 test('lets admins grant saved-view sharing to members without showing failed grants', async ({ page }) => {
   await mockAPI(page, {
 
@@ -3717,7 +3729,7 @@ test('lets admins grant saved-view sharing to members without showing failed gra
   let rejectGrant = true
   await page.route('**/api/admin/users/2', route => route.fulfill(rejectGrant
     ? { status: 403, json: { error: 'Capability change denied' } }
-    : { json: { ok: true } }))
+    : { json: { capabilities: ['mailboxes', 'share_views'] } }))
   await page.goto('/#/settings?tab=archive&section=users')
   const member = page.locator('.user-entry').filter({ hasText: 'member@example.test' })
   await member.locator('summary').click()
@@ -6688,6 +6700,174 @@ test('shows affected document titles in rescan details', async ({ page }) => {
   await expect(page.getByText('and 3 more')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
+
+test('enables folder browsing without changing other member grants', async ({ page }) => {
+  await mockAPI(page, { filingTreeChosen: true })
+  let grant
+  await page.route('**/api/admin/users/2', route => {
+    grant = route.request().postDataJSON()
+    return route.fulfill({ json: grant })
+  })
+  await page.goto('/#/settings?tab=archive&section=users')
+  const account = page.locator('.user-entry').filter({ hasText: 'member@example.test' })
+  await account.locator('summary').click()
+  const folders = account.getByRole('switch', { name: 'Browse capability for member@example.test' })
+  await expect(folders).not.toBeChecked()
+  await folders.click()
+  await expect(folders).toBeChecked()
+  expect(grant.capabilities.sort()).toEqual(['browse_folders', 'mailboxes'])
+})
+
+test('Browse starts off for admins and updates immediately after a self-grant', async ({ page }) => {
+  const options = {
+    filingTreeChosen: true, capabilities: [],
+    jdCategories: [{ id: 7, code: 22, name: 'Utilities', area_code: 20, area_name: 'Money' }],
+  }
+  await mockAPI(page, options)
+  await page.route('**/api/admin/users/1', route => {
+    options.capabilities = route.request().postDataJSON().capabilities
+    return route.fulfill({ json: { capabilities: options.capabilities } })
+  })
+  await page.goto('/#/settings?tab=archive&section=users')
+  const account = page.locator('.user-entry').filter({ hasText: 'admin@example.test' })
+  await account.locator('summary').click()
+  const toggle = account.getByRole('switch', { name: 'Browse capability for admin@example.test' })
+  const shortcut = page.locator('#primary-navigation').getByText('Browse', { exact: true })
+  await expect(toggle).not.toBeChecked()
+  await expect(shortcut).toHaveCount(0)
+  await toggle.click()
+  await expect(shortcut).toHaveCount(1)
+  expect(options.capabilities).toEqual(['browse_folders'])
+  await toggle.click()
+  await expect(shortcut).toHaveCount(0)
+  expect(options.capabilities).toEqual([])
+})
+
+test('opens Browse beside Index, navigates numbered folders and returns from a document', async ({ page, isMobile }) => {
+  const jdCategories = [
+    { id: 6, code: 11, name: 'Identity', area_code: 10, area_name: 'Empty area' },
+    { id: 7, code: 22, name: 'Utilities', area_code: 20, area_name: 'Money' },
+    { id: 8, code: 23, name: 'Empty category', area_code: 20, area_name: 'Money' },
+    { id: 9, code: 24, name: 'Bank statements', area_code: 20, area_name: 'Money' },
+    { id: 10, code: 31, name: 'Lease', area_code: 30, area_name: 'Home' },
+    { id: 11, code: 49, name: 'Inbox', area_code: 40, area_name: 'System', system: true },
+  ]
+  await mockAPI(page, { userRole: 'member', capabilities: ['browse_folders'], jdCategories,
+    documents: [{ id: 42, title: 'Electricity bill', mime_type: 'application/pdf', original_size: 2048,
+      added_at: Date.UTC(2026, 10, 30, 12) / 1000, created_at: 1780000000 }] })
+  let reads = 0
+  await page.route('**/api/documents/folders*', route => {
+    reads++
+    return route.fulfill({ json: { 7: 1, 9: 2, 10: 1, 11: 4 } })
+  })
+  await page.goto('/#/dashboard')
+  const main = page.locator('.content')
+  const dashboardShortcut = main.getByRole('link', { name: 'Browse', exact: true })
+  if (isMobile) {
+    await expect(dashboardShortcut).toBeVisible()
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
+  } else {
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+    await expect(dashboardShortcut).toBeHidden()
+  }
+  const index = page.locator('.sidebar .side-head').filter({ hasText: 'Index' })
+  const browse = index.getByRole('link', { name: 'Browse', exact: true })
+  await expect(browse).toBeVisible()
+  await expect(page.locator('.sidebar .nav a[href="#/folders"]')).toHaveCount(0)
+  expect(reads).toBe(0)
+  await browse.click()
+  const path = main.getByRole('navigation', { name: 'Folder path' })
+  await expect(path).toHaveText('All folders')
+  const money = main.getByRole('link', { name: /20–29.*Money.*3 documents/ })
+  await expect(money).toBeVisible()
+  await expect(main.getByRole('link')).toHaveCount(2)
+  await expect(main.getByRole('link').first()).toContainText('Money')
+  await main.getByRole('button', { name: 'Name', exact: true }).click()
+  await expect(main.getByRole('link').first()).toContainText('Home')
+  const filter = main.getByRole('searchbox', { name: 'Filter this folder' })
+  await filter.fill('money')
+  await expect(main.getByRole('link')).toHaveCount(1)
+  await money.press('Enter')
+  await expect(page).toHaveURL(/#\/folders\?area=20$/)
+  await expect(filter).toHaveValue('')
+  const utilities = main.getByRole('link', { name: /22.*Utilities.*1 document/ })
+  await utilities.press('ArrowDown')
+  await expect(main.getByRole('link', { name: /24.*Bank statements/ })).toBeFocused()
+  await expect(main.getByText('Empty category')).toHaveCount(0)
+  await filter.fill('22')
+  await expect(main.getByText('Bank statements')).toHaveCount(0)
+  const query = page.waitForRequest(r => new URL(r.url()).searchParams.get('jd_category_id') === '7')
+  await utilities.press('Enter')
+  await query
+  await expect(path).toContainText(/20–29.*Money.*22.*Utilities/)
+  const bill = main.getByRole('link', { name: /Electricity bill/ })
+  await expect(bill).toContainText('2 KB')
+  await expect(bill).toContainText('Nov 30, 2026')
+  expect(reads).toBe(1)
+  expect(await main.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await bill.click()
+  await page.getByRole('button', { name: 'Back to results' }).click()
+  await expect(bill).toBeVisible()
+  await path.getByRole('link', { name: /20–29.*Money/ }).click()
+  await expect(utilities).toBeVisible()
+  await path.getByRole('link', { name: 'Up one folder' }).click()
+  await expect(money).toBeVisible()
+})
+
+test('Browse sorts and filters across pages of the active category for a granted admin', async ({ page }) => {
+  await mockAPI(page, {
+    filingTreeChosen: true, capabilities: ['browse_folders'],
+    systems: { introduced: true, default_system_code: 'S01', results: filingCabinets },
+    jdCategories: [{ id: 7, code: 22, name: 'Utilities', area_code: 20, area_name: 'Money' }],
+    documentsCount: 51, documents: [{ id: 42, title: 'Electricity bill' }],
+    documentsByQuery: { 'title:Meter\\:\\ 317': { count: 1, documents: [{ id: 74, title: 'Meter: 317' }] } },
+  })
+  let reads = 0
+  await page.route('**/api/documents/folders*', route => {
+    reads++
+    return route.fulfill({ json: { 7: 51 } })
+  })
+  await page.goto('/#/folders?category=7&system=S02')
+  const main = page.locator('.content')
+  await main.getByRole('button', { name: 'Name', exact: true }).click()
+  const second = page.waitForRequest(r => new URL(r.url()).searchParams.get('page') === '2')
+  await main.getByRole('link', { name: 'Next page' }).click()
+  expect(Object.fromEntries(new URL((await second).url()).searchParams)).toMatchObject({
+    jd_category_id: '7', ordering: '-title', page: '2', system: 'S02',
+  })
+  await main.getByRole('searchbox', { name: 'Filter this folder' }).fill('Meter: 317')
+  await expect(main.getByRole('link', { name: /Meter: 317/ })).toHaveAttribute('href', '#/doc/74?system=S02')
+  await expect(main.getByRole('link', { name: 'Previous page' })).toHaveCount(0)
+  expect(reads).toBe(1)
+  await main.getByRole('link', { name: 'All folders' }).click()
+  await expect(main.getByRole('link', { name: /20–29.*Money.*51 documents/ })).toHaveAttribute('href', '#/folders?area=20&system=S02')
+})
+
+test('Browse keeps an empty Index shortcut navigable without listing unrelated documents', async ({ page }) => {
+  await mockAPI(page, {
+    capabilities: ['browse_folders'],
+    jdCategories: [{ id: 7, code: 22, name: 'Utilities', area_code: 20, area_name: 'Money' }],
+  })
+  await page.route('**/api/documents/folders*', route => route.fulfill({ json: {} }))
+  await page.goto('/#/folders?category=7')
+  const main = page.locator('.content')
+  await expect(main.getByText('No documents in this folder.')).toBeVisible()
+  await main.getByRole('link', { name: 'Up one folder' }).click()
+  await expect(page).toHaveURL(/#\/folders\?area=20$/)
+  await expect(main.getByText('No documents in this folder.')).toBeVisible()
+})
+
+for (const userRole of ['member', 'admin']) {
+  test(`keeps Browse unavailable to a ${userRole} without a grant`, async ({ page }) => {
+    const apiRequests = []
+    await mockAPI(page, { userRole, capabilities: [], apiRequests,
+      jdCategories: [{ id: 7, code: 22, name: 'Utilities', area_code: 20, area_name: 'Money' }] })
+    await page.goto('/#/folders?category=7')
+    await expect(page).toHaveURL(/#\/dashboard$/)
+    await expect(page.getByRole('link', { name: 'Browse', includeHidden: true })).toHaveCount(0)
+    expect(apiRequests.some(r => r.path === '/api/documents/folders')).toBe(false)
+  })
+}
 
 test('persists user and automation switches', async ({ page }) => {
   await mockAPI(page, {

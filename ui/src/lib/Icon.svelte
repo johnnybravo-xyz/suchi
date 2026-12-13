@@ -5,6 +5,7 @@
   let { name, size = 17 } = $props()
   const paths = {
     docs: 'M5 4h9l5 5v11H5zM14 4v5h5M8.5 13h7M8.5 16.5h5',
+    folder: 'M3 7V5h7l2 2h9v12H3zM3 10h18',
     inbox: 'M4 5h16v14H4zM4 13h5l1.5 2.5h3L15 13h5',
     search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20',
     tasks: 'M5 4h14v16H5zM8.5 9l1.8 1.8L13.5 7.5M8.5 15h7',

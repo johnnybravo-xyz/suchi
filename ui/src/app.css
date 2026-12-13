@@ -139,13 +139,19 @@ input, select, textarea { font: inherit; color: inherit; }
   font-size: .64rem; font-weight: 600; letter-spacing: 0;
   color: var(--faint); padding: 16px 10px 6px;
 }
+.index-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px;
+  padding-block: 8px 3px; font-size: .8rem; color: var(--ink); }
+.index-head a { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; color: var(--muted);
+  text-decoration: none; font-size: .78rem; font-weight: 500; }
+.index-head a:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) { .index-head a, .jd-tree a, .jd-tree button { min-height: 44px; } }
 .jd-tree a {
   display: flex; align-items: baseline; gap: 8px;
   padding: 4px 10px; border-radius: var(--r-sm);
   text-decoration: none; color: var(--muted); font-size: .84rem;
 }
 .jd-tree a:hover { color: var(--ink); background: var(--surface-2); }
-.jd-tree a.on { color: var(--accent); background: var(--tint); }
+.jd-tree a.on, .jd-tree .area-toggle.on { color: var(--accent); background: var(--tint); }
 .jd-tree .code { font-family: ui-monospace, monospace; font-size: .7rem; color: var(--accent); min-width: 2.2em; }
 .jd-tree .area { font-weight: 600; color: var(--ink); }
 

@@ -138,25 +138,28 @@ a separate data directory before running a normal server.
 
 ## Capabilities
 
-Administrators grant optional capabilities to individual members under
+Administrators grant optional capabilities to individual users under
 **Settings > Archive configuration > People > Users > Additional access**.
-Administrators have every capability implicitly.
-User creation and updates store administrators with an empty member-capability
-list. Promotion preserves their implicit access and does not revoke dependent
-resources. When demoting an administrator, explicitly grant the member
-capabilities they should retain; omitted capabilities do not restore legacy
-hidden grants. Normal revocation cascades apply to the access they lose.
+**Browse** is off by default for everyone, including administrators. It
+shows the numbered Index as folders without changing document access.
 
-| Capability             | Allows a member to                                         |
+All other capabilities are implicit for administrators and are not stored
+as member grants. Promotion preserves access to dependent resources. The
+Browse choice survives role changes. On demotion, explicitly grant any
+other member capabilities to retain; omitted capabilities do not restore
+hidden grants. Normal revocation cascades apply to the access lost.
+
+| Capability             | Allows a user to                                           |
 | ---------------------- | ---------------------------------------------------------- |
 | `archive_chat`         | Ask grounded questions across documents they can read.     |
 | `archive_intelligence` | Extract, review, use in chat, and calendar document facts. |
+| `browse_folders`       | Browse existing readable documents as folders.            |
 | `mailboxes`            | Connect and manage their own mail intake.                  |
 | `share_links`          | Create revocable document share links.                     |
 | `share_views`          | Publish saved views to other users in the selected system. |
 
 The web app labels these capabilities **Ask your documents**, **Manage document
-dates**, **Manage mailboxes**, **Create share links**, and **Share saved views**.
+dates**, **Browse**, **Manage mailboxes**, **Create share links**, and **Share saved views**.
 Removing `archive_chat` removes the Ask your documents action; its conversations
 are already transient browser memory and create no server-side records.
 
@@ -205,7 +208,10 @@ access does not disappear accidentally.
 
 ## ACL API
 
-ACL management is currently exposed through the JSON API:
+In the web app, open a document and choose **Access** to grant or revoke
+permissions for a person or group. **People > Share documents with family or
+a team** walks administrators through accounts, groups and the first grant.
+The same permissions are available through the JSON API:
 
 ```text
 GET    /api/acls/{kind}/{id}

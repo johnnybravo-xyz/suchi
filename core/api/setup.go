@@ -129,16 +129,14 @@ func (s *Server) CreateUser(w http.ResponseWriter, r *http.Request) {
 	if displayName == "" {
 		displayName = body.Email
 	}
-	// Capabilities column is only meaningful for members; admins are
-	// implicitly capable via the role short-circuit. Validate the wire
-	// slugs regardless so a typo never sneaks in.
+	// Validate every slug before removing grants implied by the role.
 	caps, err := authz.ParseWire(body.Capabilities)
 	if err != nil {
 		s.writeError(w, http.StatusBadRequest, "bad_capability", err.Error())
 		return
 	}
 	if body.Role == "admin" {
-		caps = nil
+		caps = caps.AdminGrants()
 	}
 	capsJSON, err := json.Marshal(caps.SliceStrings())
 	if err != nil {

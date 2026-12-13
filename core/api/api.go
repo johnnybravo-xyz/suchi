@@ -282,6 +282,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// walks the archive through this. See documents_list.go for
 	// filter surface + ACL splicing.
 	mux.HandleFunc("GET /api/documents/", s.ListDocuments)
+	mux.HandleFunc("GET /api/documents/folders", s.listDocumentFolders)
 	mux.HandleFunc("GET /api/documents/{id}", s.GetDocument)
 	mux.HandleFunc("PATCH /api/documents/{id}", s.PatchDocument)
 	mux.HandleFunc("DELETE /api/documents/{id}", s.SoftDeleteDocument)

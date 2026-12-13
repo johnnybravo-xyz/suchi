@@ -10,6 +10,7 @@
   import { session } from '../lib/session.svelte.js'
   import { hasCapability } from '../lib/capabilities.js'
   import Icon from '../lib/Icon.svelte'
+  import FolderIcon from '../lib/FolderIcon.svelte'
 
   let {
     st, statsError = '', inboxCategory, taxonomyLoaded = false, taxonomyError = '', recent,
@@ -216,6 +217,10 @@
     </section>
   {/if}
 
+{#if hasCapability(session.user, 'browse_folders')}
+  <a class="btn browse" href={filingHref('#/folders')}><FolderIcon size={21} />{translate("app.folders")}<Icon name="chev" size={14} /></a>
+{/if}
+
 <div class="metrics">
   <a class="metric card" href={filingHref("#/documents")}>
     <span class="m-label"><Icon name="docs" size={14} /> {translate("dashboard.totalDocuments")}</span>
@@ -332,3 +337,9 @@
   </div>
 </div>
 
+<style>
+  .btn.browse { display: flex; gap: 8px; min-height: 44px; margin-bottom: 12px; }
+  @media (min-width: 861px) {
+    :global(.shell:not(.sidebar-collapsed)) .btn.browse { display: none; }
+  }
+</style>

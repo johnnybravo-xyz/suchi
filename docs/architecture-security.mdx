@@ -118,6 +118,10 @@ These gates remain distinct:
   assembled policy with `go test ./distro/app -run
   TestTokenPolicyProtectsDocumentAndAccountHandlers`.
 - **Roles/capabilities:** scopes grant neither admin status nor feature capabilities.
+  `browse_folders` requires an explicit grant even for admins. It allows
+  category counts and the Browse view, not filesystem access. Its query
+  applies ordinary collection ACLs before counting. Queue control is
+  session-only; neither a write token nor the Browse grant can pause work.
   User creation rechecks admin authority under the writer after password hashing.
   Updates read current role/capabilities there, reject self-disable/last-admin loss,
   store no hidden member grants on admins and derive revocations from effective

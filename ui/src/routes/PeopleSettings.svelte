@@ -3,8 +3,8 @@
   import { tick } from 'svelte'
   import { t as translate } from "../lib/i18n.svelte.js";
   import { customFieldLabel, plural } from '../lib/format.js'
-  import { captureScope, scopeCurrent, systems } from '../lib/systems.svelte.js'
-  import { go } from '../lib/router.svelte.js'
+  import { captureScope, scopeCurrent, scopedHash as filingHref, systems } from '../lib/systems.svelte.js'
+  import { go, route } from '../lib/router.svelte.js'
   import { adminListUsers, adminPatchUser,
            listGroups, createGroup, deleteGroup, groupMembers, addGroupMember, removeGroupMember,
            listCustomFields, createCustomField, patchCustomField, deleteCustomField,
@@ -14,7 +14,7 @@
   import UserCreateForm from '../lib/UserCreateForm.svelte'
   import AdminTwoFactorResetDialog from '../lib/AdminTwoFactorResetDialog.svelte'
   import Icon from '../lib/Icon.svelte'
-  import { USER_CAPABILITIES } from '../lib/capabilities.js'
+  import { capabilityOptions } from '../lib/capabilities.js'
   import { session } from '../lib/session.svelte.js'
 
   let { notify, view = 'people', initialPeople = '', initialMetadata = '' } = $props()
@@ -91,8 +91,9 @@
     const newCaps = has ? u.capabilities.filter(c => c !== cap.key) : [...(u.capabilities || []), cap.key]
     userBusy = true
     try {
-      await adminPatchUser(u.id, { capabilities: newCaps })
-      u.capabilities = newCaps
+      const updated = await adminPatchUser(u.id, { capabilities: newCaps })
+      u.capabilities = updated.capabilities
+      if (u.id === session.user?.user_id) session.user.capabilities = updated.capabilities
       notify?.(has ? translate("peopleSettings.revokedValueFromValue", { "label": cap.label, "email": u.email }) : translate("peopleSettings.grantedValueToValue", { "label": cap.label, "email": u.email }))
     } catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotUpdateCapabilities")) }
     finally { userBusy = false }
@@ -521,6 +522,27 @@
 {/if}
 
 <div class="people-content">
+{#if view === 'people'}
+  <details class="sharing-guide" open={route.query.get('guide') === 'sharing'}>
+    <summary>{translate("peopleSettings.sharingGuide")}</summary>
+    <ol>
+      <li>
+        <a href={filingHref('#/settings?tab=archive&section=users&people=users&guide=sharing')}>{translate("peopleSettings.users")}</a>
+        {translate("peopleSettings.sharingAccount")}
+        {#if systems.introduced}{translate("peopleSettings.sharingSystem", { code: systems.code })}{/if}
+      </li>
+      <li>
+        <a href={filingHref('#/settings?tab=archive&section=users&people=groups&guide=sharing')}>{translate("peopleSettings.groups")}</a>
+        {translate("peopleSettings.sharingGroup")}
+      </li>
+      <li>
+        <a href={filingHref('#/documents')}>{translate("app.documents")}</a>
+        {translate("peopleSettings.sharingDocument")}
+      </li>
+    </ol>
+    <p>{translate("peopleSettings.sharingLimits")}</p>
+  </details>
+{/if}
 {#if tab === 'users'}
   <header class="panel-heading">
     <h3>{translate("peopleSettings.users")}</h3>
@@ -563,22 +585,20 @@
                         onclick={() => u.disabled ? toggleDisabled(u) : (disableUser = u)}></button>
               </span>
             </div>
-            {#if u.role !== 'admin'}
-              <details class="user-access">
-                <summary>{translate("peopleSettings.additionalAccess")} <span class="quiet">{translate("peopleSettings.valueGranted", { "length": (u.capabilities || []).length })}</span></summary>
-                <div class="access-options">
-                  {#each USER_CAPABILITIES as cap (cap.key)}
-                    <label class="access-option">
-                      <span><b>{cap.label}</b><small>{cap.description}</small></span>
-                      <button type="button" class="switch" role="switch"
-                              aria-checked={(u.capabilities || []).includes(cap.key)}
-                              aria-label={translate("peopleSettings.valueCapabilityForValue", { "label": cap.label, "email": u.email })} disabled={userBusy}
-                              onclick={() => toggleUserCap(u, cap)}></button>
-                    </label>
-                  {/each}
-                </div>
-              </details>
-            {/if}
+            <details class="user-access">
+              <summary>{translate("peopleSettings.additionalAccess")} <span class="quiet">{translate("peopleSettings.valueGranted", { "length": (u.capabilities || []).length })}</span></summary>
+              <div class="access-options">
+                {#each capabilityOptions(u.role) as cap (cap.key)}
+                  <label class="access-option">
+                    <span><b>{cap.label}</b><small>{cap.description}</small></span>
+                    <button type="button" class="switch" role="switch"
+                            aria-checked={(u.capabilities || []).includes(cap.key)}
+                            aria-label={translate("peopleSettings.valueCapabilityForValue", { "label": cap.label, "email": u.email })} disabled={userBusy}
+                            onclick={() => toggleUserCap(u, cap)}></button>
+                  </label>
+                {/each}
+              </div>
+            </details>
           </div>
         {/each}
       </div>
@@ -843,6 +863,13 @@
   .people-nav button.on { color: var(--accent); background: var(--tint); }
   .people-nav button:disabled { opacity: .5; cursor: default; }
   .people-content { display: grid; gap: 20px; max-width: 980px; }
+  .sharing-guide { padding: 0 14px; border-radius: var(--r-sm); background: var(--tint); font-size: .85rem; }
+  .sharing-guide summary { padding-block: 13px; font-weight: 600; cursor: pointer; }
+  .sharing-guide ol { padding-inline-start: 18px; margin: 0; }
+  .sharing-guide li { margin-bottom: 10px; line-height: 1.55; }
+  .sharing-guide li::marker { color: var(--accent); font-weight: 600; }
+  .sharing-guide a { font-weight: 600; padding: 5px 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+  .sharing-guide p { margin: 0; padding: 0 0 14px; color: var(--muted); }
   .panel-heading h3 { font-size: 1.1rem; }
   .panel-heading p, .editor-description { color: var(--muted); font-size: .82rem; margin: 5px 0 0; max-width: 62em; }
   .editor h4, .list-heading { font-size: .88rem; font-weight: 600; margin: 0 0 14px; }

@@ -493,7 +493,7 @@ func TestPatchUser_last_admin_check_uses_writer_state(t *testing.T) {
 	}
 }
 
-func TestCreateUser_admin_capabilities_do_not_survive_demotion(t *testing.T) {
+func TestCreateUser_admin_only_explicit_opt_ins_survive_demotion(t *testing.T) {
 	d := openTestDB(t)
 	s := &Server{
 		DB: d, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)),
@@ -501,7 +501,7 @@ func TestCreateUser_admin_capabilities_do_not_survive_demotion(t *testing.T) {
 	}
 	seedUser(t, d, 1)
 	rec := doAdmin(t, s, "POST", "/api/admin/users",
-		`{"email":"new-admin@example.test","password":"test-password","role":"admin","capabilities":["share_links"]}`, adminPrincipal(1))
+		`{"email":"new-admin@example.test","password":"test-password","role":"admin","capabilities":["share_links","browse_folders"]}`, adminPrincipal(1))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create admin status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -509,8 +509,8 @@ func TestCreateUser_admin_capabilities_do_not_survive_demotion(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &u); err != nil {
 		t.Fatal(err)
 	}
-	if u.Role != "admin" || len(u.Capabilities) != 0 {
-		t.Fatalf("admin retained member grants: %+v", u)
+	if u.Role != "admin" || len(u.Capabilities) != 1 || u.Capabilities[0] != "browse_folders" {
+		t.Fatalf("admin should retain only Browse: %+v", u)
 	}
 	rec = doAdmin(t, s, "PATCH", "/api/admin/users/"+strconv.FormatInt(u.ID, 10),
 		`{"role":"member"}`, adminPrincipal(1))
@@ -520,8 +520,8 @@ func TestCreateUser_admin_capabilities_do_not_survive_demotion(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &u); err != nil {
 		t.Fatal(err)
 	}
-	if u.Role != "member" || len(u.Capabilities) != 0 {
-		t.Fatalf("demotion revived hidden grants: %+v", u)
+	if u.Role != "member" || len(u.Capabilities) != 1 || u.Capabilities[0] != "browse_folders" {
+		t.Fatalf("demotion should retain only Browse: %+v", u)
 	}
 	rec = doAdmin(t, s, "POST", "/api/admin/users",
 		`{"email":"bad-admin@example.test","password":"test-password","role":"admin","capabilities":["unknown"]}`, adminPrincipal(1))

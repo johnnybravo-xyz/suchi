@@ -633,10 +633,10 @@ Administrator session only. Sparse updates accept `display_name`, `role`
 (`admin` or `member`), `disabled`, and `capabilities`; success returns the updated
 user.
 
-Admin creation (`POST /api/admin/users`) and updates normalize stored
-`capabilities` to `[]` when the resulting role is `admin`; supplied slugs are
-still validated. Demotion to `member` starts with no capabilities unless the
-request explicitly supplies them, so legacy hidden grants cannot reappear.
+Admin creation (`POST /api/admin/users`) and updates validate all supplied
+slugs. Only the explicit `browse_folders` opt-in is stored for admins. It
+survives a role change unless replaced. On demotion, other capabilities must
+be supplied explicitly so legacy hidden grants cannot reappear.
 
 When OIDC is configured, `POST /api/admin/users` returns **409**
 `oidc_managed`; browser sign-in provisions unused verified identities instead.
@@ -866,6 +866,15 @@ server logs a warning. Admins change it through
 [`/api/admin/settings/ingest`](#runtime-archive-settings). `devices` lists the
 caller's own active app tokens in this system that reported at least one
 folder.
+
+### `GET /api/documents/folders`
+
+Requires `documents:read`, system access and an explicit `browse_folders`
+grant, including for admins. Returns nonempty category IDs mapped to counts,
+e.g. `{"42":3}`.
+Names come from `/api/jd/categories/`. Open a folder with
+`GET /api/documents/?jd_category_id=42`. Both use the same visible live
+versions. No filesystem paths are accepted or returned.
 
 ### `GET /api/documents/rescan-languages`
 

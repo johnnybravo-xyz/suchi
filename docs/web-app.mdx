@@ -40,8 +40,16 @@ new system. [Permissions](/permissions) explains the server-enforced boundary.
 Open **Processing** beside the search box to see the [document queue](#dashboard-behavior).
 You can also type **Document queue** in the search box and choose the command.
 
-The **Index** lists normal filing areas/categories after a tree is chosen. The
-protected Inbox appears only in its dedicated navigation item. Password-unlocked
+**Browse** beside **Index** opens the same numbered filing tree as folders.
+Choose an area, then a category. Only folders with documents you can read
+appear in the list. Filter folders by name or number, or search titles
+inside a category. **Back to results** returns to that folder. On a phone,
+tap **Browse** on Dashboard. Administrators enable it for each account under
+**People > Users > Additional access > Browse**. It starts off even for
+administrators and never exposes server paths or grants document access.
+
+The **Index** lists normal filing areas/categories after a tree is chosen.
+Inbox has a dedicated navigation item. Password-unlocked
 documents show an open-padlock icon in lists and **Password unlocked** in detail.
 This includes manual and saved-password unlocks without identifying a password;
 Suchi uses an unlocked working copy while preserving the protected original.
@@ -567,6 +575,13 @@ selected group. User capabilities are under **Additional access**; hidden member
 choices are not saved when creating an admin. Archive Configuration reuses the
 same user-creation form.
 
+Open **Share documents with family or a team** for a walkthrough. Give each
+person a Member account and access to the appropriate filing system. For a
+household or team, create a group and add members. Then open a document,
+choose **Access**, select the person or group, and choose **View > Add**.
+They can sign in to read it without a public link. Sharing a saved View
+does not grant access to its documents.
+
 When OIDC is configured, People cannot create password accounts: users
 self-provision through browser sign-in only when their verified provider email
 is unused. `ADMIN_EMAIL` can grant the first matching provisioned identity the
@@ -682,13 +697,14 @@ normal Dashboard counters and lists remain visible throughout.
 
 ## Capabilities and sensitive documents
 
-Admins have all capabilities. Grant members additional access in **People >
-Users**:
+Admins have all capabilities except **Browse** by default. Manage individual
+choices in **People > Users > Additional access**:
 
 | Interface label             | Stored key             |
 | --------------------------- | ---------------------- |
 | **Ask your documents**      | `archive_chat`         |
 | **Manage document dates**   | `archive_intelligence` |
+| **Browse**                  | `browse_folders`       |
 | **Manage mailboxes**        | `mailboxes`            |
 | **Create share links**      | `share_links`          |
 | **Share saved views**       | `share_views`          |

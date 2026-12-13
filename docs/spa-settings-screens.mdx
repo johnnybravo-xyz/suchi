@@ -131,6 +131,8 @@ threshold sliders are disabled, not cleared, in review mode. The connection test
 validates a synthetic response without changing application mode.
 
 `PeopleSettings.svelte` owns the separate People and Metadata destinations.
+The optional sharing guide in People navigates between Users, Groups and
+Documents. It creates no implicit grants, setup state or extra requests.
 People contains Users and Groups; Metadata selects among tags, correspondents,
 and custom fields. `FilingTreeSettings.svelte` owns presets, tree construction,
 and taxonomy files. `ArchiveSettings.svelte` places
@@ -177,8 +179,10 @@ starter-pattern state, and progressive builder sections used by Views and
 Automations. They own layout and responsive behavior only; each route retains
 its API calls, draft semantics, validation, permissions, and navigation.
 
-`UserCreateForm.svelte` owns user creation in People and submits no hidden member
-capabilities for admins. Self-disable checks use
+`UserCreateForm.svelte` and `PeopleSettings.svelte` share role-specific
+capability choices. Only Browse can be explicitly granted to an admin.
+A self-grant updates the session's capabilities from the saved user without
+resetting the filing system or leaving People. Self-disable checks use
 `session.user.user_id`; the API owns self-disable, last-admin and capability
 normalization safeguards. Verify shared configuration with:
 `cd ui && bun run e2e --grep 'archive setup|filing-tree|refreshes intake owners|failed configuration reads'`.

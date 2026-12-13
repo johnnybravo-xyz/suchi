@@ -23,6 +23,7 @@ export function login(email, password, twoFactorCode = '') {
   })
 }
 
+export const listDocumentFolders = (signal) => api.get('/api/documents/folders', { signal })
 export const patchDocument = (id, body) => api.patch(`/api/documents/${id}`, body)
 export const deleteDocument = (id) => api.del(`/api/documents/${id}`)
 export const restoreDocument = (id) => api.post(`/api/documents/${id}/restore`)

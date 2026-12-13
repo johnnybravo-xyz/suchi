@@ -14,6 +14,17 @@ changes or on retry and cancels outstanding reads on close. It adds no timer.
 The pause control writes the selected system's state, not a browser preference.
 `#/tasks?group=suggestion` opens assigned Approvals grouped for review.
 
+## Browse
+
+An explicit `browse_folders` grant shows Browse beside Index. `Folders.svelte`
+uses the same numbered tree, excluding system categories, with visible category
+counts loaded on entry. The `#/folders` route stores the area code or category
+ID, filter, order and page. Folder filters run locally. Document title filtering
+and ordering use the normal document list before pagination, and detail reuses
+result navigation. Both reads reuse `documentListWhere`; membership, document
+visibility, Trash and version filtering precede aggregation or pagination.
+Verify with `cd ui && bun run e2e --grep Browse`.
+
 ## Documents, Trash, and Document Detail
 
 Search passes a passage selection through the in-memory result set, not the
