@@ -217,8 +217,9 @@ suchi taxonomy merge --kind tag \
 
 One-shot diagnostic report. Prints:
 
-- Managed egress destinations for OIDC, enabled mailboxes, Microsoft OAuth,
-  and the active LLM endpoint, with credentials removed
+- Redacted destinations for OIDC, mailboxes, HTTP OCR, OAuth and model services,
+  distinguishing configured integrations from optional on-demand actions
+- Credential key presence, format and Unix permissions, without creating a key
 - Presence of optional pipeline binaries on `PATH`; versions are not queried
 - Configured, installed, and missing Tesseract language packs
 - Database schema version compared with the embedded target
@@ -228,7 +229,8 @@ One-shot diagnostic report. Prints:
 - Operational indicators: last-backup age (WARN past 2× `BACKUP_INTERVAL`),
   dead-job count, oldest running job (WARN >15m), effective upload cap,
   last boot's orphaned-job reclaim count, and the
-  `audit_events` row total against the retention window
+  `audit_events` row total against the retention window. With backups disabled,
+  ordinary audit pruning does not run even if a retention window is set.
 
 It does not test remote connectivity, available disk space, CAS shard capacity,
 or operator-script egress. Use `--scrub-cas` for the explicit full CAS hash

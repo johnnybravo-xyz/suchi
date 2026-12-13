@@ -221,6 +221,8 @@ text; untouched `raw=1` downloads require an admin session.
 Seal mailbox secrets, OAuth caches, PDF passwords, model keys, and TOTP seeds;
 digest session IDs, API tokens, and recovery codes. Exclude document bodies and
 credentials/share bearers from audit.
+`suchi serve` creates a missing key only if no sealed credentials exist.
+Startup and `doctor` share this check; neither can recover a lost key.
 Logs/metrics use matched route patterns, propagated outward through request copies.
 [Privacy](/privacy) owns the user-facing egress/data contract.
 

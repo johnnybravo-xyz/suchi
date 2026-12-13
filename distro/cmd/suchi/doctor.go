@@ -36,6 +36,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/backup"
 	"github.com/johnnybravo-xyz/suchi/core/blob"
 	"github.com/johnnybravo-xyz/suchi/core/config"
+	"github.com/johnnybravo-xyz/suchi/core/crypto"
 	"github.com/johnnybravo-xyz/suchi/core/db"
 	"github.com/johnnybravo-xyz/suchi/core/gc"
 	"github.com/johnnybravo-xyz/suchi/core/jd/importer"
@@ -77,6 +78,9 @@ func runDoctor(args []string) int {
 		return 1
 	}
 	cfg.DataDir = resolvedDataDir
+	if _, explicit := os.LookupEnv("DECRYPT_KEY_FILE"); usedFallback && !explicit {
+		cfg.DecryptKeyPath = filepath.Join(cfg.DataDir, ".decrypt-key")
+	}
 	bi, _ := debug.ReadBuildInfo()
 	fmt.Printf("suchi doctor — %s\n", buildVersion(bi))
 	if usedFallback {
@@ -205,6 +209,10 @@ func runDoctor(args []string) int {
 	if mode, exposed, err := app.DataDirExposed(cfg.DataDir); err == nil && exposed {
 		fmt.Printf("  ! DATA_DIR %s is open to other accounts (mode %04o); run chmod o-rwx %s\n", cfg.DataDir, mode, cfg.DataDir)
 	}
+	keyErr := checkDoctorKey(ctx, d, current, cfg.DecryptKeyPath)
+	if keyErr != nil {
+		fmt.Printf("  ✗ credential key: %v\n", keyErr)
+	}
 	fmt.Println()
 
 	// Operational health — surfacing state the review flagged as
@@ -318,6 +326,17 @@ func runDoctor(args []string) int {
 			fmt.Printf("  ✗ audit rows: %d (AUDIT_RETENTION_DAYS=0; growth unbounded)\n", auditRows)
 		case cfg.AuditRetentionDays == 0:
 			fmt.Printf("  · audit rows: %d (retention disabled)\n", auditRows)
+		case runtimePrefs.BackupInterval == 0:
+			fmt.Printf("  ! audit rows: %d (AUDIT_RETENTION_DAYS=%d inactive: effective BACKUP_INTERVAL=0; enable backups to resume pruning)\n",
+				auditRows, cfg.AuditRetentionDays)
+			cutoff := time.Now().Add(-time.Duration(cfg.AuditRetentionDays) * 24 * time.Hour).Unix()
+			var pending int64
+			if err := d.Read.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM audit_events WHERE retained = 0 AND ts < ?`, cutoff).Scan(&pending); err != nil {
+				fmt.Printf("  ✗ pending audit pruning: %v\n", err)
+			} else {
+				fmt.Printf("  · non-retained audit rows past the window: %d\n", pending)
+			}
 		default:
 			fmt.Printf("  ✓ audit rows: %d (retention %dd)\n",
 				auditRows, cfg.AuditRetentionDays)
@@ -375,7 +394,38 @@ func runDoctor(args []string) int {
 			return 1
 		}
 	}
+	if keyErr != nil {
+		return 1
+	}
 	return 0
+}
+
+func checkDoctorKey(ctx context.Context, d *db.DB, version int, path string) error {
+	mode, err := crypto.CheckKeyFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if version != db.StableSchemaVersion {
+			fmt.Printf("  ! credential key missing at %s; cannot check for sealed credentials at schema version %d; restore the original key if recovering an archive\n", path, version)
+			return nil
+		}
+		sealed, err := app.HasSealedCredentials(ctx, d)
+		if err != nil {
+			return fmt.Errorf("missing at %s; cannot check for sealed credentials: %w", path, err)
+		}
+		if sealed {
+			return fmt.Errorf("missing at %s; restore the original key from backup before starting Suchi to recover sealed credentials", path)
+		}
+		fmt.Printf("  · credential key missing at %s; no sealed credentials, serve will create a key\n", path)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if mode&0o044 != 0 {
+		fmt.Printf("  ! credential key %s (mode %04o) is readable by group or others; chmod 600 or mount it mode 0400 for the Suchi account\n", path, mode)
+	} else {
+		fmt.Printf("  ✓ credential key %s readable (%d bytes)\n", path, crypto.KeySize)
+	}
+	return nil
 }
 
 // openDoctorDB takes the archive lock when it is free. When a running server

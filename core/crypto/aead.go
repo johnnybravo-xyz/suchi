@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 )
 
 // KeySize is the byte length of the .decrypt-key file. AES-256 →
@@ -36,27 +37,83 @@ type AEADKey struct {
 	aead cipher.AEAD
 }
 
-// LoadOrCreateKey reads a 32-byte key from path, or generates + writes
-// one at first-boot. 0600 file mode on create; existing files' modes
-// are not modified. Returns an error if path exists but doesn't hold
-// exactly KeySize bytes — a partial write during first boot would
-// otherwise silently corrupt every future seal.
-func LoadOrCreateKey(path string) (*AEADKey, error) {
-	key, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		key = make([]byte, KeySize)
-		if _, err := io.ReadFull(rand.Reader, key); err != nil {
-			return nil, fmt.Errorf("crypto: read random: %w", err)
-		}
-		if err := os.WriteFile(path, key, 0o600); err != nil {
-			return nil, fmt.Errorf("crypto: write %s: %w", path, err)
-		}
-	} else if err != nil {
-		return nil, fmt.Errorf("crypto: read %s: %w", path, err)
+// LoadKey opens an existing credential key without creating or changing it.
+func LoadKey(path string) (*AEADKey, error) {
+	key, _, err := readKey(path)
+	if err != nil {
+		return nil, err
 	}
-	if len(key) != KeySize {
-		return nil, fmt.Errorf("crypto: %s has length %d, want %d — refusing to load a partial key",
-			path, len(key), KeySize)
+	return newFromBytes(key)
+}
+
+// CheckKeyFile validates a key without exposing its contents. It returns the
+// permission bits, or zero on Windows where they don't describe the ACL.
+func CheckKeyFile(path string) (os.FileMode, error) {
+	_, mode, err := readKey(path)
+	return mode, err
+}
+
+func readKey(path string) ([]byte, os.FileMode, error) {
+	// Reject pipes before opening them. Follow links for projected secrets.
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, 0, fmt.Errorf("crypto: %s is not a regular file; point DECRYPT_KEY_FILE at the original key", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, fmt.Errorf("crypto: check that the Suchi account can read the original key: %w", err)
+	}
+	defer f.Close()
+	// Check the actual file we opened, even if a mount changed underneath us.
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	if !os.SameFile(info, opened) {
+		return nil, 0, fmt.Errorf("crypto: %s changed while opening the key; retry with a stable key file", path)
+	}
+	var mode os.FileMode
+	if runtime.GOOS != "windows" {
+		mode = opened.Mode().Perm()
+		if mode&0o022 != 0 {
+			return nil, 0, fmt.Errorf("crypto: %s (mode %04o) is writable by group or others; verify the original key, then chmod 600 or mount it mode 0400", path, mode)
+		}
+	}
+	if opened.Size() != KeySize {
+		return nil, 0, fmt.Errorf("crypto: %s has length %d, want %d; restore the original key from backup", path, opened.Size(), KeySize)
+	}
+	key := make([]byte, KeySize)
+	if _, err := io.ReadFull(f, key); err != nil {
+		return nil, 0, fmt.Errorf("crypto: read %s: %w", path, err)
+	}
+	return key, mode, nil
+}
+
+// LoadOrCreateKey generates a mode-0600 key only if path is absent. Callers
+// must first rule out existing credentials that require a missing key.
+func LoadOrCreateKey(path string) (*AEADKey, error) {
+	existing, err := LoadKey(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		return existing, err
+	}
+	key := make([]byte, KeySize)
+	if _, err := io.ReadFull(rand.Reader, key); err != nil {
+		return nil, fmt.Errorf("crypto: read random: %w", err)
+	}
+	// Never overwrite a concurrent creation or follow a dangling symlink.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("crypto: create key: %w", err)
+	}
+	_, err = f.Write(key)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, fmt.Errorf("crypto: write %s: %w", path, err)
 	}
 	return newFromBytes(key)
 }

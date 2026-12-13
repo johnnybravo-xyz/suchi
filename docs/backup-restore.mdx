@@ -26,6 +26,12 @@ The database without `.decrypt-key` cannot open sealed mailbox, OAuth,
 PDF-password, LLM, or authenticator TOTP credentials. Recovery-code storage is
 one-way digested and cannot recreate the codes shown during setup.
 
+If `DECRYPT_KEY_FILE` points outside `DATA_DIR`, back up that file separately.
+On restore, run `suchi doctor` before starting the server. Suchi will not
+generate a new key if sealed credentials exist. Restore the original key,
+readable by the service account only (mode `0600` or `0400` on Unix). A
+correct length and permissions do not prove a key belongs to this backup.
+
 `rendered/` is generated state and can be rebuilt. A cleanly stopped database
 does not need its WAL or shared-memory files. An atomic snapshot of a live
 archive must include the database and its WAL together; never copy them at
@@ -142,8 +148,8 @@ filing indexes and pending moves, not every document link.
 
 The restore drill in the manually dispatched `checks` workflow verifies a
 built-in database snapshot, then stops and copies a synthetic archive into a
-fresh directory. After restart it checks database integrity, key preservation,
-original document download, and search. Run it locally with `make build` and
+fresh directory. After restart it checks database integrity, use of a sealed
+credential, original document download, and search. Run it locally with `make build` and
 `bash hack/smoke-restore.sh`. It does not validate an operator's off-host backup
 or external credentials; restore those into a scratch instance periodically.
 

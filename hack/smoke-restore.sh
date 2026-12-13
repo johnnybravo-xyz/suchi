@@ -1,28 +1,41 @@
 #!/usr/bin/env bash
-# Exercise the documented stopped-directory restore, including document bytes.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Exercise a stopped-directory restore of document bytes and sealed credentials.
 # Requires a built SUCHI_BIN, curl, jq, and sqlite3. All state stays under the
 # system temporary directory.
 set -euo pipefail
 
+# Do not inherit a real credential key, API key, proxy, or integration.
+if [[ "${1:-}" != --isolated ]]; then
+    exec env -i PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" SUCHI_BIN="${SUCHI_BIN:-}" \
+        SUCHI_PORT="${SUCHI_PORT:-${PORT:-8765}}" bash "$0" --isolated
+fi
+
 # shellcheck source=hack/bench/lib.sh
 source "$(dirname "$0")/bench/lib.sh"
-SOURCE_DIR=""
+WORK_DIR="$(mktemp -d "$BENCH_TMPDIR/suchi-restore.XXXXXX")"
+BENCH_TMPDIR="$WORK_DIR"
 cleanup() {
     bench_teardown
-    if [ -n "$SOURCE_DIR" ]; then
-        case "$SOURCE_DIR" in
-            "$BENCH_TMPDIR"/suchi-*) rm -rf -- "$SOURCE_DIR" ;;
-            *) echo "refusing unexpected source directory: $SOURCE_DIR" >&2; exit 1 ;;
-        esac
-    fi
+    rm -rf -- "$WORK_DIR"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Bypass config file discovery, including any checkout-local suchi.toml.
+export HOME="$WORK_DIR" TMPDIR="$WORK_DIR" SUCHI_CONFIG="$WORK_DIR/config.toml"
+: > "$SUCHI_CONFIG"
 export BACKUP_INTERVAL=1s BACKUP_KEEP=1
 bench_boot_suchi
 bench_bootstrap_admin
 BASE="http://127.0.0.1:$SUCHI_PORT"
+
+# Store a synthetic key through the real settings API. No model or endpoint
+# is configured, and classification stays disabled throughout the drill.
+curl -fsS "$BASE/api/admin/settings/llm" --cookie "$ADMIN_COOKIES" \
+    -H "Origin: $BASE" -H 'Sec-Fetch-Site: same-origin' -H 'Content-Type: application/json' \
+    -d '{"enabled":false,"api_key":"restore-drill-only"}' \
+    | jq -e '.saved and .active == false' >/dev/null
 
 printf '%s\n' 'RESTOREMARKER verifies original bytes and searchable archive content.' > "$DATA_DIR/restore.txt"
 DOC_ID="$(curl -fsS "$BASE/api/documents/" \
@@ -47,6 +60,8 @@ SNAPSHOT="${snapshots[0]}"
 test "$(sqlite3 "$SNAPSHOT" 'PRAGMA integrity_check')" = ok
 test "$(sqlite3 "$SNAPSHOT" "SELECT count(*) FROM documents WHERE id=$DOC_ID AND content LIKE '%RESTOREMARKER%'")" = 1
 test "$(sqlite3 "$SNAPSHOT" 'PRAGMA user_version')" = "$(sqlite3 "$DATA_DIR/suchi.db" 'PRAGMA user_version')"
+test "$(sqlite3 "$SNAPSHOT" "SELECT count(*) FROM settings WHERE key='llm.api_key_sealed'
+    AND length(json_extract(value_json, '$.ciphertext')) > 0 AND instr(value_json, 'restore-drill-only') = 0")" = 1
 
 SOURCE_DIR="$DATA_DIR"
 DATA_DIR="$(mktemp -d "$BENCH_TMPDIR/suchi-restore.XXXXXX")"
@@ -63,6 +78,10 @@ for ((attempt = 0; attempt < 60; attempt++)); do
     sleep 0.25
 done
 curl -fsS "$BASE/readyz" >/dev/null
+# This masked status resolves and opens the persisted secret with the
+# restored key. A missing, empty or unauthentic ciphertext must fail here.
+curl -fsS "$BASE/api/admin/settings/llm" --cookie "$ADMIN_COOKIES" \
+    | jq -e '.has_api_key == true and .enabled == false and .active == false' >/dev/null
 curl -fsS "$BASE/api/documents/$DOC_ID" \
     -H "Authorization: Token $ADMIN_TOKEN" | jq -e '.content | contains("RESTOREMARKER")' >/dev/null
 curl -fsS "$BASE/download/$DOC_ID?raw=1" \
@@ -70,4 +89,4 @@ curl -fsS "$BASE/download/$DOC_ID?raw=1" \
 cmp "$SOURCE_DIR/restore.txt" "$DATA_DIR/download.txt"
 curl -fsS "$BASE/api/search/?q=RESTOREMARKER" \
     -H "Authorization: Token $ADMIN_TOKEN" | jq -e --argjson id "$DOC_ID" '.results | any(.id == $id)' >/dev/null
-echo 'restore: snapshot integrity, archive integrity, credential key, original download, and search passed'
+echo 'restore: snapshot integrity, archive integrity, sealed credential recovery, original download, and search passed'

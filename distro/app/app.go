@@ -92,6 +92,34 @@ func accountEmailChangeMode(cfg *config.Config, p *pluginapi.Principal) string {
 	return api.EmailChangeModePassword
 }
 
+// HasSealedCredentials reports whether generating a replacement archive key
+// would strand credentials. Used by startup and read-only diagnostics.
+func HasSealedCredentials(ctx context.Context, d *db.DB) (bool, error) {
+	var sealed bool
+	err := d.Read.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM decryption_passwords)
+		    OR EXISTS (SELECT 1 FROM email_accounts WHERE length(sealed_secret) > 0)
+		    OR EXISTS (SELECT 1 FROM local_auth_totp)
+		    OR EXISTS (SELECT 1 FROM settings WHERE key GLOB 'llm.*_sealed')
+	`).Scan(&sealed)
+	return sealed, err
+}
+
+func archiveKey(ctx context.Context, d *db.DB, path string) (*suchicrypto.AEADKey, error) {
+	key, err := suchicrypto.LoadKey(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		return key, err
+	}
+	sealed, err := HasSealedCredentials(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	if sealed {
+		return nil, errors.New("sealed credentials exist; restore the original DECRYPT_KEY_FILE from backup")
+	}
+	return suchicrypto.LoadOrCreateKey(path)
+}
+
 // Run assembles and serves Suchi until ctx is cancelled or startup/serving fails.
 // With no extension options it runs the community application.
 func Run(ctx context.Context, opts Options) error {
@@ -181,8 +209,7 @@ func Run(ctx context.Context, opts Options) error {
 	// Missing optional tools degrade formats without blocking startup.
 	reportToolAvailability(log)
 
-	// Losing this key makes stored document and mailbox passwords unusable.
-	decryptKey, err := suchicrypto.LoadOrCreateKey(cfg.DecryptKeyPath)
+	decryptKey, err := archiveKey(ctx, d, cfg.DecryptKeyPath)
 	if err != nil {
 		log.Error("main.decrypt_key.load", "path", cfg.DecryptKeyPath, "err", err.Error())
 		return fmt.Errorf("main.decrypt_key.load: %w", err)

@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -42,6 +44,60 @@ func TestLoadOrCreateKey_Roundtrip(t *testing.T) {
 	}
 	if !bytes.Equal(got, plaintext) {
 		t.Errorf("roundtrip mismatch: got %q want %q", got, plaintext)
+	}
+}
+
+func TestLoadOrCreateKey_Permissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ACLs are not represented by permission bits")
+	}
+	path := filepath.Join(t.TempDir(), ".decrypt-key")
+	key, err := LoadOrCreateKey(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := key.Seal([]byte("saved password"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []os.FileMode{0o400, 0o440, 0o444, 0o644, 0o660, 0o602} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := LoadOrCreateKey(path)
+		if mode&0o022 != 0 {
+			if err == nil || !strings.Contains(err.Error(), "chmod 600") {
+				t.Fatalf("mode %04o: expected actionable permission error, got %v", mode, err)
+			}
+		} else {
+			if err != nil {
+				t.Fatalf("mode %04o: %v", mode, err)
+			}
+			if got, err := loaded.Open(sealed); err != nil || string(got) != "saved password" {
+				t.Fatalf("mode %04o: could not recover existing secret: %v", mode, err)
+			}
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
+			t.Fatalf("key mode %04o changed: info=%v err=%v", mode, info, err)
+		}
+	}
+}
+
+func TestLoadOrCreateKey_DanglingSecretMount(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks can require elevated privileges")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".decrypt-key")
+	target := filepath.Join(dir, "secret")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadOrCreateKey(path); err == nil {
+		t.Fatal("created a replacement key for an unavailable secret mount")
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("expected no new key at target, got %v", err)
 	}
 }
 

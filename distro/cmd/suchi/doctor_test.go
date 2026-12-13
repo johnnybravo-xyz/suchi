@@ -8,12 +8,15 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/johnnybravo-xyz/suchi/core/archivelock"
 	"github.com/johnnybravo-xyz/suchi/core/config"
+	"github.com/johnnybravo-xyz/suchi/core/crypto"
 	"github.com/johnnybravo-xyz/suchi/core/db"
 	migrations "github.com/johnnybravo-xyz/suchi/core/db/migrations"
 	"github.com/johnnybravo-xyz/suchi/core/settings"
@@ -217,6 +220,82 @@ func TestResolveDoctorDataDirDoesNotReplaceExplicitPath(t *testing.T) {
 	if got != "" || usedFallback || called {
 		t.Fatalf("resolveDoctorDataDir() = (%q, %t, %v), fallback called=%t", got, usedFallback, err, called)
 	}
+}
+
+func TestDoctorCredentialRecoveryAndInactiveRetention(t *testing.T) {
+	if os.Getenv("SUCHI_DOCTOR_HELPER") == "1" {
+		os.Exit(runDoctor(nil))
+	}
+
+	ctx := t.Context()
+	dir := t.TempDir()
+	path := filepath.Join(t.TempDir(), "mounted-key")
+	d, err := db.Open(ctx, filepath.Join(dir, "suchi.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	if err := migrations.Prepare(ctx, d, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Set(ctx, d, settings.KeyBackupIntervalHours, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecWrite(ctx, `
+		INSERT INTO audit_events(ts,actor_kind,action,object_kind,retained) VALUES
+			(1,'server','ordinary','server',0), (1,'server','security','server',1),
+			(unixepoch(),'server','recent','server',0)`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Exercise the real report and exit status without inheriting operator
+	// config, external binaries, or a pinned BACKUP_INTERVAL.
+	report := func(exit int, want ...string) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestDoctorCredentialRecoveryAndInactiveRetention$")
+		cmd.Env = []string{
+			"SUCHI_DOCTOR_HELPER=1", "PUBLIC_URL=http://127.0.0.1:8000",
+			"DATA_DIR=" + dir, "DECRYPT_KEY_FILE=" + path, "AUDIT_RETENTION_DAYS=7",
+		}
+		out, err := cmd.CombinedOutput()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != exit {
+			t.Fatalf("doctor: want exit %d, got %v\n%s", exit, err, out)
+		}
+		for _, text := range want {
+			if !strings.Contains(string(out), text) {
+				t.Errorf("doctor missing %q:\n%s", text, out)
+			}
+		}
+	}
+	report(0, "no sealed credentials", "AUDIT_RETENTION_DAYS=7 inactive", "BACKUP_INTERVAL=0", "non-retained audit rows past the window: 1\n")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("doctor created a key: %v", err)
+	}
+	key, err := crypto.LoadOrCreateKey(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := "synthetic-credential"
+	if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, key, &secret); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(path, 0o444); err != nil {
+			t.Fatal(err)
+		}
+		report(0, "mode 0444", "readable by group or others", "0400")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	report(1, path, "restore the original key", "sealed credentials")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("doctor replaced a missing key: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report(1, path, "length 7", "restore the original key")
 }
 
 func TestOpenDoctorDBReadsBesideRunningServer(t *testing.T) {
