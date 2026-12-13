@@ -20,11 +20,11 @@ Outbound traffic occurs only when an operator configures or uses an integration:
 | Hosted model assistance     | Extracted text and bounded classification context from the document's filing system, including matching automation IDs, question text, and closed answers but not action mappings or destination values; for an authorized archive question, the question, newest complete history pairs within four messages/12 KB, and up to six system/membership/ACL-filtered sources containing title, sensitivity, snippet, and capability-gated accepted fact value/evidence |
 | Operator pre-consume script | Whatever the operator's executable chooses to send |
 
-Hosted LLM use requires an explicit egress acknowledgement. HTTP OCR uses the
-same local-host classification: loopback, private, link-local, `.local`, and
-`.localhost` endpoints need no acknowledgement; every other endpoint requires
-HTTPS and `EXTRACT_EGRESS_ACK=true`. Local endpoints are still network
-destinations chosen by the operator. Suchi rejects OCR redirects.
+Model and HTTP OCR endpoints on loopback, private, link-local, `.local` and
+`.localhost` hosts can use HTTP without acknowledgement. Every other host
+requires HTTPS and separate explicit consent: `LLM_EGRESS_ACK=true` for models
+or `EXTRACT_EGRESS_ACK=true` for OCR. Prefer HTTPS even on a local network.
+Both integrations reject redirects.
 
 Enabling `OCR_ENGINE=http` is instance-wide consent for every OCR-eligible
 document, including documents later marked Confidential or Restricted. Every
@@ -34,7 +34,8 @@ other downstream systems that Suchi cannot inspect. Apply network controls and
 retention terms at that service boundary.
 
 Suchi logs a redacted inventory of its managed egress destinations at boot;
-`suchi doctor` prints the same inventory without credentials or URL paths.
+`suchi doctor` prints the same inventory. It distinguishes configured services
+from on-demand sign-in and catalog actions; a listing is not a connection log.
 HTTP OCR errors and notes contain only bounded status classes, never response
 bodies, endpoint URLs, API keys, source filenames, titles, document IDs, or
 owners. A pre-consume script is not network-isolated and its destinations

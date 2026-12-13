@@ -527,6 +527,34 @@ func TestSaveLLMSettings_RejectsEndpointQuery(t *testing.T) {
 	}
 }
 
+func TestLLMSettingsRequireHTTPSAndConsentForRemoteEndpoints(t *testing.T) {
+	s := &Server{DB: openTestDB(t), LLMTester: func(context.Context, LLMTestConfig) (LLMTestResult, error) {
+		t.Fatal("blocked endpoint reached the connection test")
+		return LLMTestResult{}, nil
+	}}
+	for _, tc := range []struct {
+		body string
+		code string
+	}{
+		{`{"endpoint_url":"http://models.example.test/private","model":"test","egress_ack":true}`, "bad_url"},
+		{`{"endpoint_url":"https://models.example.test/private","model":"test"}`, "egress_ack_required"},
+	} {
+		for _, handler := range []http.HandlerFunc{s.SaveLLMSettings, s.TestLLMSettings} {
+			req := httptest.NewRequest(http.MethodPost, "/api/admin/settings/llm", strings.NewReader(tc.body))
+			req = req.WithContext(auth.WithPrincipal(req.Context(), adminPrincipal(1)))
+			rec := httptest.NewRecorder()
+			handler(rec, req)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.code) || strings.Contains(rec.Body.String(), "/private") {
+				t.Fatalf("%s: status=%d body=%s", tc.body, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	var endpoint string
+	if err := settings.Get(t.Context(), s.DB, settings.KeyLLMEndpointURL, &endpoint); !errors.Is(err, settings.ErrNotFound) {
+		t.Fatalf("blocked endpoint was saved: %q, err=%v", endpoint, err)
+	}
+}
+
 func TestLLMSettingsTest_UsesCandidateWithoutSaving(t *testing.T) {
 	d := openTestDB(t)
 	called := false
@@ -568,9 +596,10 @@ func (e testUpstreamError) UpstreamStatusCode() int { return e.status }
 
 func TestLLMSettingsTest_ExplainsMissingModelWithoutProviderDetails(t *testing.T) {
 	d := openTestDB(t)
+	var logs bytes.Buffer
 	s := &Server{Actions: testActions(t),
 		DB:  d,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Log: slog.New(slog.NewTextHandler(&logs, nil)),
 		LLMTester: func(context.Context, LLMTestConfig) (LLMTestResult, error) {
 			return LLMTestResult{}, testUpstreamError{status: http.StatusNotFound}
 		},
@@ -585,8 +614,8 @@ func TestLLMSettingsTest_ExplainsMissingModelWithoutProviderDetails(t *testing.T
 	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "could not find this model") {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if strings.Contains(rec.Body.String(), "private provider error") {
-		t.Fatalf("provider details leaked: %s", rec.Body.String())
+	if strings.Contains(rec.Body.String(), "private provider error") || strings.Contains(logs.String(), "private provider error") {
+		t.Fatalf("provider details leaked: %s %s", rec.Body.String(), logs.String())
 	}
 }
 

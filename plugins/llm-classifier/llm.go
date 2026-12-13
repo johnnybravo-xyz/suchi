@@ -11,10 +11,8 @@
 // **Privacy posture (design principle 8 + docs/privacy.md):**
 //
 //   - Empty LLM_ENDPOINT_URL means disabled. Stock install stays local-only.
-//   - A non-local endpoint sends OCR text of every ingested document
-//     over the wire to that provider. LLM_EGRESS_ACK=true is REQUIRED
-//     to boot with a non-local endpoint. Missing ack → server refuses
-//     to enable the plugin, logs the reason, keeps running.
+//   - A non-local endpoint requires HTTPS and LLM_EGRESS_ACK=true.
+//     Otherwise the plugin stays off and the server keeps running.
 //   - Every ingested doc that passes through the classifier produces
 //     one INFO log line with the endpoint host — visible in
 //     main.egress.surface + per-doc audit.
@@ -51,7 +49,6 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -76,7 +73,15 @@ const Kind = "post-classify"
 // after a worker starts a job but before it snapshots the runtime config.
 var ErrDisabled = errors.New("llm-classifier: disabled")
 
-var errEgressAckRequired = errors.New("llm-classifier: non-local endpoint requires EgressAck=true")
+// A policy refusal can disable the optional plugin at boot, but must reject
+// a live reload without changing the active configuration.
+type blockedEndpoint struct {
+	host string
+	err  error
+}
+
+func (e *blockedEndpoint) Error() string { return "llm-classifier: " + e.err.Error() }
+func (e *blockedEndpoint) Unwrap() error { return e.err }
 
 type providerHTTPError struct {
 	status   int
@@ -239,9 +244,8 @@ func NewDisabled(log *slog.Logger) *Plugin {
 	}
 }
 
-// New validates cfg + returns (nil, nil) when disabled OR when a
-// non-local endpoint is configured without egress ack. The server
-// keeps booting; the classifier just stays off.
+// New returns (nil, nil) when disabled or when an endpoint is blocked by
+// egress policy. The server keeps booting; the classifier just stays off.
 func New(cfg Config, log *slog.Logger) (*Plugin, error) {
 	log = log.With("component", "llm-classifier")
 	if strings.TrimSpace(cfg.EndpointURL) == "" && cfg.SubscriptionProvider == "" {
@@ -249,27 +253,19 @@ func New(cfg Config, log *slog.Logger) (*Plugin, error) {
 		return nil, nil
 	}
 	rt, err := runtimeFromConfig(cfg)
-	if errors.Is(err, errEgressAckRequired) {
-		// This error is reached only after endpoint validation succeeds.
-		endpointURL := cfg.EndpointURL
-		if cfg.SubscriptionProvider != "" {
-			provider, _ := cfg.Subscriptions.provider(cfg.SubscriptionProvider)
-			endpointURL = provider.endpoint()
-		}
-		endpoint, _ := parseEndpointURL(strings.TrimSpace(endpointURL))
-		log.Warn("llm-classifier.disabled",
-			"reason", "non-local endpoint requires LLM_EGRESS_ACK=true",
-			"host", endpoint.Hostname())
+	var blocked *blockedEndpoint
+	if errors.As(err, &blocked) {
+		log.Warn("llm-classifier.disabled", "reason", blocked.err, "host", blocked.host)
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	if !rt.local {
-		log.Warn("llm-classifier.egress",
+		log.Warn("llm-classifier.egress.configured",
 			"host", rt.host,
 			"model", rt.cfg.Model,
-			"detail", "OCR text of every classified document leaves the box")
+			"detail", "model requests will send document text to this provider")
 	}
 	p := &Plugin{log: log}
 	p.rt.Store(rt)
@@ -311,13 +307,12 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 	if cfg.Model == "" {
 		return nil, errors.New("llm-classifier: model required")
 	}
-	u, err := parseEndpointURL(cfg.EndpointURL)
+	host, local, err := netutil.ValidateLLMEndpoint(cfg.EndpointURL, cfg.EgressAck)
 	if err != nil {
-		return nil, err
-	}
-	local := netutil.IsLocalHost(u.Hostname())
-	if !local && !cfg.EgressAck {
-		return nil, errEgressAckRequired
+		if host != "" {
+			return nil, &blockedEndpoint{host: host, err: err}
+		}
+		return nil, fmt.Errorf("llm-classifier: %w", err)
 	}
 	if cfg.ConfidenceThreshold == 0 {
 		cfg.ConfidenceThreshold = 0.7
@@ -333,7 +328,7 @@ func runtimeFromConfig(cfg Config) (*runtime, error) {
 	}
 	return &runtime{
 		cfg: cfg, client: classifierHTTPClient(cfg.Timeout),
-		host: u.Hostname(), local: local,
+		host: host, local: local,
 	}, nil
 }
 
@@ -495,7 +490,14 @@ func (p *Plugin) doCompletion(ctx context.Context, rt *runtime, body []byte) ([]
 
 	resp, err := rt.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("llm-classifier: POST: %w", err)
+		// net/http includes the full request URL in transport errors.
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, context.DeadlineExceeded
+		}
+		if errors.Is(err, context.Canceled) {
+			return nil, context.Canceled
+		}
+		return nil, errors.New("llm-classifier: provider could not be reached")
 	}
 	defer resp.Body.Close()
 
@@ -1025,15 +1027,4 @@ func cleanResultText(value string, maxRunes int, field string) (string, error) {
 		return "", fmt.Errorf("%s exceeds %d characters", field, maxRunes)
 	}
 	return value, nil
-}
-
-func parseEndpointURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-		return nil, errors.New("llm-classifier: endpoint must be an http(s) base URL without credentials")
-	}
-	if u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("llm-classifier: endpoint base URL cannot contain a query string or fragment")
-	}
-	return u, nil
 }

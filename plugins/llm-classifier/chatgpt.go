@@ -23,6 +23,7 @@ import (
 )
 
 const ChatGPTEndpoint = "https://chatgpt.com/backend-api/codex"
+const ChatGPTAuthURL = "https://auth.openai.com"
 const chatGPTClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
 const chatGPTSecret = "llm.chatgpt_sealed"
 
@@ -56,7 +57,7 @@ type ChatGPTLogin struct {
 }
 
 func NewChatGPTLogin(database *db.DB, key *suchicrypto.AEADKey) *ChatGPTLogin {
-	return &ChatGPTLogin{database: database, key: key, client: classifierHTTPClient(30 * time.Second), authURL: "https://auth.openai.com", pending: make(map[int64]chatGPTDevice)}
+	return &ChatGPTLogin{database: database, key: key, client: classifierHTTPClient(30 * time.Second), authURL: ChatGPTAuthURL, pending: make(map[int64]chatGPTDevice)}
 }
 func (l *ChatGPTLogin) request(ctx context.Context, path, contentType string, body []byte, out any) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.authURL+path, bytes.NewReader(body))

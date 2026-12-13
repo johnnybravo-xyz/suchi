@@ -483,7 +483,7 @@ depth independently of provider configuration; see
 | `LLM_ENDPOINT_URL`                  | e.g. `http://127.0.0.1:11434/v1` for Ollama, or an OpenAI-compatible URL. Unset = classifier disabled.                                                  |
 | `LLM_MODEL`                         | Model identifier passed to the endpoint (e.g. `llama3.1:8b`).                                                                                           |
 | `LLM_API_KEY` or `LLM_API_KEY_FILE` | Optional; blank for local Ollama, required for hosted endpoints.                                                                                        |
-| `LLM_EGRESS_ACK`                    | Must be `true` for non-local endpoints. Loopback, private, link-local, `.local`, and `.localhost` endpoints skip the check.                         |
+| `LLM_EGRESS_ACK`                    | Non-local endpoints require both HTTPS and `true`. Only loopback, private, link-local, `.local`, and `.localhost` endpoints may use HTTP without acknowledgement. |
 | `LLM_CONFIDENCE_THRESHOLD`          | Model metadata and per-date automatic threshold from `0.50` to `0.95`; default `0.70`. Below-threshold results are flagged for review. Automatic application also requires the shared mode and current guards. When configured, it wins over the stored web setting. |
 
 Archive Configuration AEAD-seals API keys before writing them to `settings` and
@@ -571,12 +571,12 @@ variant overrides either config-file variant.
 ## Egress surface
 
 <Note>
-  A stock install makes **zero outbound connections** (principle 8). At boot,
-  suchi logs `main.egress.surface` listing every effective outbound path — OIDC
-  discovery, database-backed IMAP polling, HTTP OCR, and cloud LLM endpoints,
-  including the fixed provider destination for Account subscription
-  (`https://chatgpt.com` for OpenAI ChatGPT). Destinations are redacted to safe origins. `outbound: none` is the
-  safe default; `suchi doctor` reads the same inventory from the current database.
+  A stock install makes no automatic outbound connections. The startup log
+  `main.egress.surface` and `suchi doctor` list redacted destinations, not
+  observed traffic. `configured` covers enabled integrations such as OIDC,
+  IMAP polling, HTTP OCR and model inference. `on-demand` covers optional
+  Microsoft sign-in and ChatGPT login and catalog requests. Microsoft OAuth
+  becomes configured when an enabled mailbox needs token refresh.
 </Note>
 
 See [privacy](/privacy) for the full posture.

@@ -224,6 +224,11 @@ credentials/share bearers from audit.
 Logs/metrics use matched route patterns, propagated outward through request copies.
 [Privacy](/privacy) owns the user-facing egress/data contract.
 
+`core/netutil.ValidateLLMEndpoint` enforces HTTPS and explicit model consent
+outside the local network. Settings save/test, classifier startup and reload,
+and the diagnostic inventory use the same rule. A blocked startup leaves local
+archive operations available; a rejected reload leaves the active model intact.
+
 External OCR has a separate boot-time egress gate. `core/config` accepts one
 full HTTP(S) endpoint without userinfo, query, or fragment; only hosts classified
 by `netutil.IsLocalHost` may use cleartext HTTP. Every other host requires HTTPS

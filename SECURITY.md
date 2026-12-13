@@ -69,8 +69,10 @@ it does not stop another program from sending that public client ID. Device-code
 sign-in should therefore only be completed after the user starts it in Suchi and
 enters the short-lived code shown by that Suchi instance on Microsoft's page.
 
-The built-in egress inventory covers Suchi-managed OIDC, IMAP, Microsoft OAuth,
-webhook, and LLM destinations. An operator-configured pre-consume executable
+The built-in egress inventory distinguishes configured OIDC, IMAP, HTTP OCR
+and model services from on-demand sign-in and model catalog destinations.
+Remote OCR and model services require HTTPS and separate consent.
+An operator-configured pre-consume executable
 runs with the Suchi process's network access and may contact arbitrary hosts;
 restrict host or container egress when that hook must be offline.
 

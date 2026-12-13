@@ -103,6 +103,16 @@ func TestResolveDoctorLLMEndpointRetainsEnvironmentFallbackForEmptySetting(t *te
 	}
 }
 
+func TestDoctorOmitsBlockedRemoteHTTPModel(t *testing.T) {
+	const endpoint = "http://model.example.test/v1"
+	t.Setenv("LLM_ENDPOINT_URL", endpoint)
+	t.Setenv("LLM_EGRESS_ACK", "true")
+	cfg := &config.Config{LLMEndpointURL: endpoint, LLMEgressAck: true}
+	if got := resolveDoctorLLMEndpoint(t.Context(), nil, cfg); got != "" {
+		t.Fatalf("reported a blocked model endpoint: %q", got)
+	}
+}
+
 func TestResolveDoctorSubscriptionEgress(t *testing.T) {
 	ctx := context.Background()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "suchi.db"))

@@ -122,6 +122,44 @@ func TestNewAcceptsNonLocalWithAck(t *testing.T) {
 	}
 }
 
+func TestRemoteHTTPStaysDisabledAndCannotReplaceLocalModel(t *testing.T) {
+	var output bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&output, nil))
+	remote := Config{EndpointURL: "http://models.example.test/private-path", Model: "hosted", APIKey: "private-key", EgressAck: true}
+	if p, err := New(remote, log); err != nil || p != nil {
+		t.Fatalf("blocked endpoint should leave the classifier disabled: plugin=%v err=%v", p, err)
+	}
+	if !strings.Contains(output.String(), "host=models.example.test") || !strings.Contains(output.String(), "HTTPS") ||
+		strings.Contains(output.String(), "private-") {
+		t.Fatalf("expected redacted transport warning: %s", output.String())
+	}
+
+	local := Config{EndpointURL: "http://host.suchi.local:11434/v1", Model: "local"}
+	p, err := New(local, log)
+	if err != nil || !p.Enabled() {
+		t.Fatalf("trusted local HTTP should work without acknowledgement: %v", err)
+	}
+	if err := p.SetConfig(remote); err == nil || !strings.Contains(err.Error(), "HTTPS") || strings.Contains(err.Error(), "private-") {
+		t.Fatalf("expected redacted reload rejection, got %v", err)
+	}
+	if got := p.Config(); got.EndpointURL != local.EndpointURL || got.Model != local.Model {
+		t.Fatal("rejected reload replaced the working local model")
+	}
+}
+
+func TestProviderTransportErrorOmitsEndpointPath(t *testing.T) {
+	p, err := New(Config{EndpointURL: "http://localhost/private-path", Model: "test"}, silentLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = p.Classify(ctx, "title", "text", nil, nil, ClassificationVocabulary{}, nil)
+	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "private-path") {
+		t.Fatalf("expected redacted cancellation, got %v", err)
+	}
+}
+
 func TestProviderLogsOmitEndpointPathsAndQueries(t *testing.T) {
 	const (
 		host        = "models.example.test"
@@ -214,9 +252,12 @@ func TestNewRequiresModel(t *testing.T) {
 func TestNewRejectsMalformedEndpointBases(t *testing.T) {
 	for _, endpoint := range []string{
 		"ftp://localhost/v1",
+		"http://:11434/v1",
 		"http://user:secret@localhost/v1",
 		"http://localhost/v1?api-key=secret",
+		"http://localhost/v1?",
 		"http://localhost/v1#fragment",
+		"http://localhost/v1#",
 		"/v1",
 	} {
 		t.Run(endpoint, func(t *testing.T) {

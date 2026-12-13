@@ -358,18 +358,13 @@ func (s *Server) validateLLMSettings(ctx context.Context, w http.ResponseWriter,
 			s.writeError(w, http.StatusBadRequest, "bad_url", "endpoint_url is too long")
 			return false
 		}
-		u, err := url.Parse(in.EndpointURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-			s.writeError(w, http.StatusBadRequest, "bad_url", "endpoint_url must be an http(s):// URL without credentials")
-			return false
-		}
-		if u.RawQuery != "" || u.Fragment != "" {
-			s.writeError(w, http.StatusBadRequest, "bad_url", "endpoint_url must be a base URL without a query string or fragment")
-			return false
-		}
-		if !netutil.IsLocalHost(u.Host) && !in.EgressAck {
-			s.writeError(w, http.StatusBadRequest, "egress_ack_required",
-				"non-local endpoint - set egress_ack=true to confirm document text will leave the box")
+		if _, _, err := netutil.ValidateLLMEndpoint(in.EndpointURL, in.EgressAck); err != nil {
+			if errors.Is(err, netutil.ErrLLMEgressAckRequired) {
+				s.writeError(w, http.StatusBadRequest, "egress_ack_required",
+					"non-local endpoint - set egress_ack=true to confirm document text will leave the box")
+			} else {
+				s.writeError(w, http.StatusBadRequest, "bad_url", err.Error())
+			}
 			return false
 		}
 	}
@@ -692,12 +687,13 @@ func (s *Server) TestLLMSettings(w http.ResponseWriter, r *http.Request) {
 		ConfidenceThreshold:  confidence,
 	})
 	if err != nil {
+		message := llmTestErrorMessage(err)
 		if s.Log != nil {
 			s.Log.Error("api.response_error", "status", http.StatusBadGateway,
-				"code", "llm_test_failed", "err", err.Error())
+				"code", "llm_test_failed", "err", message)
 		}
 		s.writeJSON(w, http.StatusBadGateway, errBody{
-			Code: "llm_test_failed", Error: llmTestErrorMessage(err),
+			Code: "llm_test_failed", Error: message,
 		})
 		return
 	}

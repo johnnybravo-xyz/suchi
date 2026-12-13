@@ -64,6 +64,9 @@ OCR origin when the ordered engine list selects `http`, and resolves subscriptio
 inference destinations through the shipped provider registry before redacting
 them to origins. This reports active ChatGPT inference even though its stored
 endpoint URL is empty.
+`configured` identifies enabled destinations; `on-demand` identifies optional
+sign-in and model catalog actions, not observed traffic. An enabled Microsoft
+OAuth mailbox makes its token refresh destination configured.
 
 Production build entry points generate the Svelte bundle, verify its source and
 bundle hashes, and compile `core/ui` with the `embedded_ui` build tag. The
@@ -105,7 +108,7 @@ filesystem projection. Existing retry/dead-job handling owns failures; no extra
 scheduler, broker, provider or automation switch is needed.
 
 Local parsing and OCR remain useful without external services. Remote model
-calls require model egress acknowledgement. HTTP OCR is selected only through
+calls require HTTPS and model egress acknowledgement. HTTP OCR is selected only through
 the ordered OCR engine list; non-local endpoints require HTTPS and extraction
 egress acknowledgement. Both reject redirects. Intake and identity have explicit
 configured destinations, never a mandatory Suchi-operated service. MCP calls

@@ -10,16 +10,18 @@ import (
 	"net/url"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/johnnybravo-xyz/suchi/core/config"
 	"github.com/johnnybravo-xyz/suchi/core/db"
 	"github.com/johnnybravo-xyz/suchi/core/emailaccounts"
 	"github.com/johnnybravo-xyz/suchi/core/ingest/emailwatch/oauth"
+	llmclassifier "github.com/johnnybravo-xyz/suchi/plugins/llm-classifier"
 )
 
 // EnumerateEgress is shared by the boot log and doctor so both report the
 // same effective, redacted surface, including integrations saved in SQLite.
+// Configured integrations can run automatically. On-demand destinations
+// require an explicit action. Neither label records a network request.
 func EnumerateEgress(ctx context.Context, d *db.DB, cfg *config.Config, llmEndpointURL string) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
@@ -30,29 +32,32 @@ func EnumerateEgress(ctx context.Context, d *db.DB, cfg *config.Config, llmEndpo
 		}
 	}
 	if cfg.OIDCIssuerURL != "" {
-		add("oidc.discovery " + redactURL(cfg.OIDCIssuerURL, true))
+		add("configured oidc.discovery " + redactURL(cfg.OIDCIssuerURL, true))
 	}
+	microsoft := "on-demand oauth.microsoft "
 	var queryErrs []error
 	accounts, err := emailaccounts.ListEnabled(ctx, d)
 	if err != nil {
 		queryErrs = append(queryErrs, fmt.Errorf("mailboxes: %w", err))
 	} else {
 		for _, account := range accounts {
-			add(fmt.Sprintf("imap %s (%s)", net.JoinHostPort(account.Host, fmt.Sprint(account.Port)), account.Name))
+			add(fmt.Sprintf("configured imap %s (%s)", net.JoinHostPort(account.Host, fmt.Sprint(account.Port)), account.Name))
+			if account.AuthMethod == emailaccounts.AuthXOAuth2 {
+				// An enabled mailbox may refresh its token while polling.
+				microsoft = "configured oauth.microsoft "
+			}
 		}
 	}
-	clientID := strings.TrimSpace(cfg.IngestIMAPOAuthClientIDMicrosoft)
-	if !oauth.UsableClientID(clientID) {
-		clientID = oauth.DefaultClientID
+	if oauth.UsableClientID(cfg.IngestIMAPOAuthClientIDMicrosoft) || oauth.UsableClientID(oauth.DefaultClientID) {
+		add(microsoft + oauth.Authority)
 	}
-	if oauth.UsableClientID(clientID) {
-		add("oauth.microsoft " + oauth.Authority)
-	}
+	add("on-demand chatgpt.login " + redactURL(llmclassifier.ChatGPTAuthURL, false))
+	add("on-demand chatgpt.models " + redactURL(llmclassifier.ChatGPTEndpoint, false))
 	if llmEndpointURL != "" {
-		add("llm-classifier " + redactURL(llmEndpointURL, false))
+		add("configured llm-classifier " + redactURL(llmEndpointURL, false))
 	}
 	if slices.Contains(cfg.OCREngines, "http") && cfg.OCRHTTPURL != "" {
-		add("ocr-http " + redactURL(cfg.OCRHTTPURL, false))
+		add("configured ocr-http " + redactURL(cfg.OCRHTTPURL, false))
 	}
 	sort.Strings(out)
 	return out, errors.Join(queryErrs...)

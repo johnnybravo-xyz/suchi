@@ -41,9 +41,11 @@ Both flows configure a model, confidence threshold, and enabled state. The same
 screen controls local archive matching and its automatic/review thresholds.
 **Automatically apply high-confidence suggestions** is on by default; turn it
 off for review-first behavior. **Save application mode** saves that choice
-independently. A Hosted model still requires explicit acknowledgement that
-document text leaves the machine; the mode does not activate a model or grant
-permission by itself.
+independently. Hosted models require both HTTPS and acknowledgement that
+document text leaves the machine. Acknowledgement cannot enable remote HTTP.
+If upgrading from a remote HTTP URL, switch it to HTTPS and test the
+connection. Suchi skips that model at startup until the URL is corrected;
+local archive features remain available.
 
 API keys are sealed before entering SQLite. Leaving the key field blank keeps
 the stored value; **Clear the stored API key** removes the web-managed value.

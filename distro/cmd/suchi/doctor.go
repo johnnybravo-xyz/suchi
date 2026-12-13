@@ -25,7 +25,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -437,8 +436,7 @@ func resolveDoctorLLMEndpoint(ctx context.Context, d *db.DB, cfg *config.Config)
 	if disabled || endpoint == "" {
 		return ""
 	}
-	u, err := url.Parse(endpoint)
-	if err != nil || (!netutil.IsLocalHost(u.Hostname()) && !ack) {
+	if _, _, err := netutil.ValidateLLMEndpoint(endpoint, ack); err != nil {
 		return ""
 	}
 	return endpoint
