@@ -51,6 +51,9 @@ Sink fan-out still happens only after commit and cannot undo it.
 address syntax. System 1 stays hidden until first prefixed import atomically names
 it or preserves it separately. Codes and document system ownership are immutable;
 names/tree/provenance belong to the system. [JD](/jd) owns presentation/import rules.
+`jd_systems.processing_paused` defaults to false. The [dispatcher](/architecture-runtime)
+checks it when claiming work, so a restart preserves the pause without rewriting
+individual queue entries.
 
 The taxonomy upgrade retains surviving global document IDs and introduces
 AUTOINCREMENT. IDs purged before upgrade have no retained allocation history and

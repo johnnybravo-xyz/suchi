@@ -15,6 +15,8 @@
   import { REVEAL_DELAY_MS, revealLinked } from '../lib/revealLinked.js'
 
   const REVIEW_ENTRY_LIMIT = 100
+  const APPROVAL_LIMIT = 200
+  let fullApprovalPage = $state(false)
   let { notify, onCount, canReviewIntelligence = false, canManageJobs = false } = $props()
   const SUGGESTION_TABS = ['all', 'tags', 'filing', 'fields']
   let tasks = $state([])
@@ -28,12 +30,11 @@
   let busyTasks = $state(new Set())
   let taskErrors = $state({})
   let dateErrors = $state({})
-  // The open tab lives in the URL (?tab=issues) so links can open it directly.
-  const tabFromURL = route.query.get('tab') || ''
-  let approvalFilter = $state(tabFromURL || 'all')
+  const tabFromURL = $derived(route.query.get('tab') || '')
+  const suggestionGroupsOpen = $derived(route.query.get('group') === 'suggestion')
+  let approvalFilter = $derived(tabFromURL || 'all')
   let expandedSuggestionGroups = $state(new Set())
   let expandedReviewContext = $state(new Set())
-  let suggestionGroupsOpen = $state(false)
   // The hovered or focused side of the synchronized queues and its task IDs;
   // the opposite side highlights the same decisions.
   let linkedHover = $state(null)
@@ -76,7 +77,7 @@
     loading = true; err = ''
     try {
       const [wf, jb, facts] = await Promise.all([
-        listTasks({ include: 'approvals', state: 'pending', limit: 200 }),
+        listTasks({ include: 'approvals', state: 'pending', limit: APPROVAL_LIMIT }),
         canManageJobs
           ? listTasks({ include: 'jobs', state: 'dead', limit: 50 })
           : Promise.resolve({ results: [] }),
@@ -87,6 +88,7 @@
       // `include=approvals` skips the classic tasks branch; approval tasks
       // and generic intelligence candidates use their own response fields.
       tasks = wf?.approval_tasks || []
+      fullApprovalPage = tasks.length === APPROVAL_LIMIT
       jobs = jb?.results || jb || []
       intelligence = facts?.results || []
       taskErrors = {}
@@ -102,6 +104,7 @@
       }
     } catch (ex) {
       tasks = []
+      fullApprovalPage = false
       jobs = []
       intelligence = []
       err = reviewFailure(ex)
@@ -444,7 +447,7 @@
   }
 
   async function setSuggestionGroupsOpen(open) {
-    suggestionGroupsOpen = open
+    selectTab(activeTab, open)
     await tick()
     suggestionGroupsToggle?.focus()
   }
@@ -519,9 +522,12 @@
     return count === 0 ? translate("tasks.notRetried") : plural("tasks.retryCount", count)
   }
 
-  function selectTab(id) {
+  function selectTab(id, grouped = suggestionGroupsOpen) {
+    const query = new URLSearchParams()
+    if (id !== 'all') query.set('tab', id)
+    if (grouped) query.set('group', 'suggestion')
+    go(query.size ? `#/tasks?${query}` : '#/tasks', { replace: true })
     approvalFilter = id
-    go(filingHref(id === 'all' ? '#/tasks' : `#/tasks?tab=${id}`), { replace: true })
   }
 
   async function retryAllJobs() {
@@ -596,6 +602,9 @@
     {/snippet}
 
     {#if err}<div class="err approvals-error">{err}</div>{/if}
+    {#if fullApprovalPage && !loading}
+      <p class="batch-note">{translate("dashboard.reviewWindow", { limit: formatNumber(APPROVAL_LIMIT) })}</p>
+    {/if}
 
     {#if loading || hasApprovals}
       <div class="approval-filters" role="group" aria-label={translate("tasks.approvalFilters")}>
@@ -613,6 +622,8 @@
       <div class="review-skeleton">
         {#each Array(4) as _}<div class="approval-loading-row"><div class="skel"></div></div>{/each}
       </div>
+    {:else if !hasApprovals && fullApprovalPage}
+      <p class="filtered-empty"><button class="btn" onclick={load}>{translate("dashboard.checkForMore")}</button></p>
     {:else if !hasApprovals}
       <div class="empty"><Icon name="tasks" size={56} /><b>{translate("tasks.nothingNeedsYou")}</b><span>{translate("tasks.theArchiveIsRunningItself")}</span></div>
     {:else if activeTab === 'dates'}
@@ -1007,7 +1018,8 @@
   .issue-document { max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .approvals-page { width:min(100%,1400px);margin:0 auto }
   .approvals-error { margin:14px 20px 0 }
-  .review-toolbar { display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0 }
+  .batch-note { margin:12px 20px 0;color:var(--muted);font-size:.8rem }
+  .review-toolbar { display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;flex-wrap:wrap }
   .review-toolbar button { flex:none }
   .suggestion-groups-toggle { border-radius:999px }
   /* The divider is an inset shadow the active underline can cover without
@@ -1197,7 +1209,7 @@
 
   @media (max-width:1050px) {
     .review-panes.with-suggestion-groups { grid-template-columns:1fr }
-    .suggestion-review-pane { border-top:1px solid var(--line);border-left:0 }
+    .suggestion-review-pane { grid-row:1;border-bottom:1px solid var(--line);border-left:0 }
     .review-panes.with-suggestion-groups .document-decision {
       grid-template-columns:126px minmax(0,1fr) 148px 96px 68px
     }

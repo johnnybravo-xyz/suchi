@@ -28,7 +28,7 @@ func TestRunDrainsReadyJobsBeforeWaiting(t *testing.T) {
 		initial  int
 		expected int
 	}{
-		{name: "multiple batches", initial: 17, expected: 17},
+		{name: "backlog", initial: 17, expected: 17},
 		{name: "subscriber enqueues next stage", initial: 1, expected: 3},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -97,6 +97,65 @@ func TestRunDrainsReadyJobsBeforeWaiting(t *testing.T) {
 				t.Fatalf("done=%d pending=%d, want %d and one future job", done, pending, test.expected)
 			}
 		})
+	}
+}
+
+func TestProcessingPauseTakesEffectOnNextClaim(t *testing.T) {
+	d := openDB(t)
+	seedJobDocuments(t, d, 1, 2, 3)
+	ctx := t.Context()
+	if _, err := d.ExecWrite(ctx, `
+		INSERT INTO jd_systems(id,code,name,taxonomy,created_at,updated_at) VALUES (2,'S02','Other','jd',0,0);
+		INSERT INTO jobs(id,kind,doc_id,system_id,next_run_at,attempts,created_at,updated_at) VALUES
+			(1,'post-ingest',1,1,1,0,0,0),
+			(2,'post-classify',2,1,2,2,0,0),
+			(3,'post-ingest',3,1,3,0,0,0),
+			(4,'approval:advance',1,1,4,0,0,0),
+			(5,'render',1,1,5,0,0,0),
+			(6,'post-ingest',NULL,2,6,0,0,0),
+			(7,'approval:timeout-sweep',NULL,NULL,7,0,0,0),
+			(8,'post-ingest',1,1,unixepoch()+3600,1,0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	disp := New(d, slog.New(slog.DiscardHandler))
+	claim := func(id int64) row {
+		t.Helper()
+		job, err := disp.claim(ctx)
+		if err != nil || job.ID != id {
+			t.Fatalf("claim: id=%d err=%v, want %d", job.ID, err, id)
+		}
+		return job
+	}
+	running := claim(1)
+	if err := d.WriteTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE jd_systems SET processing_paused=1 WHERE id=1`); err != nil {
+			return err
+		}
+		return Enqueue(ctx, tx, "post-classify", 1, 1, "{}")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	disp.markDone(ctx, running)
+	for _, id := range []int64{4, 5, 6, 7} {
+		disp.markDone(ctx, claim(id))
+	}
+	// A fresh dispatcher must honor the same pause without loading any state.
+	disp = New(d, slog.New(slog.DiscardHandler))
+	if job, err := disp.claim(ctx); err != sql.ErrNoRows {
+		t.Fatalf("while paused: claimed %+v, err=%v", job, err)
+	}
+	if _, err := d.ExecWrite(ctx, `UPDATE jd_systems SET processing_paused=0 WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	retry := claim(2)
+	if retry.Attempts != 2 {
+		t.Fatalf("retry attempts=%d, want 2", retry.Attempts)
+	}
+	disp.markDone(ctx, retry)
+	disp.markDone(ctx, claim(3))
+	disp.markDone(ctx, claim(9))
+	if job, err := disp.claim(ctx); err != sql.ErrNoRows {
+		t.Fatalf("before retry deadline: claimed %+v, err=%v", job, err)
 	}
 }
 

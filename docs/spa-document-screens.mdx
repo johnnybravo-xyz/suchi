@@ -5,6 +5,15 @@ description: "Documents, Trash, Document Detail, versions and links, Views, Cale
 
 Part of the [architecture guides](/architecture); see [Frontend architecture](/spa-architecture) for routing, request lifetimes, and conventions every screen follows.
 
+## Intake and review
+
+`App.svelte` uses `/api/stats/` for the top-bar count and loads
+`ProcessingQueue.svelte` only when opened from the marker, Upload or the
+Omnibox. The panel reads `/api/stats/intake` on open, on relevant counter
+changes or on retry and cancels outstanding reads on close. It adds no timer.
+The pause control writes the selected system's state, not a browser preference.
+`#/tasks?group=suggestion` opens assigned Approvals grouped for review.
+
 ## Documents, Trash, and Document Detail
 
 Search passes a passage selection through the in-memory result set, not the

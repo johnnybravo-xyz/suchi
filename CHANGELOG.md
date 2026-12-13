@@ -6,6 +6,11 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- Open **Processing** beside the search box to see progress by source, review
+  suggestions together or find locked documents. Administrators can pause
+  reading and classification in one filing system without stopping uploads.
+  Mailbox failures and document issues share one **Needs attention** button.
+  Choose the mailbox warning to see the provider error.
 - **Rescan** starts immediately with one OCR language. When several are
   configured and available, choose languages for this run without changing
   the archive's settings.

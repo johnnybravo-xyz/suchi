@@ -121,6 +121,17 @@ different documents/systems may share CAS bytes. Mailbox history preserves the
 observed name/folder after account deletion. Split children/email attachments
 inherit sources; each version records its own upload.
 
+`GET /api/stats/intake` (`core/api/intake_stats.go`) groups live, visible
+versions by their earliest recorded source (`observed_at`, then source ID).
+No intake ledger is needed. The query collapses unfinished or dead post-ingest
+and post-classify jobs and distinct documents with assigned metadata suggestions
+before joining them to the ACL-filtered collection. A job handoff counts once,
+as reading; active work takes precedence over an unresolved failure. Filing,
+locked state and review are independent. Only the open document queue requests
+this breakdown, on entry, relevant [stats](/api) changes or retry.
+Verify with `go test ./core/api -run 'TestIntakeStats|TestStats_Processing'`
+and `cd ui && bun run e2e --grep 'intake '`.
+
 Document Detail derives its display from these rows without new storage
 (`ui/src/lib/documentSources.js`). The **Original** row shows the oldest
 acquisition's file name, with later distinct names folded beneath it. A

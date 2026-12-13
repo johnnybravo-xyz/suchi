@@ -12,7 +12,7 @@
 
   const CHECK_CONCURRENCY = 4
 
-  let { initialFiles = [], onInitialFilesConsumed } = $props()
+  let { initialFiles = [], onInitialFilesConsumed, openQueue } = $props()
   let over = $state(false)
   let queue = $state([])
   let previews = $state([])
@@ -43,7 +43,8 @@
   const uploadingCount = $derived(queue.filter(entry => entry.state === 'uploading').length)
   const acceptedCount = $derived(queue.filter(entry => entry.receipt).length)
   const readyCount = $derived(queue.filter(entry => entry.state === 'ready' || entry.state === 'no_text' || entry.state === 'split').length)
-  const processingCount = $derived(queue.filter(entry => entry.state === 'processing' || entry.state === 'status_unknown').length)
+  const processingCount = $derived(queue.filter(entry => entry.state === 'processing').length)
+  const unknownCount = $derived(queue.filter(entry => entry.state === 'status_unknown').length)
   const failedCount = $derived(queue.filter(entry => entry.state === 'upload_failed' || entry.state === 'processing_failed').length)
   const settledTransfers = $derived(queue.length - waitingCount - uploadingCount)
   const summary = $derived.by(() => {
@@ -57,6 +58,7 @@
     const parts = [translate("uploadBox.valueUploaded", { "acceptedCount": acceptedCount })]
     if (readyCount) parts.push(translate("uploadBox.valueReady", { "readyCount": readyCount }))
     if (processingCount) parts.push(translate("uploadBox.valueProcessing", { "processingCount": processingCount }))
+    if (unknownCount) parts.push(translate("dashboard.statusUnknown", { count: unknownCount }))
     if (failedCount) parts.push(translate("uploadBox.valueFailed", { "failedCount": failedCount }))
     return parts.join(' · ')
   })
@@ -317,6 +319,9 @@
         <span role="status" aria-live="polite" aria-atomic="true">{summary}</span>
       </div>
       <progress max={queue.length} value={settledTransfers} aria-label={summary}></progress>
+      {#if acceptedCount && !waitingCount && !uploadingCount}
+        <button class="btn sm" onclick={openQueue}>{translate("dashboard.trackProcessing")}</button>
+      {/if}
     </section>
   {/if}
 
@@ -417,6 +422,7 @@
   .queue-summary { position:sticky;top:0;z-index:4;display:grid;gap:9px;padding:13px 16px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);box-shadow:var(--shadow) }
   .queue-summary div { display:flex;align-items:baseline;justify-content:space-between;gap:16px }
   .queue-summary span { color:var(--muted);font-size:.82rem;text-align:right }
+  .queue-summary button { justify-self:start }
   progress { width:100%;height:8px;accent-color:var(--accent) }
   .drop.compact { display:flex;align-items:center;justify-content:center;gap:9px;padding:12px 16px }
   .drop-title { margin:12px 0 4px;font-size:1.05rem }

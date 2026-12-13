@@ -64,6 +64,8 @@ export async function listAllTags(firstPage) {
 }
 export const listCorrespondents = () => api.get(`/api/correspondents/${qs({ page_size: 500 })}`)
 
+export const intakeStats = (signal) => api.get('/api/stats/intake', { signal })
+export const setProcessingPaused = (paused) => api.put('/api/processing/', { paused })
 export const listTasks = (params) => api.get(`/api/tasks/${qs(params)}`)
 export const resolveApprovalTask = (id, body) => api.post(`/api/approvals/tasks/${id}/resolve`, body)
 export const retryDeadJob = (id) => api.post(`/api/tasks/${id}/retry`)

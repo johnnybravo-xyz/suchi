@@ -37,6 +37,9 @@ new system. [Permissions](/permissions) explains the server-enforced boundary.
 | **Automations** | Filing/metadata rules; admins can edit, members have read-only access.                           |
 | **Trash**       | Deleted documents, restoration and confirmed permanent deletion.                                |
 
+Open **Processing** beside the search box to see the [document queue](#dashboard-behavior).
+You can also type **Document queue** in the search box and choose the command.
+
 The **Index** lists normal filing areas/categories after a tree is chosen. The
 protected Inbox appears only in its dedicated navigation item. Password-unlocked
 documents show an open-padlock icon in lists and **Password unlocked** in detail.
@@ -127,8 +130,8 @@ menu, for the shortcuts Suchi handles. The Search page offers two example querie
 before the first search. While the archive is empty, the Dashboard's getting-started
 card also links to watched folders and mailboxes (where you can manage them) and
 to phone pairing.
-Unresolved mailbox failures appear as a persistent **mailbox needs attention**
-status in the top bar for administrators and mailbox-capable members. It links
+Administrators and members who manage mailboxes can open the queue beside
+the search box. The mailbox warning links
 directly to the mailbox list, where the full provider error is visible; the
 status disappears after recovery. Confirmations appear beside status markers
 rather than over the page. Filing or refiling a document, and moving documents
@@ -197,13 +200,22 @@ relationship limits, permissions, and Trash/purge behavior.
 
 **Total documents**, **Inbox**, **Approvals** and **Failed jobs** share one status
 request. Loading or unavailable counts show `—`, not zero or a healthy status.
-While documents are still being read or classified, a pulsing **Processing N of M**
-marker sits in the top bar on every page. M is the size of the current run, so it
-starts at the number waiting when you first see the marker and resets once the
-queue is empty; hover for the reading and classifying counts, or select it to list
-those documents (`is:processing`). That list refreshes as each one finishes. Narrow screens show the remaining count. An
-open document that is still processing says so under its title and refreshes once
-the work finishes, keeping any edit in progress.
+
+**Processing** shows how many documents are left. Open it to see reading and
+classification counts, then **View queued documents** for the live list.
+**Needs attention** appears when processing finishes but a mailbox failure,
+locked document, stopped job or approval needs review. A mail icon flags a
+mailbox failure even while processing is active or paused.
+The queue groups all visible versions by first source,
+not just the last upload. A filed document can still be processing.
+**Review changes** opens Approvals grouped by suggestion.
+
+Administrators can choose **Pause queue** for everyone in the selected filing
+system. The current job finishes. New uploads still save, and approvals and
+other filing systems keep working. Reading and classification wait until an
+administrator chooses **Resume queue**, even after a restart.
+
+An open document refreshes when processing finishes, keeping edits in progress.
 **Recently added** shows the seven most recently added visible documents, by
 when Suchi added them; dates in the current year omit the year. For people who
 can see Calendar, **Coming up** lists the next three accepted, exact-day due,

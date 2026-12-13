@@ -114,6 +114,15 @@ suchi import --from /path/to/export \
 The running web app sees imported rows immediately; neither command requires a
 Suchi restart.
 
+Type **Document queue** in the search box, choose the command and look for **Bulk import**.
+It shows the current filing state of all visible versions first acquired by
+import, including earlier runs. Restoring metadata and text does not put every
+imported document through OCR. Use **Inbox** to file unmatched documents
+in bulk. If later processing proposes changes, **Review changes** opens
+grouped [Approvals](/approvals) across the filing system.
+Use the [migration report](#migration-report) for the outcome of one run,
+including entries that did not make it into the archive.
+
 ### Docker Compose
 
 Use a one-shot container so a large export never passes through the browser or

@@ -46,19 +46,16 @@ func TestRunJob_ErrTerminalGoesStraightToDead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows, err := disp.claim(ctx)
+	job, err := disp.claim(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 {
-		t.Fatalf("claim returned %d rows, want 1", len(rows))
-	}
-	disp.runJob(ctx, rows[0])
+	disp.runJob(ctx, job)
 
 	var state string
 	var attempts int
 	if err := d.Read.QueryRow(
-		`SELECT state, attempts FROM jobs WHERE id = ?`, rows[0].ID).Scan(&state, &attempts); err != nil {
+		`SELECT state, attempts FROM jobs WHERE id = ?`, job.ID).Scan(&state, &attempts); err != nil {
 		t.Fatal(err)
 	}
 	if state != "dead" {
@@ -89,16 +86,16 @@ func TestRunJob_RetryableErrorTakesNormalPath(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rows, _ := disp.claim(ctx)
-	if len(rows) != 1 {
-		t.Fatalf("claim returned %d rows, want 1", len(rows))
+	job, err := disp.claim(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	disp.runJob(ctx, rows[0])
+	disp.runJob(ctx, job)
 
 	var state string
 	var attempts int
 	if err := d.Read.QueryRow(
-		`SELECT state, attempts FROM jobs WHERE id = ?`, rows[0].ID).Scan(&state, &attempts); err != nil {
+		`SELECT state, attempts FROM jobs WHERE id = ?`, job.ID).Scan(&state, &attempts); err != nil {
 		t.Fatal(err)
 	}
 	if state != "pending" {

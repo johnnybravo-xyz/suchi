@@ -11,3 +11,6 @@ CREATE TABLE device_folders (
     updated_at    INTEGER NOT NULL,
     PRIMARY KEY (token_id, folder_id)
 ) STRICT;
+
+-- The dispatcher checks the filing system at claim time, not at upload.
+ALTER TABLE jd_systems ADD COLUMN processing_paused INTEGER NOT NULL DEFAULT 0 CHECK (processing_paused IN (0, 1));

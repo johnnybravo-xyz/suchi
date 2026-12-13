@@ -79,7 +79,14 @@ a pinned Bun build stage and copies only generated files into the Go stage.
 ## Durable work and optional integrations
 `core/jobs/jobs.go` owns claims/retries/dead letters for `post-ingest`,
 `post-classify`, `render`, `taxonomy_index`, `approval:advance` and
-`approval:timeout-sweep`. It drains serial ready batches; polling is idle fallback.
+`approval:timeout-sweep`. The serial worker claims one ready job at a time;
+polling is the idle fallback. An administrator can [pause a filing system](/api)
+with `PUT /api/processing/`. `core/api/tasks.go` rechecks the administrator
+inside the writer transaction and changes `jd_systems.processing_paused`.
+The next claim skips that system's `post-ingest` and `post-classify` jobs,
+including retries, without touching their schedules or holding up other
+work. Resume nudges the dispatcher after commit. Verify with
+`go test -race ./core/jobs ./core/api -run TestProcessingPause`.
 A crash can replay completed side effects, so subscribers are idempotent,
 cancellation-aware and keep payload contracts with their owner. Register before
 `Run`; the registry is not dynamically synchronized. Unknown/terminal work becomes

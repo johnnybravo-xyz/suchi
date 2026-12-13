@@ -3880,13 +3880,19 @@ test('surfaces mailbox failures globally and clears them after a successful test
   })
 
   await page.goto('/#/dashboard')
-  const mailboxStatus = page.getByRole('link', { name: '1 mailbox needs attention' })
+  const attention = page.getByRole('button', { name: 'Needs attention', exact: true })
+  await expect(attention).toBeVisible()
+  await attention.click()
+  const queue = page.getByRole('dialog', { name: 'Document queue' })
+  const mailboxStatus = queue.getByRole('link', { name: '1 mailbox needs attention' })
   await expect(mailboxStatus).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(mailboxStatus).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await mailboxStatus.click()
+  await expect(queue).toHaveCount(0)
   await expect(page).toHaveURL(/#\/settings\?tab=archive&section=mail/)
+  await expect(attention).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Email intake' })).toBeVisible()
   await expect(page.getByText(`Mailbox error: ${failure}`, { exact: true })).toBeVisible()
   await expect(page.locator('.mailbox-dot.danger')).toHaveCount(1)
@@ -3897,12 +3903,12 @@ test('surfaces mailbox failures globally and clears them after a successful test
   await expect.poll(() => mailboxTestRequests).toEqual([1])
   await expect(page.getByText(`Mailbox error: ${failure}`, { exact: true })).toHaveCount(0)
   await expect(page.locator('.mailbox-dot.ok')).toHaveCount(1)
-  await expect(mailboxStatus).toHaveCount(0, { timeout: 7_000 })
+  await expect(attention).toHaveCount(0, { timeout: 7_000 })
 
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Email intake' })).toBeVisible()
   await expect(page.locator('.mailbox-dot.ok')).toHaveCount(1)
-  await expect(page.getByRole('link', { name: /mailbox.*needs attention/ })).toHaveCount(0)
+  await expect(attention).toHaveCount(0)
 })
 
 test('shows every acquisition place and groups the original file facts', async ({ page }) => {
@@ -6461,7 +6467,7 @@ test('keeps document and suggestion queues synchronized and responsive', async (
     expect(paneBoxes[1].width).toBeLessThanOrEqual(401)
   } else {
     expect(paneBoxes[0].x).toBe(paneBoxes[1].x)
-    expect(paneBoxes[0].y).toBeLessThan(paneBoxes[1].y)
+    expect(paneBoxes[1].y).toBeLessThan(paneBoxes[0].y)
   }
   if (testInfo.project.name === 'desktop') {
     await expect(documentPane.locator('.decision-source').first()).not.toBeVisible()
@@ -9021,7 +9027,7 @@ test('refreshes a processing document once archive status reports finished work'
   await page.goto('/#/doc/42')
   const note = page.getByRole('status').filter({ hasText: 'Still processing.' })
   await expect(note).toBeVisible()
-  await expect(page.locator('.processing-ribbon')).toHaveAttribute('href', '#/documents?q=is%3Aprocessing')
+  await expect(page.getByRole('button', { name: 'Processing · 1 left' })).toBeVisible()
 
   options.processingReading = 0
   options.documentDetails[42].document = { processing: false, title: 'Electricity bill March 2026', content: 'Electricity bill' }

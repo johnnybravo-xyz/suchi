@@ -21,6 +21,9 @@
   const dead = $derived(st?.dead_jobs ?? 0)
 
   const total = $derived(st?.documents_total ?? null)
+  const admin = $derived(session.user?.role === 'admin')
+  const processing = $derived((st?.processing_reading ?? 0) + (st?.processing_classifying ?? 0))
+  const processingHref = documentListHash({ q: 'is:processing version:all' })
   const dashboardViewLimit = 4
   let views = $state([])
   let viewsLoading = $state(true)
@@ -69,8 +72,19 @@
         alternatives: otherWaysIn,
       }
     }
-    if (total === 1 && (inboxCount > 0 || pending > 0 || dead > 0)) {
-      if (pending > 0) {
+    if (total === 1) {
+      if (st.processing_attention || (processing && st.processing_paused)) return null
+      if (processing > 0) {
+        return {
+          step: translate("dashboard.step3Of3"),
+          icon: 'zap',
+          title: translate("dashboard.processingFirst"),
+          body: translate("dashboard.processingFirstHelp"),
+          action: translate("dashboard.viewProcessing"),
+          href: processingHref,
+        }
+      }
+      if (st.pending_approvals > 0) {
         return {
           step: translate("dashboard.step3Of3"),
           icon: 'tasks',
@@ -93,14 +107,6 @@
           action: translate("dashboard.openInbox"),
           href: '#/inbox',
         }
-      }
-      return {
-        step: translate("dashboard.step3Of3"),
-        icon: 'zap',
-        title: translate("dashboard.finishProcessingYourFirstDocument"),
-        body: translate("dashboard.processingStoppedBeforeTheDocumentWasReadyOpen"),
-        action: translate("dashboard.openProcessingIssues"),
-        href: '#/tasks',
       }
     }
     return null
@@ -218,8 +224,8 @@
   </a>
   <a class="metric card" href={filingHref("#/inbox")} class:attn={inboxCount > 0}>
     <span class="m-label"><Icon name="inbox" size={14} /> {translate("dashboard.inbox")}</span>
-    <span class="m-value">{inboxCategory ? inboxCount : '—'}</span>
-    <span class="m-sub">{inboxCategory
+    <span class="m-value">{inboxCategory && st ? inboxCount : '—'}</span>
+    <span class="m-sub">{inboxCategory && st
       ? (inboxCount > 0 ? translate("dashboard.waitingToBeFiled") : translate("dashboard.everythingIsFiled"))
       : (taxonomyLoaded ? (taxonomyError || translate("dashboard.inboxUnavailable")) : translate("dashboard.loadingArchiveStructure"))}</span>
   </a>
@@ -228,10 +234,12 @@
     <span class="m-value">{st ? pending : '—'}</span>
     <span class="m-sub">{st ? (pending > 0 ? translate("dashboard.waitingOnYou") : translate("dashboard.nonePending")) : (statsError || translate("dashboard.loadingArchiveStatus"))}</span>
   </a>
-  <a class="metric card" href={filingHref(dead > 0 ? "#/tasks?tab=issues" : "#/tasks")} class:bad={dead > 0}>
-    <span class="m-label"><Icon name="zap" size={14} /> {translate("dashboard.failedJobs")}</span>
-    <span class="m-value">{st ? dead : '—'}</span>
-    <span class="m-sub">{st ? (dead > 0 ? translate("dashboard.deadLetteredNeedsAttention") : translate("dashboard.pipelineHealthy")) : (statsError || translate("dashboard.loadingArchiveStatus"))}</span>
+  <a class="metric card" href={filingHref(admin ? (dead > 0 ? "#/tasks?tab=issues" : "#/tasks") : processingHref)} class:bad={dead > 0}>
+    <span class="m-label"><Icon name="zap" size={14} /> {translate(admin ? "dashboard.failedJobs" : "dashboard.processing")}</span>
+    <span class="m-value">{st ? (admin ? dead : processing) : '—'}</span>
+    <span class="m-sub">{!st ? (statsError || translate("dashboard.loadingArchiveStatus"))
+      : !admin ? translate("dashboard.readingOrClassifying")
+      : dead > 0 ? translate("dashboard.deadLetteredNeedsAttention") : translate("dashboard.pipelineHealthy")}</span>
   </a>
 </div>
 
@@ -323,3 +331,4 @@
     {/if}
   </div>
 </div>
+

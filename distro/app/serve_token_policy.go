@@ -67,6 +67,7 @@ func tokenRouteScopes() map[string]string {
 		"GET /api/jd/systems":                     auth.ScopeDocumentsRead,
 		"GET /api/jd/resolve":                     auth.ScopeDocumentsRead,
 		"GET /api/stats/":                         auth.ScopeDocumentsRead,
+		"GET /api/stats/intake":                   auth.ScopeDocumentsRead,
 
 		// Document mutations. Global administration, account/profile management,
 		// credential vaults, and profiling endpoints remain

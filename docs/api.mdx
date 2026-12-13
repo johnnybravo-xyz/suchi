@@ -2201,11 +2201,34 @@ members see `0`. `ingested_7d` counts live documents created in the last 7 days 
 useful for a sparkline; not a filing-date metric.
 `processing_reading` counts visible live documents whose extraction or OCR
 (`post-ingest`) is pending or running, including retries; `processing_classifying`
-counts those waiting on the optional model step (`post-classify`). Both drop to `0`
-once that work finishes or is dead-lettered. A visible browser tab polls this
-endpoint every 15 seconds, or every 5 seconds while processing is active; hidden
-tabs stop polling and refresh when shown again. Mailbox actions request an
-immediate refresh.
+counts those waiting on the optional model step (`post-classify`) but not
+also waiting for extraction. Counts include paused work and drop to `0`
+once that work finishes or is dead-lettered. `processing_paused` reports the
+selected filing system's pause state. `processing_attention` is true for a
+visible live document that needs a password or has a stopped processing job
+without an active replacement. A visible browser tab polls every 15 seconds,
+or every 5 seconds while the queue is active and not paused. Hidden tabs
+refresh when shown again. Mailbox actions request an immediate refresh.
+
+### `PUT /api/processing/`
+
+Administrator session only. Select the filing system as for `/api/stats/`.
+Send `{"paused":true}` to pause or `{"paused":false}` to resume. The response
+is **200** with the resulting state in the same format. A missing or non-boolean
+value returns **400**. Repeating the same request has no additional effect.
+
+The current job can finish. New reading and classification work, including
+retries, stays pending until resumed. Uploads, approvals, other kinds of jobs
+and other filing systems continue. The pause survives a restart.
+
+### `GET /api/stats/intake`
+
+Requires `documents:read`. Returns `sources` grouped by first recorded source:
+`upload`, `api`, `companion_app`, `watched_folder`, `mailbox`, `import` or
+`unknown`. Each row gives `source`, `documents` (all visible live versions),
+`inbox`, `with_suggestions` (documents with assigned open or claimed metadata
+suggestions), `encrypted`, `reading`, `classifying` and `stopped`. Only the
+last three counts are mutually exclusive, in that priority order.
 
 ### `GET /api/events/`
 

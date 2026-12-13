@@ -27,7 +27,7 @@ const (
 	stableLineage    = "stable-v1"
 	finalBetaLineage = "final-beta-schema-3"
 
-	stableFingerprint               = "c50aa304ca4f54a2e9f473c2ac80e77f325f18a4a2cbbd5c147dbbb04cc97a69"
+	stableFingerprint               = "507dcb075f4ba2ee7d59569b5922e9c061c12b29e6fe744fceb1e6e4098494a4"
 	preIdentityStableFingerprint    = "5d6ac98308eb644b030092178792a46f36e6f8f5041411f020ed2dcf216f46c2"
 	betaOneFingerprint              = "68089660de648a4fcc136bcefc105edc5d29dc4de59dad482124914ea626fb2b"
 	betaTwoFingerprint              = "a341b731c93a7270e3440a18f58911df80b2289bf44cd3baeecff4a2b2b0071c"

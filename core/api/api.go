@@ -309,6 +309,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks/", s.ListTasks)
 	mux.HandleFunc("POST /api/tasks/{id}/retry", s.RetryDeadJob)
 	mux.HandleFunc("POST /api/tasks/{id}/dismiss", s.DismissDeadJob)
+	mux.HandleFunc("PUT /api/processing/{$}", s.putProcessing)
 
 	// Public-demo state (unauthenticated on purpose — see demo.go).
 	mux.HandleFunc("GET /api/demo/mode", s.GetDemoMode)
@@ -478,6 +479,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// Dashboard one-shot counters. Replaces four page_size=1 list
 	// probes with one index-backed query set.
 	mux.HandleFunc("GET /api/stats/", s.GetStats)
+	mux.HandleFunc("GET /api/stats/intake", s.intakeStats)
 
 	// User profile — whoami + patch self + avatar. whoami used to
 	// live in main.go as a hand-formatted JSON literal; it's a proper

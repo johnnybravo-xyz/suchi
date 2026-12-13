@@ -179,29 +179,19 @@ input, select, textarea { font: inherit; color: inherit; }
   .research-ribbon { padding-inline: 9px; }
   .research-ribbon-label { display: none; }
 }
-.mailbox-error-ribbon {
-  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px;
-  padding: 8px 11px 8px 9px;
-  border: 1px solid color-mix(in srgb, var(--danger) 32%, var(--line)); border-radius: 8px;
-  background: var(--danger-soft); color: var(--danger);
-  font-size: .7rem; font-weight: 700; white-space: nowrap; text-decoration: none;
-}
-.mailbox-error-ribbon:hover { border-color: var(--danger); color: var(--ink); }
-.mailbox-error-ribbon-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }
-.mailbox-error-ribbon-count { display: none; }
-@media (max-width: 1100px) {
-  .mailbox-error-ribbon-label { display: none; }
-  .mailbox-error-ribbon-count { display: inline; }
-}
 
 .processing-ribbon {
   display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px;
   padding: 8px 11px 8px 9px;
   border: 1px solid var(--line-strong); border-radius: 8px;
   background: var(--surface); color: var(--muted);
-  font-size: .7rem; font-weight: 700; white-space: nowrap; text-decoration: none;
+  min-height: var(--toolbar-control-height); font-size: .76rem; font-weight: 550; white-space: nowrap;
 }
-.processing-ribbon:hover { border-color: var(--accent); color: var(--accent); }
+.processing-ribbon > .ico:last-child { transform: rotate(90deg); }
+.processing-ribbon[aria-expanded=true] > .ico:last-child { transform: rotate(-90deg); }
+.processing-ribbon.paused { background: var(--warn-soft); color: var(--warn); }
+.processing-ribbon.mailboxIssue { background: var(--danger-soft); color: var(--danger); }
+.processing-ribbon:hover, .processing-ribbon[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
 .processing-ribbon-dot {
   width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
   animation: processing-pulse 1.2s ease-in-out infinite;
@@ -247,7 +237,6 @@ input, select, textarea { font: inherit; color: inherit; }
   .topbar-upload { padding: 8px 11px; }
   .topbar-upload span { display: none; }
   .research-ribbon { padding: 8px; }
-  .mailbox-error-ribbon { padding: 8px; }
   .content { padding: 16px 14px 32px; }
   .irow.hoverable .document-row-link > .pill { display: none; }
 }

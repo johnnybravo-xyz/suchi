@@ -16,7 +16,6 @@ import (
 
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 	"github.com/johnnybravo-xyz/suchi/core/authz"
-	"github.com/johnnybravo-xyz/suchi/core/jd"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/postingest"
 )
 
@@ -37,6 +36,8 @@ type StatsResponse struct {
 	// extraction/OCR, classifying covers the optional model step.
 	ProcessingReading     int64 `json:"processing_reading"`
 	ProcessingClassifying int64 `json:"processing_classifying"`
+	ProcessingPaused      bool  `json:"processing_paused"`
+	ProcessingAttention   bool  `json:"processing_attention"`
 }
 
 // GetStats serves GET /api/stats/. Requires documents:read.
@@ -77,28 +78,35 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 
 	var out StatsResponse
 
-	inbox, _ := jd.InboxCategoryID(ctx, s.DB, systemID)
-	out.InboxCategoryID = inbox
-
 	// System entry and document ACLs constrain every counter, including admins.
-	docWhere := "d.trashed_at IS NULL"
-	trashWhere := "d.trashed_at IS NOT NULL"
-	weekWhere := "d.trashed_at IS NULL AND d.created_at >= unixepoch('now', '-7 days')"
-	inboxWhere := "d.jd_category_id = ? AND d.trashed_at IS NULL"
+	vf, docArgs := documentVisibilityWhere(ctx, p, groups)
+	docWhere := "d.trashed_at IS NULL AND " + vf
+	trashWhere := "d.trashed_at IS NOT NULL AND " + vf
+	weekWhere := "d.created_at >= unixepoch('now', '-7 days') AND " + docWhere
+	inboxWhere := "d.jd_category_id = ? AND " + docWhere
 
-	var (
-		docArgs, trashArgs, weekArgs []any
-		inboxArgs                    = []any{inbox}
-	)
-	vf, vargs := documentVisibilityWhere(ctx, p, groups)
-	docWhere += " AND " + vf
-	trashWhere += " AND " + vf
-	weekWhere += " AND " + vf
-	inboxWhere += " AND " + vf
-	docArgs = append(docArgs, vargs...)
-	trashArgs = append(trashArgs, vargs...)
-	weekArgs = append(weekArgs, vargs...)
-	inboxArgs = append(inboxArgs, vargs...)
+	// Start with the sparse encrypted and dead-job indexes, not the whole
+	// archive. As in intake, active pipeline work outranks a stopped job.
+	args := []any{postingest.Kind, postingest.PostClassifyKind, postingest.Kind, postingest.PostClassifyKind}
+	args = append(args, docArgs...)
+	if err := s.DB.Read.QueryRowContext(ctx, `
+		SELECT COALESCE(inbox_category_id, 0), processing_paused, EXISTS (
+			SELECT 1 FROM (
+				SELECT id FROM documents WHERE encryption_state = 'encrypted'
+				UNION ALL
+				SELECT j.doc_id FROM jobs j
+				WHERE j.state = 'dead' AND j.kind IN (?, ?)
+				  AND NOT EXISTS (
+				      SELECT 1 FROM jobs active WHERE active.doc_id = j.doc_id
+				        AND active.state IN ('pending', 'running') AND active.kind IN (?, ?)
+				  )
+			) attention CROSS JOIN documents d ON d.id = attention.id
+			WHERE `+docWhere+`
+		) FROM jd_systems WHERE id = ?`, append(args, systemID)...,
+	).Scan(&out.InboxCategoryID, &out.ProcessingPaused, &out.ProcessingAttention); err != nil {
+		s.serverErr(w, "stats.system", err)
+		return
+	}
 
 	if err := scanCount(ctx, s.DB.Read,
 		"SELECT COUNT(*) FROM documents d WHERE "+docWhere, docArgs, &out.DocumentsTotal); err != nil {
@@ -106,32 +114,36 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := scanCount(ctx, s.DB.Read,
-		"SELECT COUNT(*) FROM documents d WHERE "+trashWhere, trashArgs, &out.TrashCount); err != nil {
+		"SELECT COUNT(*) FROM documents d WHERE "+trashWhere, docArgs, &out.TrashCount); err != nil {
 		s.serverErr(w, "stats.trash", err)
 		return
 	}
 	if err := scanCount(ctx, s.DB.Read,
-		"SELECT COUNT(*) FROM documents d WHERE "+weekWhere, weekArgs, &out.Ingested7d); err != nil {
+		"SELECT COUNT(*) FROM documents d WHERE "+weekWhere, docArgs, &out.Ingested7d); err != nil {
 		s.serverErr(w, "stats.ingested_7d", err)
 		return
 	}
-	if inbox > 0 {
+	if out.InboxCategoryID > 0 {
+		inboxArgs := append([]any{out.InboxCategoryID}, docArgs...)
 		if err := scanCount(ctx, s.DB.Read,
 			"SELECT COUNT(*) FROM documents d WHERE "+inboxWhere, inboxArgs, &out.InboxCount); err != nil {
 			s.serverErr(w, "stats.inbox", err)
 			return
 		}
 	}
+	// The classifier can be queued before the reading job settles. Count
+	// that handoff once, as reading, just like the intake breakdown.
+	var processing int64
 	if err := s.DB.Read.QueryRowContext(ctx, `
-		SELECT COUNT(DISTINCT CASE WHEN j.kind = ? THEN d.id END),
-		       COUNT(DISTINCT CASE WHEN j.kind = ? THEN d.id END)
+		SELECT COUNT(DISTINCT CASE WHEN j.kind = ? THEN d.id END), COUNT(DISTINCT d.id)
 		FROM jobs j JOIN documents d ON d.id = j.doc_id
 		WHERE j.state IN ('pending', 'running') AND j.kind IN (?, ?) AND `+docWhere,
-		append([]any{postingest.Kind, postingest.PostClassifyKind, postingest.Kind, postingest.PostClassifyKind}, docArgs...)...,
-	).Scan(&out.ProcessingReading, &out.ProcessingClassifying); err != nil {
+		append([]any{postingest.Kind, postingest.Kind, postingest.PostClassifyKind}, docArgs...)...,
+	).Scan(&out.ProcessingReading, &processing); err != nil {
 		s.serverErr(w, "stats.processing", err)
 		return
 	}
+	out.ProcessingClassifying = processing - out.ProcessingReading
 
 	pendingApprovals, err := s.countVisibleApprovalTasks(ctx, p.UserID, p.Role, "open", "claimed")
 	if err != nil {

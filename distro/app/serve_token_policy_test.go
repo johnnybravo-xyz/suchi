@@ -75,6 +75,7 @@ func TestTokenPolicyProtectsDocumentAndAccountHandlers(t *testing.T) {
 		{name: "events token cannot list filing systems", method: "GET", path: "/api/jd/systems", scope: auth.ScopeEventsRead, role: "member", kind: "token", userID: 2, want: 403},
 		{name: "read token reaches address validation", method: "GET", path: "/api/jd/resolve?address=invalid", scope: auth.ScopeDocumentsRead, role: "member", kind: "token", userID: 2, want: 400},
 		{name: "admin read token cannot manage membership", method: "GET", path: "/api/admin/jd/systems/S01/members", scope: auth.ScopeDocumentsRead, role: "admin", kind: "token", userID: 1, want: 403},
+		{name: "admin token cannot pause processing", method: "PUT", path: "/api/processing/", body: `{"paused":true}`, scope: auth.ScopeDocumentsWrite, role: "admin", kind: "token", userID: 1, want: 403},
 		{name: "scope does not replace document ACL", method: "GET", path: "/api/documents/1", scope: auth.ScopeDocumentsRead, role: "member", kind: "token", userID: 3, want: 404},
 		{name: "admin read token cannot create account", method: "POST", path: "/api/admin/users", body: `{"email":"blocked@example.test","password":"test-password-123","role":"admin"}`, scope: auth.ScopeDocumentsRead, role: "admin", kind: "token", userID: 1, want: 403},
 		{name: "admin session can create account", method: "POST", path: "/api/admin/users", body: `{"email":"allowed@example.test","password":"test-password-123","role":"admin"}`, role: "admin", kind: "user", userID: 1, want: 201},

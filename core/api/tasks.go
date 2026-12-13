@@ -208,6 +208,64 @@ func parseTaskFilters(r *http.Request) (taskFilters, error) {
 	return filters, nil
 }
 
+// putProcessing changes eligibility at claim time, leaving running jobs,
+// new uploads and retry schedules alone.
+func (s *Server) putProcessing(w http.ResponseWriter, r *http.Request) {
+	p := s.requireAdmin(w, r)
+	if p == nil {
+		return
+	}
+	systemID, ok := s.requireSystem(w, r, p)
+	if !ok {
+		return
+	}
+	var body struct {
+		Paused *bool `json:"paused"`
+	}
+	if err := decodeJSON(r, &body); err != nil || body.Paused == nil {
+		s.writeError(w, http.StatusBadRequest, "bad_json", "paused must be a boolean")
+		return
+	}
+	ctx := r.Context()
+	paused := *body.Paused
+	var changed int64
+	err := s.DB.WriteTx(ctx, func(tx *sql.Tx) error {
+		current, err := s.currentWriterPrincipal(ctx, tx, p, systemID)
+		if err != nil {
+			return err
+		}
+		if current.Role != "admin" {
+			return errSystemUnavailable
+		}
+		result, err := tx.ExecContext(ctx, `
+			UPDATE jd_systems SET processing_paused = ?, updated_at = unixepoch()
+			WHERE id = ? AND processing_paused <> ?`, paused, systemID, paused)
+		if err != nil {
+			return err
+		}
+		changed, err = result.RowsAffected()
+		return err
+	})
+	if errors.Is(err, errSystemUnavailable) {
+		s.writeError(w, http.StatusForbidden, "forbidden", "admin role required")
+		return
+	}
+	if err != nil {
+		s.serverErr(w, "processing.update", err)
+		return
+	}
+	if changed != 0 {
+		if !paused && s.Jobs != nil {
+			s.Jobs.Nudge()
+		}
+		audit.Log(ctx, s.DB, s.Log, audit.Event{
+			SystemID: systemID, Actor: p, Action: "processing.update", ObjectKind: "system", ObjectID: systemID,
+			After: map[string]any{"paused": paused},
+		})
+	}
+	s.writeJSON(w, http.StatusOK, body)
+}
+
 // RetryDeadJob moves one dead outbox row back to pending. Reusing the row
 // preserves its identity while resetting the retry budget after an operator
 // has corrected the underlying configuration.

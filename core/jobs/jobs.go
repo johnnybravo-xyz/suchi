@@ -201,15 +201,13 @@ func (d *Dispatcher) Run(ctx context.Context) {
 			nextPrune = now.Add(donePruneInterval)
 		}
 
-		batch, err := d.claim(ctx)
-		if err != nil && !errors.Is(err, context.Canceled) {
-			d.log.Error("jobs.poll.error", "err", err.Error())
-		}
-		if err == nil && len(batch) > 0 {
-			for _, job := range batch {
-				d.runJob(ctx, job)
-			}
+		job, err := d.claim(ctx)
+		if err == nil {
+			d.runJob(ctx, job)
 			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, context.Canceled) {
+			d.log.Error("jobs.poll.error", "err", err.Error())
 		}
 
 		// Polling is only an idle fallback; queued and follow-up work runs now.
@@ -264,39 +262,29 @@ type row struct {
 	Attempts int
 }
 
-// claim atomically flips a batch of pending jobs to running and returns them.
-// The small batch bounds how many rows can wait behind the serial dispatcher.
-func (d *Dispatcher) claim(ctx context.Context) ([]row, error) {
-	const batch = 8
-	var out []row
+// Claim only the job the serial worker can start now. A pause committed
+// during its handler must apply to the very next claim, including retries.
+// The two document kinds are owned by postingest, which imports jobs.
+func (d *Dispatcher) claim(ctx context.Context) (row, error) {
+	var r row
 	err := d.db.WriteTx(ctx, func(tx *sql.Tx) error {
-		q, err := tx.QueryContext(ctx, `
+		return tx.QueryRowContext(ctx, `
 			UPDATE jobs
-			   SET state = 'running',
-			       updated_at = unixepoch()
-			 WHERE id IN (
-			     SELECT id FROM jobs
-			      WHERE state = 'pending'
-				       AND next_run_at <= unixepoch()
-			      ORDER BY next_run_at
-			      LIMIT ?
+			   SET state = 'running', updated_at = unixepoch()
+			 WHERE id = (
+			     SELECT id FROM jobs INDEXED BY jobs_ready
+			      WHERE state = 'pending' AND next_run_at <= unixepoch()
+			        AND (kind NOT IN ('post-ingest', 'post-classify') OR NOT EXISTS (
+			            SELECT 1 FROM jd_systems
+			            WHERE id = jobs.system_id AND processing_paused
+			        ))
+			      ORDER BY next_run_at, id
+			      LIMIT 1
 			 )
 			RETURNING id, kind, doc_id, system_id, payload, attempts
-		`, batch)
-		if err != nil {
-			return err
-		}
-		defer q.Close()
-		for q.Next() {
-			var r row
-			if err := q.Scan(&r.ID, &r.Kind, &r.DocID, &r.SystemID, &r.Payload, &r.Attempts); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return q.Err()
+		`).Scan(&r.ID, &r.Kind, &r.DocID, &r.SystemID, &r.Payload, &r.Attempts)
 	})
-	return out, err
+	return r, err
 }
 
 func (d *Dispatcher) runJob(ctx context.Context, r row) {

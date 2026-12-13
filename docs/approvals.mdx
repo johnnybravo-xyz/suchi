@@ -28,6 +28,14 @@ decision.
 
 ### Reviewing suggestions
 
+Open **Processing** or **Needs attention** beside the search box. The document
+queue shows how many visible documents have suggestions assigned to you.
+A document with three suggested changes counts once here, but each change
+is a separate decision in Approvals. Dates and workflow decisions do not count
+as metadata suggestions. **Review changes** opens
+`#/tasks?group=suggestion` with groups already visible. The address keeps
+the grouping and selected tab across reloads.
+
 The **Approvals** screen uses the same centered workspace card as Automations,
 Calendar, and Views. Its header keeps the page description, refresh action, and
 **Show suggestion groups** control together. Tabs below it show one kind of
@@ -64,8 +72,13 @@ each document number stays visible.
 
 On wide screens the suggestion tabs fit the window: the header, tabs and both
 captions stay in place while each projection scrolls on its own. On narrower
-screens the sidecar stacks after the document table and the page scrolls as
-one.
+screens the groups come first so you can review them without scrolling past
+the document table. The page scrolls as one.
+
+Approvals loads up to 200 recent workflow and metadata decisions at a time.
+A group action applies only to the decisions in the loaded group, not to
+unseen documents elsewhere in the archive. Choose **Refresh** after reviewing
+a full set to bring in more decisions.
 
 Applying or dismissing a decision updates both views immediately, and the item
 fades out of both at once (instantly when reduced motion is requested). While

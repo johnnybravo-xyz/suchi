@@ -249,6 +249,91 @@ func TestStats_DeadJobsAdminOnly(t *testing.T) {
 	}
 }
 
+func TestProcessingPausePerSystem(t *testing.T) {
+	s, mux := newSystemsBoundaryServer(t)
+	seedSystemsBoundary(t, s)
+	const path = "/api/processing/?system=S02"
+	admin := adminPrincipal(1)
+	member := memberPrincipal(6)
+	check := func(paused bool) {
+		t.Helper()
+		code, selected := doStatsPath(t, s, "/api/stats/?system=S02", member)
+		if code != 200 || selected.ProcessingPaused != paused {
+			t.Fatalf("S02 member: status=%d paused=%t, want 200/%t", code, selected.ProcessingPaused, paused)
+		}
+		code, other := doStats(t, s, admin)
+		if code != 200 || other.ProcessingPaused {
+			t.Fatalf("default system: status=%d paused=%t, want 200/false", code, other.ProcessingPaused)
+		}
+	}
+	check(false)
+	for _, tc := range []struct {
+		path, body string
+		p          *pluginapi.Principal
+		status     int
+	}{
+		{path, `{"paused":true}`, nil, 401},
+		{path, `{"paused":true}`, member, 403},
+		{path, `{"paused":true}`, adminPrincipal(6), 403}, // stale role
+		{"/api/processing/?system=S99", `{"paused":true}`, admin, 404},
+		{path, `{}`, admin, 400},
+		{path, `{"paused":null}`, admin, 400},
+		{path, `{"paused":"true"}`, admin, 400},
+		{path, `{"paused":true,"system":"S01"}`, admin, 400},
+	} {
+		w := systemsBoundaryRequest(mux, "PUT", tc.path, tc.body, tc.p)
+		if w.Code != tc.status {
+			t.Fatalf("PUT %s %s as %+v: status=%d body=%s, want %d", tc.path, tc.body, tc.p, w.Code, w.Body, tc.status)
+		}
+	}
+	check(false)
+	for _, paused := range []bool{true, true, false} {
+		body := `{"paused":false}`
+		if paused {
+			body = `{"paused":true}`
+		}
+		w := systemsBoundaryRequest(mux, "PUT", path, body, admin)
+		var out struct {
+			Paused *bool `json:"paused"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Paused == nil || *out.Paused != paused {
+			t.Fatalf("PUT %s: status=%d body=%s", body, w.Code, w.Body)
+		}
+		check(paused)
+	}
+}
+
+func TestStats_ProcessingAttentionOnlyForVisibleLiveDocuments(t *testing.T) {
+	s, _ := newSystemsBoundaryServer(t)
+	seedSystemsBoundary(t, s)
+	member := memberPrincipal(5)
+	check := func(want bool) {
+		t.Helper()
+		code, stats := doStats(t, s, member)
+		if code != 200 || stats.ProcessingAttention != want {
+			t.Fatalf("status=%d attention=%t, want 200/%t", code, stats.ProcessingAttention, want)
+		}
+	}
+	check(true) // 101 is encrypted.
+	if _, err := s.DB.ExecWrite(t.Context(), `
+		UPDATE documents SET encryption_state='decrypted' WHERE id=101;
+		UPDATE documents SET encryption_state='encrypted' WHERE id IN (102,104);
+		INSERT INTO jobs(system_id,doc_id,kind,state,next_run_at,created_at,updated_at) VALUES
+			(1,102,'post-ingest','dead',0,0,0),
+			(1,104,'post-ingest','dead',0,0,0),
+			(2,201,'post-ingest','dead',0,0,0),
+			(1,101,'render','dead',0,0,0),
+			(1,103,'post-classify','dead',0,0,0),
+			(1,103,'post-ingest','pending',0,0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	check(false) // Hidden, trashed, foreign, unrelated or still processing.
+	if _, err := s.DB.ExecWrite(t.Context(), `UPDATE jobs SET state='done' WHERE doc_id=103 AND state='pending'`); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}
+
 func TestStats_ProcessingCountsVisibleUnfinishedDocuments(t *testing.T) {
 	s := newStatsServer(t)
 	now := time.Now().Unix()
@@ -263,6 +348,7 @@ func TestStats_ProcessingCountsVisibleUnfinishedDocuments(t *testing.T) {
 		UPDATE users SET role = 'member' WHERE id IN (2, 3);
 		INSERT INTO jobs(system_id, doc_id, kind, state, next_run_at, created_at, updated_at)
 		VALUES (1, ?, 'post-ingest', 'running', 0, 0, 0),
+		       (1, ?, 'post-classify', 'pending', 0, 0, 0),
 		       (1, ?, 'post-ingest', 'pending', 0, 0, 0),
 		       (1, ?, 'post-ingest', 'pending', 0, 0, 0),
 		       (1, ?, 'post-ingest', 'done', 0, 0, 0),
@@ -271,7 +357,7 @@ func TestStats_ProcessingCountsVisibleUnfinishedDocuments(t *testing.T) {
 		       (1, ?, 'render', 'pending', 0, 0, 0),
 		       (1, ?, 'post-ingest', 'pending', 0, 0, 0),
 		       (1, ?, 'post-ingest', 'pending', 0, 0, 0)
-	`, reading, retrying, retrying, classifying, classifying, finished, finished, trashed, hidden); err != nil {
+	`, reading, reading, retrying, retrying, classifying, classifying, finished, finished, trashed, hidden); err != nil {
 		t.Fatal(err)
 	}
 
