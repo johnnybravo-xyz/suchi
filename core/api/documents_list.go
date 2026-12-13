@@ -93,40 +93,23 @@ var listOrderingAllow = map[string]string{
 	"-title":      "d.title DESC, d.id DESC",
 }
 
-// ListDocuments serves GET /api/documents/. Wired in api.go.
-func (s *Server) ListDocuments(w http.ResponseWriter, r *http.Request) {
-	if !auth.RequireScope(w, r, auth.ScopeDocumentsRead) {
-		return
-	}
+// documentListWhere keeps the document list and saved View projections on
+// identical query, Trash, permission and version semantics before pagination.
+func (s *Server) documentListWhere(w http.ResponseWriter, r *http.Request, scope documentScope, trashed bool) (string, []any, bool) {
 	p := auth.FromContext(r.Context())
-	if _, ok := s.requireSystem(w, r, p); !ok {
-		return
-	}
-	q := r.URL.Query()
-
-	where := []string{}
-	args := []any{}
-	scope, err := documentScopeFromQuery(q)
-	if err != nil {
-		if scopeErr, ok := err.(*documentScopeError); ok {
-			s.writeError(w, http.StatusBadRequest, scopeErr.Code, scopeErr.Message)
-			return
-		}
-		s.serverErr(w, "docs.list.parse_scope", err)
-		return
-	}
+	var where []string
+	var args []any
 	queryPlan, err := s.compileQuery(r.Context(), scope.Query)
 	if err != nil {
 		if !s.writeQueryError(w, "docs.list", scope.Query, err) {
 			s.serverErr(w, "docs.list.compile_query", err)
 		}
-		return
+		return "", nil, false
 	}
 
 	// The route defaults to live documents unless either the legacy
 	// trashed toggle or the shared query language chooses trash state.
-	trashed := q.Get("trashed")
-	if trashed == "1" || trashed == "true" {
+	if trashed {
 		where = append(where, "d.trashed_at IS NOT NULL")
 	} else if !queryPlan.HasTrashFilter {
 		where = append(where, "d.trashed_at IS NULL")
@@ -134,31 +117,22 @@ func (s *Server) ListDocuments(w http.ResponseWriter, r *http.Request) {
 
 	versionMode, err := resolveDocumentVersionMode(
 		scope, queryPlan,
-		len(scope.DocumentIDs) > 0 || trashed == "1" || trashed == "true" || queryPlan.SelectsTrash,
+		len(scope.DocumentIDs) > 0 || trashed || queryPlan.SelectsTrash,
 	)
 	if err != nil {
 		scopeErr := err.(*documentScopeError)
 		s.writeError(w, http.StatusBadRequest, scopeErr.Code, scopeErr.Message)
-		return
+		return "", nil, false
 	}
 
 	where, args = appendDocumentScopePredicates(r.Context(), where, args, scope, p)
 
 	where, args = appendQueryPredicates(where, args, queryPlan)
-	if v := q.Get("split_origin_id"); v != "" {
-		id, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || id <= 0 {
-			s.writeError(w, http.StatusBadRequest, "bad_split_origin_id", "split_origin_id must be a positive integer")
-			return
-		}
-		where = append(where, "d.split_origin_id = ?")
-		args = append(args, id)
-	}
 
 	frag, vargs, groups, err := s.collectionVisibilityWithGroups(r.Context(), p)
 	if err != nil {
 		s.serverErr(w, "docs.list.visibility", err)
-		return
+		return "", nil, false
 	}
 	where = append(where, frag)
 	args = append(args, vargs...)
@@ -169,7 +143,42 @@ func (s *Server) ListDocuments(w http.ResponseWriter, r *http.Request) {
 		args = append(args, versionArgs...)
 	}
 
-	whereSQL := strings.Join(where, " AND ")
+	return strings.Join(where, " AND "), args, true
+}
+
+// ListDocuments serves GET /api/documents/. Wired in api.go.
+func (s *Server) ListDocuments(w http.ResponseWriter, r *http.Request) {
+	if !auth.RequireScope(w, r, auth.ScopeDocumentsRead) {
+		return
+	}
+	p := auth.FromContext(r.Context())
+	if _, ok := s.requireSystem(w, r, p); !ok {
+		return
+	}
+	q := r.URL.Query()
+	scope, err := documentScopeFromQuery(q)
+	if err != nil {
+		if scopeErr, ok := err.(*documentScopeError); ok {
+			s.writeError(w, http.StatusBadRequest, scopeErr.Code, scopeErr.Message)
+			return
+		}
+		s.serverErr(w, "docs.list.parse_scope", err)
+		return
+	}
+	trashed := q.Get("trashed")
+	whereSQL, args, ok := s.documentListWhere(w, r, scope, trashed == "1" || trashed == "true")
+	if !ok {
+		return
+	}
+	if v := q.Get("split_origin_id"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			s.writeError(w, http.StatusBadRequest, "bad_split_origin_id", "split_origin_id must be a positive integer")
+			return
+		}
+		whereSQL += " AND d.split_origin_id = ?"
+		args = append(args, id)
+	}
 
 	// Ordering.
 	ordering := q.Get("ordering")

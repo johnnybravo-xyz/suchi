@@ -4,7 +4,7 @@
   import { scopedHash as filingHref } from '../lib/systems.svelte.js'
   import { onDestroy } from 'svelte'
   import { listIntelligence, listSavedViews } from '../lib/api.js'
-  import { documentListHash, parseSavedViewFilters } from '../lib/documentFilters.js'
+  import { documentListHash, parseSavedViewFilters, savedViewHash } from '../lib/documentFilters.js'
   import { formatDate, formatDaysAway, formatNumber, plural, sensDot } from '../lib/format.js'
   import { addDays, daysUntil, formatIntelligenceDate, intelligenceRoleLabel, localISODate, upcomingDates } from '../lib/intelligence.js'
   import { session } from '../lib/session.svelte.js'
@@ -165,6 +165,7 @@
   }
 
   function filterSummary(f) {
+    if (f.coverage) return translate('views.coverageRange', f.coverage)
     const parts = []
     if (f.q) parts.push(`“${f.q}”`)
     if (f.tags__id__in) parts.push('tag')
@@ -308,7 +309,7 @@
     {:else if views.length}
       <div class="views">
         {#each views as v (v.id)}
-          <a class="card view" href={filingHref(documentListHash(v.filters))}>
+          <a class="card view" href={filingHref(savedViewHash(v))}>
             <span class="view-name">{v.name}</span>
             <span class="m-sub mono" style="font-size:.68rem">{filterSummary(v.filters)}</span>
           </a>

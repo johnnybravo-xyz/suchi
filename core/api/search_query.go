@@ -63,7 +63,7 @@ func (r apiQueryResolver) Resolve(ctx context.Context, filter, value string) ([]
 	case "tag":
 		query = `SELECT id, name FROM tags WHERE system_id = ? AND lower(name) = lower(?) ORDER BY name LIMIT 8`
 		args = []any{r.systemID, value}
-	case "from":
+	case "from", "sender":
 		query = `SELECT id, name FROM correspondents WHERE system_id = ? AND lower(name) = lower(?) ORDER BY name LIMIT 8`
 		args = []any{r.systemID, value}
 	case "has-field":
@@ -229,7 +229,7 @@ func (s *Server) queryCompletions(ctx context.Context, raw string, limit int) ([
 			LIMIT ?`
 	case "tag":
 		query = `SELECT id, name, name FROM tags WHERE system_id = ? AND lower(name) LIKE lower(?) ESCAPE '\' ORDER BY name LIMIT ?`
-	case "from":
+	case "from", "sender":
 		query = `SELECT id, name, name FROM correspondents WHERE system_id = ? AND lower(name) LIKE lower(?) ESCAPE '\' ORDER BY name LIMIT ?`
 	case "has-field", "field":
 		query = `SELECT id, name, name FROM custom_fields WHERE system_id = ? AND lower(name) LIKE lower(?) ESCAPE '\' ORDER BY name LIMIT ?`

@@ -1554,12 +1554,30 @@ limits, completion, and `bad_query` errors.
 back to bounded taxonomy-prefix suggestions. See
 [Search architecture: Query completion and autocomplete](/search#query-completion-and-autocomplete).
 
+### `GET /api/saved_views/{id}/coverage`
+
+With `documents:read`, choose a visible View, `year=1000` through `9999` and
+`basis=document`, `any` or a [date role](/document-dates). Returns `months`
+(twelve distinct-document counts from January through December) and `unknown`
+(documents with no usable month across all years). Document dates use UTC
+creation times distinct from recorded intake; other choices use accepted dates
+with month or day precision. The View's filters, version rules and the reader's
+document access still apply.
+
+Pass `month=1` through `12` or `month=unknown` to list that bucket instead:
+`results` contains document `id` and `title`, with `has_more` and standard
+`page` and `page_size` parameters (default 20, maximum 100).
+
 ### Saved-view query validation
 
 `POST /api/saved_views/` and `PATCH /api/saved_views/{id}` accept
 `filter_json` as a JSON-encoded object string up to 2 KiB. Supported keys are
 `q`, `tags__id__in`, `correspondents__id__in`, `jd_category_id`,
-`sensitivity`, `ordering`, and `document_ids`.
+`sensitivity`, `ordering`, `version`, `document_ids` and `coverage`.
+`coverage` is an optional display window, for example
+`{"from":"2025-12","to":"2026-02","basis":"issued"}`. Use inclusive,
+ordered `YYYY-MM` months and the same date basis as the coverage endpoint.
+It does not filter out undated documents or change ordinary list results.
 Each user's name uniqueness and 50-view limit apply within the selected system.
 Sharing a View does not share system membership or bypass document ACLs.
 

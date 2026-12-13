@@ -3261,6 +3261,101 @@ test('stores new saved views as one canonical query', async ({ page }) => {
   })
 })
 
+test('prepares a missing-document view before the first payslip arrives', async ({ page }) => {
+  await mockAPI(page)
+  for (const [path, id] of [['tags', 7], ['correspondents', 9]]) {
+    await page.route(`**/api/${path}/`, route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      if (route.request().postDataJSON().name === 'Taken') {
+        return route.fulfill({ status: 409, json: { code: 'conflict', error: 'Name already in use' } })
+      }
+      return route.fulfill({ status: 201, json: { id } })
+    })
+  }
+  await page.goto('/#/views')
+  await page.getByRole('button', { name: 'Create a missing-document view' }).click()
+  await page.getByLabel('View name').fill('Loan application')
+  await page.getByLabel('First month').fill('2031-01')
+  await page.getByLabel('Last month').fill('2031-06')
+  const save = page.getByRole('button', { name: 'Save view' })
+  const tag = page.getByLabel('Document type or tag')
+  await tag.selectOption({ label: 'Create tag' })
+  const name = page.getByLabel('New tag name')
+  await expect(name).toBeFocused()
+  await name.fill('Taken')
+  await name.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('Name already in use')
+  await expect(save).toBeDisabled()
+  await name.fill(' Payslip ')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(tag).toHaveValue('7')
+  await tag.selectOption({ label: 'Create tag' })
+  await page.keyboard.press('Escape')
+  await expect(tag).toBeFocused()
+  await expect(tag).toHaveValue('7')
+
+  const sender = page.getByLabel('Sender', { exact: true })
+  await sender.selectOption({ label: 'Create correspondent' })
+  const employer = page.getByLabel('New correspondent name')
+  await employer.fill('Orchard Works')
+  await employer.press('Enter')
+  await expect(sender).toHaveValue('Orchard Works')
+  await expect(page.getByText('Matches 0 documents', { exact: false })).toBeVisible()
+  const request = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/saved_views/')
+  await save.click()
+  expect(JSON.parse((await request).postDataJSON().filter_json)).toEqual({
+    tags__id__in: [7], q: 'sender:"Orchard Works"',
+    coverage: { from: '2031-01', to: '2031-06', basis: 'issued' },
+  })
+})
+
+test('checks missing documents by sender, type and month range across years', async ({ page }) => {
+  const savedViews = []
+  await mockAPI(page, { savedViews, userRole: 'member', capabilities: ['share_views'],
+    tags: [{ id: 7, name: 'Invoice' }], correspondents: [{ id: 9, name: 'Acme "East"' }] })
+  await page.route('**/api/saved_views/', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    savedViews.push({ ...route.request().postDataJSON(), id: 31 })
+    return route.fulfill({ json: { id: 31 }, status: 201 })
+  })
+  await page.route('**/api/saved_views/31/coverage?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    const months = Array(12).fill(0)
+    if (params.get('year') === '2025' && params.get('basis') === 'service') months[11] = 2
+    return route.fulfill({ json: { months, unknown: 1 } })
+  })
+  await page.goto('/#/views')
+  await page.getByRole('button', { name: 'Create a missing-document view' }).click()
+  await page.getByLabel('View name').fill('Quarterly audit')
+  await expect(page.getByRole('option', { name: /^Create (tag|correspondent)$/ })).toHaveCount(0)
+  await page.getByLabel('Document type or tag').selectOption('7')
+  await page.getByLabel('Sender', { exact: true }).selectOption({ label: 'Acme "East"' })
+  await page.getByLabel('First month').fill('2025-12')
+  await page.getByLabel('Last month').fill('2025-11')
+  const save = page.getByRole('button', { name: 'Save view' })
+  await expect(save).toBeDisabled()
+  await page.getByLabel('Last month').fill('2026-02')
+  await page.getByLabel('Date basis').selectOption('service')
+  await save.click()
+  await expect(page.getByRole('button', { name: 'Dec 2' })).toBeVisible()
+  expect(JSON.parse(savedViews[0].filter_json)).toEqual({
+    q: 'sender:"Acme \\"East\\""',
+    tags__id__in: [7],
+    coverage: { from: '2025-12', to: '2026-02', basis: 'service' },
+  })
+  await expect(page.getByRole('button', { name: 'Nov 0' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Next year' }).click()
+  await expect(page.getByRole('button', { name: 'Jan 0' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Feb 0' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Mar 0' })).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Dec 2' })).toBeVisible()
+  await page.getByRole('button', { name: 'Edit Quarterly audit' }).click()
+  await expect(page.getByLabel('Sender', { exact: true })).toHaveValue('Acme "East"')
+  await expect(page.getByLabel('Document type or tag')).toHaveValue('7')
+  await expect(page.getByLabel('Last month')).toHaveValue('2026-02')
+})
+
 test('reopens custom-field presence views and keeps browser navigation stable', async ({ page }) => {
   const query = 'type:invoice -has-field:"Payment receipt"'
   await mockAPI(page, {

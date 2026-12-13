@@ -18,6 +18,12 @@ Documents and Ask your documents. It applies inside the authorized document SQL,
 so counts, pages, retrieval candidates, and cited sources cannot broaden beyond
 the visible scope.
 
+`core/api/saved_view_coverage.go` loads an owned or shared View and uses the
+Documents list predicates before counting distinct documents by month or
+paging their IDs and titles. The projection reads source timestamps or
+accepted Calendar metadata locally, without persisting a schedule or inferring
+periods. See [Monthly coverage](/query-language#monthly-coverage).
+
 ## Automations and ask questions
 
 Local matching proposes unresolved metadata for review before deterministic

@@ -78,13 +78,13 @@
   async function loadViews() {
     const scope = captureScope()
     try {
-      const [{ listSavedViews }, { documentListHash, parseSavedViewFilters }] = await Promise.all([
+      const [{ listSavedViews }, { savedViewHash }] = await Promise.all([
         import('./api.js'), import('./documentFilters.js'),
       ])
       const res = await listSavedViews({ include: 'shared' })
       if (!open || !scopeCurrent(scope)) return
       views = (res?.results || res || []).map(view => ({
-        id: view.id, name: view.name, href: scopedHash(documentListHash(parseSavedViewFilters(view.filter_json))),
+        id: view.id, name: view.name, href: scopedHash(savedViewHash(view)),
       }))
     } catch {
       views = []

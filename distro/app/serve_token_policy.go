@@ -58,6 +58,7 @@ func tokenRouteScopes() map[string]string {
 		"GET /api/intelligence/":                  auth.ScopeDocumentsRead,
 		"GET /api/languages/":                     auth.ScopeDocumentsRead,
 		"GET /api/saved_views/":                   auth.ScopeDocumentsRead,
+		"GET /api/saved_views/{id}/coverage":      auth.ScopeDocumentsRead,
 		"GET /api/trash/":                         auth.ScopeDocumentsRead,
 		"GET /api/share_links/":                   auth.ScopeDocumentsRead,
 		"GET /api/approvals/definitions/{slug}":   auth.ScopeDocumentsRead,

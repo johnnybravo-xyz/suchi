@@ -5,7 +5,7 @@
 export function documentListHash(filters = {}) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
-    if (value === '' || value == null) continue
+    if (key === 'coverage' || value === '' || value == null) continue
     params.set(key === 'jd_category_id' ? 'jd' : key, String(value))
   }
   const query = params.toString()
@@ -19,6 +19,11 @@ export function parseSavedViewFilters(raw = '{}') {
   } catch {
     return {}
   }
+}
+
+export function savedViewHash(view) {
+  const filters = view.filters ?? parseSavedViewFilters(view.filter_json)
+  return filters.coverage ? `#/views?coverage=${view.id}` : documentListHash(filters)
 }
 
 function quotedQueryValue(value) {
@@ -54,6 +59,7 @@ export function extractFieldPresence(query = '') {
 export function canonicalSavedViewQuery(draft, { tags = [], correspondents = [], categories = [] } = {}) {
   const parts = []
   const text = String(draft?.q || '').trim()
+  if (draft?.sender) parts.push(`sender:${quotedQueryValue(draft.sender)}`)
   if (text) parts.push(text)
 
   const tag = tags.find((item) => String(item.id) === String(draft?.tag))

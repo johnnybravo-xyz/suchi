@@ -98,6 +98,7 @@ var filterNames = []string{
 	"jd",
 	"tag",
 	"from",
+	"sender",
 	"sensitivity",
 	"lang",
 	"title",

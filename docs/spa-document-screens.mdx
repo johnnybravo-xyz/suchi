@@ -175,10 +175,13 @@ canonical rich query. The saved contract remains `filters.q`, so Documents
 navigation, copied hashes, and Back/Forward need no second state channel.
 Saved-view lists do not issue per-view document requests.
 Filter vocabularies load only after the editor opens; until then, list summaries
-use the saved query and generic filter labels. The editor debounces the
-visibility-scoped document list endpoint for its one live match count. A count
-failure stays local and never hides or broadens a saved view. Verify the surface
-with the saved-view cases in `ui/tests/setup.spec.js`.
+use the saved query and generic filter labels. Administrators can add a tag or
+correspondent through the same metadata endpoints as Settings. Creation saves
+the entry immediately and selects it in the draft; it does not save the View.
+The editor debounces requests to the visibility-scoped document list endpoint
+for its live match count. A count failure stays local and never hides or
+broadens a saved view. Verify the surface with the saved-view cases in
+`ui/tests/setup.spec.js`.
 
 Above the single-column breakpoint, `DocumentDetail.svelte` consumes the
 available content height, fixes the preview and detail sidebar to the same
@@ -197,6 +200,15 @@ the adjacent grouped feed without a request.
 and `precision=day`; exact-day and all-dates agendas page by 500.
 `lib/intelligence.js` preserves precision, so partial dates never populate day
 cells. [Document dates](/document-dates) owns review/display behavior.
+
+Views mounts `ViewCoverage.svelte` only on request. It loads a year of counts
+for the selected View and date basis, then one page of matching documents on
+selection. The server applies the View and visibility rules before aggregation;
+the browser never downloads the full result set to count it.
+The missing-document starter uses the ordinary editor. A saved `coverage`
+window opens `#/views?coverage=<id>` from the Dashboard, Views or Omnibox.
+Only the displayed year is requested. Type tags retain their IDs; `sender:`
+matches the named correspondent only in the sender role.
 
 Calendar exports use `lib/calendarExport.js` for explicitly requested, reviewed
 exact-day `.ics` files: escape text, fold UTF-8 lines, preserve stable event IDs,

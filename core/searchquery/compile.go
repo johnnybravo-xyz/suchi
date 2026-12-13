@@ -220,17 +220,15 @@ func compileFilter(clause ResolvedClause) Predicate {
 			SQL:  "EXISTS (SELECT 1 FROM document_tags sq_dt WHERE sq_dt.document_id = d.id AND sq_dt.tag_id = ?)",
 			Args: []any{clause.ID},
 		}
-	case "from":
+	case "from", "sender":
+		match := "EXISTS (SELECT 1 FROM document_correspondents sq_dc WHERE sq_dc.document_id = d.id AND sq_dc.correspondent_id = ?"
+		if clause.Filter == "sender" {
+			match += " AND sq_dc.role = 'sender'"
+		}
 		if clause.Negated {
-			return Predicate{
-				SQL:  "NOT EXISTS (SELECT 1 FROM document_correspondents sq_dc WHERE sq_dc.document_id = d.id AND sq_dc.correspondent_id = ?)",
-				Args: []any{clause.ID},
-			}
+			match = "NOT " + match
 		}
-		return Predicate{
-			SQL:  "EXISTS (SELECT 1 FROM document_correspondents sq_dc WHERE sq_dc.document_id = d.id AND sq_dc.correspondent_id = ?)",
-			Args: []any{clause.ID},
-		}
+		return Predicate{SQL: match + ")", Args: []any{clause.ID}}
 	case "field":
 		return compileCustomField(clause)
 	case "asn":

@@ -364,6 +364,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 
 	// Saved views (per-user filter+display presets).
 	mux.HandleFunc("GET /api/saved_views/", s.ListSavedViews)
+	mux.HandleFunc("GET /api/saved_views/{id}/coverage", s.savedViewCoverage)
 	mux.HandleFunc("POST /api/saved_views/", s.CreateSavedView)
 	mux.HandleFunc("PATCH /api/saved_views/{id}", s.UpdateSavedView)
 	mux.HandleFunc("DELETE /api/saved_views/{id}", s.DeleteSavedView)

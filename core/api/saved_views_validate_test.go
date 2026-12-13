@@ -21,6 +21,7 @@ func TestValidateFilterJSON_Allowed(t *testing.T) {
 		`{"jd_category_id":"42","sensitivity":"confidential"}`,
 		`{"document_ids":[17,28,39]}`,
 		`{"version":"older"}`,
+		`{"coverage":{"from":"2025-12","to":"2026-01","basis":"issued"}}`,
 	}
 	for _, c := range cases {
 		if _, err := NormalizeSavedViewFilterJSON(c); err != nil {
@@ -44,6 +45,9 @@ func TestValidateFilterJSON_Rejects(t *testing.T) {
 		{`{"document_ids":"1,2"}`, "document-ids-string"},
 		{`{"document_ids":[0,2]}`, "document-ids-zero"},
 		{`{"version":"newest"}`, "version"},
+		{`{"coverage":{"from":"2026-03","to":"2026-02","basis":"issued"}}`, "reversed coverage"},
+		{`{"coverage":{"from":"2026-13","to":"2027-02","basis":"issued"}}`, "invalid month"},
+		{`{"coverage":{"from":"2026-01","to":"2026-02","basis":"paid"}}`, "invalid date basis"},
 	}
 	for _, tc := range cases {
 		if _, err := NormalizeSavedViewFilterJSON(tc.in); err == nil {

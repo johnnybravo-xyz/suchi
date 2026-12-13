@@ -6,6 +6,10 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- **Views > Create a missing-document view** saves a monthly check by document
+  type, sender and date range. Administrators can create tags and correspondents
+  in the View before any documents arrive. See undated matches separately.
+  Use `sender:` in Search to exclude documents where the person was only a recipient.
 - In **Add to calendar**, choose a reminder on the day, up to 90 days
   beforehand, or none. Calendar and document details use the same options.
 - **OCR and backups** lists local language packs, flags missing selections and

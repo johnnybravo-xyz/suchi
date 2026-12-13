@@ -412,6 +412,7 @@ var savedViewAllowedKeys = map[string]bool{
 	"ordering":               true,
 	"document_ids":           true,
 	"version":                true,
+	"coverage":               true,
 }
 
 // NormalizeSavedViewFilterJSON validates the transitional flat shape and
@@ -432,6 +433,19 @@ func NormalizeSavedViewFilterJSON(raw string) (string, error) {
 	for key, value := range filter {
 		if !savedViewAllowedKeys[key] {
 			return "", &savedViewFilterError{message: "unknown filter key: " + key}
+		}
+		if key == "coverage" {
+			// Display bounds, not document filters: keep undated matches available.
+			window, _ := value.(map[string]any)
+			from, _ := window["from"].(string)
+			to, _ := window["to"].(string)
+			basis, _ := window["basis"].(string)
+			_, startErr := time.Parse("2006-01", from)
+			_, endErr := time.Parse("2006-01", to)
+			if len(window) != 3 || startErr != nil || endErr != nil || from < "1000-01" || from > to || !validCoverageBasis(basis) {
+				return "", &savedViewFilterError{message: "coverage requires ordered YYYY-MM months from and to, and a date basis"}
+			}
+			continue
 		}
 		switch typed := value.(type) {
 		case string, json.Number, bool, nil:

@@ -1,28 +1,30 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script>
   import { t as translate } from "../lib/i18n.svelte.js";
-  import { onDestroy } from 'svelte'
+  import { onDestroy, tick } from 'svelte'
+  import { session } from '../lib/session.svelte.js'
   import { scopedHash as filingHref } from '../lib/systems.svelte.js'
   import { listSavedViews, createSavedView, patchSavedView, deleteSavedView,
-           listDocuments, listTags, listCorrespondents, listCustomFields } from '../lib/api.js'
+           listDocuments, listTags, listCorrespondents, listCustomFields, createTaxon } from '../lib/api.js'
   import {
     canonicalSavedViewQuery,
-    documentListHash,
+    savedViewHash,
     extractFieldPresence,
     fieldPresenceSelection,
     parseFieldPresenceSelection,
     parseSavedViewFilters,
   } from '../lib/documentFilters.js'
   import { SENSITIVITY_OPTIONS, customFieldLabel, plural, sensitivityLabel } from '../lib/format.js'
-  import { DATE_ROLES, intelligenceRoleLabel } from '../lib/intelligence.js'
+  import { DATE_ROLES, intelligenceRoleLabel, localISODate } from '../lib/intelligence.js'
   import Icon from '../lib/Icon.svelte'
   import ISODateInput from '../lib/ISODateInput.svelte'
   import RuleWorkspace from '../lib/RuleWorkspace.svelte'
+  import ViewCoverage from '../lib/ViewCoverage.svelte'
   import RuleRow from '../lib/RuleRow.svelte'
   import RuleEmpty from '../lib/RuleEmpty.svelte'
   import RuleSection from '../lib/RuleSection.svelte'
   import ConfirmDialog from '../lib/ConfirmDialog.svelte'
-  import { go } from '../lib/router.svelte.js'
+  import { go, route } from '../lib/router.svelte.js'
 
   let { notify, canShare = false, startCreate = false, createQuery = '', createDocumentIDs = '', jdCategories = [] } = $props()
   let views = $state([])
@@ -31,6 +33,10 @@
   let saving = $state(false)
   let saveError = $state('')
   let editorOpen = $state(false)
+  const coverageID = $derived(Number(route.query.get('coverage')))
+  const coverageView = $derived(views.find(v => v.id === coverageID))
+  const validMonth = /^[1-9]\d{3}-(0[1-9]|1[0-2])$/
+  const invalidRange = $derived(nv.coverage && (!validMonth.test(nv.coverage.from) || !validMonth.test(nv.coverage.to) || nv.coverage.from > nv.coverage.to))
   let editing = $state(null)
   let startCreateHandled = $state(false)
   let nameInput = $state()
@@ -40,8 +46,8 @@
   let matchLoading = $state(false)
   let matchError = $state(false)
   const filingCategories = $derived(jdCategories.filter((category) => !category.is_area))
-  let facetsPromise
-  let facetsError = $state('')
+  let facets = $state('idle')
+  let newEntry = $state(null)
   let loadVersion = 0
   let matchController
   let matchTimer
@@ -60,6 +66,7 @@
     { kind: 'jd', label: 'category', keys: ['jd'] },
     { kind: 'tag', label: 'tag', keys: ['tag'] },
     { kind: 'corr', label: 'correspondent', keys: ['corr'] },
+    { kind: 'sender', label: translate('views.sender'), keys: ['sender'] },
     { kind: 'fieldPresence', label: translate("views.customField2"), keys: ['fieldPresence'] },
     { kind: 'sens', label: 'sensitivity', keys: ['sens'] },
     { kind: 'dates', label: 'dates', keys: ['dateFrom', 'dateTo', 'dateRole'] },
@@ -103,13 +110,14 @@
 
   function resetEditor() {
     editorOpen = false
+    newEntry = null
     editing = null
     visibleFilters = []
     nv = emptyView()
   }
 
   function emptyView() {
-    return { name: '', q: '', tag: '', corr: '', jd: '', sens: '', dateFrom: '', dateTo: '', dateRole: '', fieldPresence: '', ids: [], shared: false }
+    return { name: '', q: '', tag: '', corr: '', sender: '', jd: '', sens: '', dateFrom: '', dateTo: '', dateRole: '', fieldPresence: '', ids: [], shared: false, coverage: null }
   }
 
   function parseDocumentIDs(value) {
@@ -135,16 +143,13 @@
   }
 
 
-  function href(view) {
-    return documentListHash(view.filters)
-  }
-
   function nameFor(items, id, fallback, format = (item) => item.name) {
     const item = items.find((candidate) => String(candidate.id) === String(id))
     return item ? format(item) : fallback
   }
 
   function filterSummary(filters) {
+    if (filters.coverage) return translate('views.coverageRange', filters.coverage)
     const summary = []
     if (Array.isArray(filters.document_ids) && filters.document_ids.length) {
       summary.push(plural("views.savedDocumentCount", filters.document_ids.length))
@@ -218,6 +223,10 @@
       nv.name = translate("views.valueValue", { "code": category.code, "name": category.name })
       nv.jd = category.id
       filters = ['jd']
+    } else if (kind === 'missing') {
+      const to = localISODate().slice(0, 7)
+      nv.coverage = { from: `${to.slice(0, 4)}-01`, to, basis: 'issued' }
+      filters = ['tag', 'sender']
     } else if (kind === 'waiting') {
       nv.name = translate("views.waitingToFile")
       nv.q = 'is:inbox'
@@ -239,10 +248,16 @@
   function openEdit(view) {
     if (view.owner_id) return
     editing = view
-    const presence = extractFieldPresence(view.filters.q || '')
+    // The builder always emits a quoted sender first. Leave free-form
+    // expressions (including negations and additional senders) untouched.
+    const query = view.filters.q || ''
+    const sender = /^sender:"((?:\\.|[^"\\])*)"(?:\s|$)/.exec(query)
+    const presence = extractFieldPresence(sender ? query.slice(sender[0].length) : query)
     nv = {
       ...emptyView(),
       name: view.name,
+      sender: sender ? sender[1].replace(/\\(.)/g, '$1') : '',
+      coverage: view.filters.coverage ? { ...view.filters.coverage } : null,
       q: presence.query,
       fieldPresence: presence.selection,
       ids: view.filters.document_ids || [],
@@ -251,7 +266,7 @@
     for (const [field, key] of Object.entries(filterFields)) {
       nv[field] = String(view.filters[key] ?? '')
     }
-    openEditor()
+    openEditor(nv.coverage ? [...new Set(['tag', 'sender', ...configuredFilters(nv)])] : null)
   }
 
   function openEditor(filters = null) {
@@ -262,24 +277,54 @@
     queueMicrotask(() => nameInput?.focus())
   }
 
-  function loadFacets() {
-    if (facetsPromise) return facetsPromise
-    facetsError = ''
-    facetsPromise = Promise.allSettled([
+  async function loadFacets() {
+    if (facets === 'loading' || facets === 'ready') return
+    facets = 'loading'
+    const results = await Promise.allSettled([
       listTags().then((r) => (tags = r?.results || r || [])),
       listCorrespondents().then((r) => (corrs = r?.results || r || [])),
       listCustomFields().then((r) => (customFields = r?.results || r || [])),
-    ]).then((results) => {
-      if (results.some((result) => result.status === 'rejected')) {
-        facetsError = translate("views.someFiltersCouldNotBeLoaded")
-        facetsPromise = null
-      }
-    })
-    return facetsPromise
+    ])
+    facets = results.every(result => result.status === 'fulfilled') ? 'ready' : 'error'
+  }
+
+  function focusInput(node) {
+    node.focus()
+  }
+
+  function selectEntry(kind, value) {
+    if (value === null) newEntry = { kind, name: '', error: '', busy: false }
+    else nv[kind] = value
+  }
+
+  async function finishEntry() {
+    const { kind } = newEntry
+    newEntry = null
+    await tick()
+    document.getElementById(`view-${kind}`)?.focus()
+  }
+
+  async function createEntry() {
+    const entry = newEntry
+    const name = entry.name.trim()
+    if (!name || entry.busy) return
+    entry.busy = true
+    entry.error = ''
+    try {
+      const tag = entry.kind === 'tag'
+      const { id } = await createTaxon(tag ? 'tags' : 'correspondents', { name })
+      const items = tag ? tags : corrs
+      items.push({ id, name })
+      nv[entry.kind] = entry.kind === 'sender' ? name : String(id)
+      finishEntry()
+    } catch (ex) {
+      entry.error = ex.message || translate('peopleSettings.couldNotCreate')
+      entry.busy = false
+    }
   }
 
   function closeEditor() {
-    if (saving) return
+    if (saving || newEntry?.busy) return
     matchController?.abort()
     clearTimeout(matchTimer)
     resetEditor()
@@ -295,6 +340,11 @@
     }
 
     const draft = { ...nv }
+    if (nv.coverage) {
+      // Retain the chosen type as a picker value on the next edit.
+      if (nv.tag) filters.tags__id__in = String(nv.tag).split(',').map(Number)
+      else delete filters.tags__id__in
+    }
     // Keep untouched legacy filters, including multi-value OR scopes.
     // Only changed selections join the rich query; ordering stays intact.
     for (const [field, key] of Object.entries(filterFields)) {
@@ -316,28 +366,33 @@
 
   async function save(event) {
     event.preventDefault()
-    if (!nv.name.trim() || saving) return
+    if (!nv.name.trim() || saving || invalidRange || newEntry) return
 
     saveError = ''
     saving = true
     try {
+      const filters = draftFilters()
+      if (nv.coverage) filters.coverage = nv.coverage
       const body = {
         name: nv.name.trim(),
-        filter_json: JSON.stringify(draftFilters()),
+        filter_json: JSON.stringify(filters),
         shared: canShare && nv.shared,
       }
+      let id = editing?.id
       if (editing) {
-        await patchSavedView(editing.id, body)
+        await patchSavedView(id, body)
       } else {
-        await createSavedView({
+        const created = await createSavedView({
           ...body,
           display: 'list',
           position: views.filter((view) => !view.owner_id).length,
         })
+        id = created.id
       }
       notify?.(editing ? translate("views.viewUpdated") : translate("views.viewSaved"))
       resetEditor()
-      if (startCreate) go('#/views')
+      if (filters.coverage) go(`#/views?coverage=${id}`)
+      else if (startCreate) go('#/views')
       await load()
     } catch (ex) { saveError = ex.message || translate("views.couldNotSaveTheView") }
     finally { saving = false }
@@ -369,7 +424,7 @@
   $effect(() => {
     const previewKey = editorOpen
       ? JSON.stringify([
-          editing?.id || 0, nv.q, nv.tag, nv.corr, nv.jd, nv.sens,
+          editing?.id || 0, nv.q, nv.tag, nv.corr, nv.sender, nv.jd, nv.sens,
           nv.dateFrom, nv.dateTo, nv.dateRole, nv.fieldPresence, nv.ids, visibleFilters,
         ])
       : ''
@@ -419,12 +474,16 @@
   load()
 </script>
 
-<svelte:window onkeydown={(event) => { if (editorOpen && !event.isComposing && event.key === 'Escape') closeEditor() }} />
+<svelte:window onkeydown={(event) => {
+  if (!editorOpen || event.isComposing || event.key !== 'Escape' || newEntry?.busy) return
+  if (newEntry) finishEntry()
+  else closeEditor()
+}} />
 
 <div class="views-page">
   {#if editorOpen}
     <RuleWorkspace class="view-builder"
-                   title={editing ? translate("views.editView") : translate("views.newView")}
+                   title={editing ? translate("views.editView") : nv.coverage ? translate("views.checkMissing") : translate("views.newView")}
                    headingId="view-editor-heading">
       <form id="view-editor-form" onsubmit={save}>
         {#if saveError}<div class="err editor-error" role="alert">{saveError}</div>{/if}
@@ -432,10 +491,33 @@
         <div class="builder-name">
           <input class="input" dir="auto" bind:this={nameInput}
                  aria-label={translate("views.viewName")}
-                 placeholder={translate("views.nameEGTaxDocumentsToReview")}
+                 placeholder={translate(nv.coverage ? 'views.checkExample' : 'views.nameEGTaxDocumentsToReview')}
                  bind:value={nv.name}
                  required />
         </div>
+
+        {#if nv.coverage}
+          <RuleSection title={translate('views.coverage')} headingId="view-coverage-heading">
+            <div class="period">
+              <label>{translate('views.monthFrom')}
+                <input class="input" type="month" min="1000-01" max="9999-12" required
+                       placeholder={translate('views.monthFormat')} bind:value={nv.coverage.from} />
+              </label>
+              <label>{translate('views.monthTo')}
+                <input class="input" type="month" min={nv.coverage.from} max="9999-12" required
+                       placeholder={translate('views.monthFormat')} bind:value={nv.coverage.to} />
+              </label>
+              <label>{translate('views.coverageBasis')}
+                <select class="input" bind:value={nv.coverage.basis}>
+                  <option value="document">{translate('views.documentDate')}</option>
+                  {#each DATE_ROLES as role}<option value={role}>{intelligenceRoleLabel(role)}</option>{/each}
+                  <option value="any">{translate('views.coverageAny')}</option>
+                </select>
+              </label>
+            </div>
+            <p class="period-hint" class:err={invalidRange}>{translate(invalidRange ? 'views.rangeError' : 'views.checkHint')}</p>
+          </RuleSection>
+        {/if}
 
         <RuleSection class="view-filter-section" title={translate("views.showDocumentsWhere")} headingId="view-filters-heading">
           {#if nv.ids.length}
@@ -447,17 +529,18 @@
               </span>
             </div>
           {:else}
-            {#if facetsError}
+            {#if facets === 'error'}
               <div class="err facet-error">
-                <span>{facetsError}</span>
-                <button type="button" class="btn sm" onclick={loadFacets}>{translate("common.retry")}</button>
+                <span>{translate("views.someFiltersCouldNotBeLoaded")}</span>
+                <button type="button" class="btn sm" disabled={!!newEntry} onclick={loadFacets}>{translate("common.retry")}</button>
               </div>
             {/if}
 
             <div class="view-filters">
               {#each visibleFilters as kind, filterIndex (kind)}
+                {@const adding = newEntry?.kind === kind}
                 <div class="filter-row">
-                  <span class="conjunction">{filterIndex ? 'and' : ''}</span>
+                  <span class="conjunction">{filterIndex ? translate('views.and') : ''}</span>
                   {#if kind === 'jd'}
                     <span class="field-token">{translate("views.filedUnder")}</span>
                     <span class="operator-token">{translate("views.is")}</span>
@@ -468,26 +551,49 @@
                         <option value={nv.jd}>{translate("views.savedCategoryValue", { "jd": nv.jd })}</option>
                       {/if}
                     </select>
-                  {:else if kind === 'tag'}
-                    <span class="field-token">{translate("views.tag")}</span>
+                  {:else if kind === 'tag' || kind === 'sender' || kind === 'corr'}
+                    {@const tag = kind === 'tag'}
+                    {@const sender = kind === 'sender'}
+                    {@const items = tag ? tags : corrs}
+                    {@const label = tag ? translate(nv.coverage ? 'views.typeTag' : 'views.tag')
+                      : translate(sender ? 'views.sender' : 'views.correspondent')}
+                    <span class="field-token">{label}</span>
                     <span class="operator-token">{translate("views.is")}</span>
-                    <select class="input filter-value" aria-label={translate("views.tag")} bind:value={nv.tag}>
-                      <option value="">{translate("views.chooseTag")}</option>
-                      {#each tags as tag}<option value={tag.id}>{tag.name}</option>{/each}
-                      {#if nv.tag && !tags.some(tag => String(tag.id) === String(nv.tag))}
-                        <option value={nv.tag}>{translate("views.savedTagsValue", { "tag": nv.tag })}</option>
-                      {/if}
-                    </select>
-                  {:else if kind === 'corr'}
-                    <span class="field-token">{translate("views.correspondent")}</span>
-                    <span class="operator-token">{translate("views.is")}</span>
-                    <select class="input filter-value" aria-label={translate("views.correspondent")} bind:value={nv.corr}>
-                      <option value="">{translate("views.chooseCorrespondent")}</option>
-                      {#each corrs as correspondent}<option value={correspondent.id}>{correspondent.name}</option>{/each}
-                      {#if nv.corr && !corrs.some(correspondent => String(correspondent.id) === String(nv.corr))}
-                        <option value={nv.corr}>{translate("views.savedCorrespondentsValue", { "corr": nv.corr })}</option>
-                      {/if}
-                    </select>
+                    {#if adding}
+                      {@const prompt = translate(tag ? 'peopleSettings.newTagName' : 'peopleSettings.newCorrespondentName')}
+                      <div class="filter-value new-entry">
+                        <input class="input" dir="auto" placeholder={prompt} aria-label={prompt}
+                               bind:value={newEntry.name} disabled={newEntry.busy} use:focusInput
+                               onkeydown={(event) => {
+                                 if (event.key === 'Enter' && !event.isComposing) {
+                                   event.preventDefault()
+                                   createEntry()
+                                 }
+                               }} />
+                        <button type="button" class="btn sm" disabled={newEntry.busy || !newEntry.name.trim()} onclick={createEntry}>
+                          {translate(newEntry.busy ? 'common.saving' : 'common.create')}
+                        </button>
+                        {#if newEntry.error}<span role="alert" class="err">{newEntry.error}</span>{/if}
+                      </div>
+                    {:else}
+                      <select class="input filter-value" id="view-{kind}" aria-label={label}
+                              bind:value={() => nv[kind], value => selectEntry(kind, value)}>
+                        <option value="">{translate(tag ? 'views.chooseTag' : sender ? 'views.anySender' : 'views.chooseCorrespondent')}</option>
+                        {#each items as item}<option value={sender ? item.name : String(item.id)}>{item.name}</option>{/each}
+                        {#if nv[kind] && !items.some(item => (sender ? item.name : String(item.id)) === nv[kind])}
+                          <option value={nv[kind]}>
+                            {#if sender}{nv.sender}
+                            {:else if tag}{translate('views.savedTagsValue', { tag: nv.tag })}
+                            {:else}{translate('views.savedCorrespondentsValue', { corr: nv.corr })}{/if}
+                          </option>
+                        {/if}
+                        {#if session.user?.role === 'admin'}
+                          <option value={null} disabled={facets === 'loading' || !!newEntry || saving}>
+                            {translate(tag ? 'peopleSettings.createTag' : 'peopleSettings.createCorrespondent')}
+                          </option>
+                        {/if}
+                      </select>
+                    {/if}
                   {:else if kind === 'fieldPresence'}
                     <span class="field-token">{translate("views.customField")}</span>
                     <span class="operator-token">{translate("views.is")}</span>
@@ -533,9 +639,9 @@
                            placeholder={translate("views.eGInvoiceIsTrash")}
                            bind:value={nv.q} />
                   {/if}
-                  <button class="remove-filter" type="button"
-                          aria-label={translate("views.removeValueFilter", { "kind": VIEW_FILTERS.find(filter => filter.kind === kind)?.label || kind })}
-                          onclick={() => removeFilter(kind)}>
+                  <button class="remove-filter" type="button" disabled={adding && newEntry.busy}
+                          aria-label={adding ? translate('common.cancel') : translate("views.removeValueFilter", { "kind": VIEW_FILTERS.find(filter => filter.kind === kind)?.label || kind })}
+                          onclick={() => adding ? finishEntry() : removeFilter(kind)}>
                     <Icon name="x" size={12} />
                   </button>
                 </div>
@@ -578,17 +684,17 @@
             {:else if matchError}
               <b>{translate("views.matchCountUnavailable")}</b>
             {:else}
-              <b>{plural("views.matchingDocumentCount", matchCount ?? 0)}</b> {translate("views.rightNow")}
+              <b>{plural("views.matchingDocumentCount", matchCount ?? 0)}</b> {translate(nv.coverage ? "views.allDates" : "views.rightNow")}
             {/if}
           </span>
           {#if editing}
-            <button class="delete-view" type="button" disabled={deleteBusy || !!deleteRequest} onclick={() => remove(editing)}>{translate("views.deleteView")}</button>
+            <button class="delete-view" type="button" disabled={deleteBusy || !!deleteRequest || !!newEntry} onclick={() => remove(editing)}>{translate("views.deleteView")}</button>
           {/if}
         </div>
         <div class="footer-actions">
-          <button class="btn" type="button" disabled={saving} onclick={closeEditor}>{translate("common.cancel")}</button>
+          <button class="btn" type="button" disabled={saving || newEntry?.busy} onclick={closeEditor}>{translate("common.cancel")}</button>
           <button class="btn primary save-view" type="submit" form="view-editor-form"
-                  disabled={saving || !nv.name.trim()}>
+                  disabled={saving || !!newEntry || invalidRange || !nv.name.trim()}>
             {saving ? translate("common.saving") : editing ? translate("views.saveChanges") : translate("views.saveView")}
           </button>
         </div>
@@ -600,6 +706,11 @@
                    description={translate("views.savedFiltersThatReopenExactlyWhereYou")}
                    headingId="views-heading">
       {#snippet actions()}
+        {#if !loading && !loadError && views.length}
+          <button class="btn" aria-expanded={!!coverageView} onclick={() => go(coverageView ? '#/views' : `#/views?coverage=${views[0].id}`)}>
+            {translate("views.coverage")}
+          </button>
+        {/if}
         <button class="btn primary new-view" onclick={() => openCreate()}>
           <Icon name="plus" size={15} /> {translate("views.newView")}
         </button>
@@ -617,18 +728,27 @@
             <button class="btn sm retry-views" onclick={load}><Icon name="refresh" size={13} /> {translate("common.retry")}</button>
           {/snippet}
         </RuleEmpty>
-      {:else if views.length === 0}
-        <RuleEmpty title={translate("views.noViewsYet")}
-                   description={translate("views.aViewIsAFilterYouKeep")}
-                   patterns={viewPatterns}
-                   onselect={openPattern} />
       {:else}
+        <button class="check-missing" onclick={() => openPattern('missing')}>
+          <Icon name="calendar" size={17} /> {translate('views.checkMissing')} <Icon name="chev" size={14} />
+        </button>
+        {#if views.length === 0}
+          <RuleEmpty title={translate("views.noViewsYet")}
+                     description={translate("views.aViewIsAFilterYouKeep")}
+                     patterns={viewPatterns}
+                     onselect={openPattern} />
+        {/if}
+      {/if}
+      {#if !loading && !loadError && views.length}
+        {#if coverageView}
+          {#key coverageView.id}<ViewCoverage {views} view={coverageView} />{/key}
+        {/if}
         <div class="views-list" role="list">
           {#each views as view (view.id)}
             <RuleRow class="view-row"
                      title={view.name}
                      summary={filterSummary(view.filters)}
-                     href={filingHref(href(view))}
+                     href={filingHref(savedViewHash(view))}
                      actionText={view.owner_id ? '' : translate("views.edit")}
                      actionLabel={translate("views.editValue", { "name": view.name })}
                      onaction={() => openEdit(view)}>
@@ -721,6 +841,14 @@
   .snapshot-note > span:last-child { display: flex; flex-direction: column; gap: 3px; }
   .snapshot-note strong { font-size: .82rem; }
   .snapshot-note small { color: var(--muted); font-size: .72rem; line-height: 1.45; }
+  .check-missing { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--accent); padding: 14px 20px; font-weight: 600; font-size: .85rem; cursor: pointer; }
+  .check-missing:focus-visible { outline-offset: -3px; }
+  @media (hover:hover) and (pointer:fine) { .check-missing:hover { background: var(--tint); } }
+  .period { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); gap: 10px; max-width: 640px; }
+  .period label { display: grid; gap: 5px; min-width: 0; font-size: .8rem; font-weight: 600; }
+  .period .input { width: 100%; min-width: 0; }
+  .period-hint { font-size: .8rem; margin: 10px 0 0; }
+  .period-hint:not(.err) { color: var(--muted); }
   .view-filters { display: grid; gap: 6px; }
   .filter-row {
     display: flex;
@@ -754,6 +882,9 @@
     width: min(100%, 300px);
     max-width: 300px;
   }
+  .new-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .new-entry .input { min-width: 0; width: 100%; }
+  .new-entry .err { grid-column: 1 / -1; overflow-wrap: anywhere; }
   .search-value {
     font-family: "Spline Sans Mono", ui-monospace, monospace;
     font-size: .74rem;
@@ -838,14 +969,16 @@
     .builder-name { padding-left: 14px; padding-right: 14px; }
     .filter-row {
       display: grid;
-      grid-template-columns: 28px minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      row-gap: 0;
     }
-    .conjunction { grid-column: 1; grid-row: 1; padding-top: 9px; }
-    .field-token { grid-column: 2; }
-    .operator-token,
+    .conjunction, .operator-token { display: none; }
+    .field-token { padding: 0; min-height: 0; border: 0; font-size: .8rem; }
     .filter-value,
-    .date-values { grid-column: 2 / -1; width: 100%; max-width: none; }
-    .remove-filter { grid-column: 3; grid-row: 1; }
+    .date-values { grid-column: 1 / -1; width: 100%; max-width: none; }
+    .remove-filter { grid-column: 2; grid-row: 1; width: 44px; height: 44px; }
+    .add-filter-select { min-height: 44px; }
     .available-filter-hint { display: none; }
     .add-filter-row { margin-left: 0; }
     .date-values { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -853,5 +986,8 @@
     .date-role { width: 100%; }
     .footer-note { align-items: flex-start; flex-direction: column; gap: 5px; }
     .footer-actions { justify-content: flex-end; }
+  }
+  @media (max-width: 360px) {
+    .views-page :global(.rule-workspace-actions .btn) { padding-inline: 6px; font-size: .8125rem; min-height: 44px; }
   }
 </style>
