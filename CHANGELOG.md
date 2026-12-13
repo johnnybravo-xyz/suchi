@@ -53,6 +53,8 @@ Notable user-visible changes to Suchi are recorded here.
 - The MCP approval tool now confirms a recorded decision instead of reporting
   an error when the API returns `204 No Content`
   ([#13](https://github.com/johnnybravo-xyz/suchi/pull/13)).
+- Invalid rescan proposals no longer prevent Approvals or dashboard counts
+  from loading. Only Suchi can start a rescan proposal.
 
 ## [0.6.0] - 2026-11-27
 

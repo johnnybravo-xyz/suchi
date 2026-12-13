@@ -19,6 +19,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/authz"
 	"github.com/johnnybravo-xyz/suchi/core/documentstate"
 	"github.com/johnnybravo-xyz/suchi/core/jd/systems"
+	"github.com/johnnybravo-xyz/suchi/core/rescan"
 	pluginapi "github.com/johnnybravo-xyz/suchi/plugin-api"
 )
 
@@ -216,6 +217,10 @@ func (s *Server) ApprovalStart(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+	}
+	if slug == rescan.ProposalSlug {
+		s.writeError(w, http.StatusForbidden, "reserved_workflow", "Only Suchi can start a rescan proposal.")
+		return
 	}
 	var runID int64
 	err := s.DB.WriteTx(r.Context(), func(tx *sql.Tx) error {

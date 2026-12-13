@@ -426,9 +426,12 @@ func escapeLike(s string) string {
 
 const approvalTaskBatchSize = 64
 
+// Older releases allowed users to start a rescan proposal. Only the detector's
+// documentless, system-initiated runs can represent an archive-wide review.
 const approvalTaskVisibilitySQL = `
 	r.state = 'running'
-	AND (r.doc_id IS NULL OR (doc.id IS NOT NULL AND doc.trashed_at IS NULL))`
+	AND (r.doc_id IS NULL OR (doc.id IS NOT NULL AND doc.trashed_at IS NULL))
+	AND (def.slug != '` + rescan.ProposalSlug + `' OR (r.started_by IS NULL AND r.doc_id IS NULL))`
 
 func approvalAssigneeSQL(userID int64, role string) (string, []any) {
 	clause := "t.assignee = ?"
@@ -461,6 +464,9 @@ func (s *Server) proposalStillNeeded(ctx context.Context, vars map[string]any, c
 		}
 	}
 	needed, err := rescan.ProposalStillNeeded(ctx, s.DB, collectionSystemID(ctx, auth.FromContext(ctx)), vars)
+	if errors.Is(err, rescan.ErrMalformedProposalVars) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -705,9 +711,7 @@ func (s *Server) approvalTaskVisibilityByID(ctx context.Context, taskID int64) (
 	accessArgs = append([]any{taskID}, accessArgs...)
 	err = s.DB.Read.QueryRowContext(ctx, `
 		SELECT t.status, def.slug, COALESCE(r.vars_json, '{}'),
-		       CASE WHEN r.state = 'running'
-		                  AND (r.doc_id IS NULL OR (doc.id IS NOT NULL AND doc.trashed_at IS NULL))
-		            THEN 1 ELSE 0 END
+		       CASE WHEN `+approvalTaskVisibilitySQL+` THEN 1 ELSE 0 END
 		FROM approval_tasks t
 		JOIN approval_runs r ON r.id = t.run_id
 		JOIN approval_defs def ON def.id = r.def_id

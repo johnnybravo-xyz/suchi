@@ -10,6 +10,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -658,6 +659,66 @@ func TestApprovalTasksForUser_OnlyReturnsActionableTasks(t *testing.T) {
 	}
 }
 
+func TestApprovalInboxSkipsInvalidRescans(t *testing.T) {
+	s := newStatsServer(t)
+	docID := seedApprovalDocument(t, s.DB, "stale", 0, false)
+	_, _, ordinary := seedApprovalTask(t, s.DB, "role:admin", "open")
+	proposal := approvalTaskSeed{
+		Slug: rescan.ProposalSlug, Assignee: "role:admin",
+		Vars: map[string]any{"kind": "ocr", "current_version": 2},
+	}
+	_, _, valid := seedApprovalTaskFixture(t, s.DB, proposal)
+	_, manualRun, manualTask := seedApprovalTaskFixture(t, s.DB, proposal)
+	if _, err := s.DB.Write.Exec(`UPDATE approval_runs SET started_by = 1 WHERE id = ?`, manualRun); err != nil {
+		t.Fatal(err)
+	}
+	proposal.DocID = &docID
+	seedApprovalTaskFixture(t, s.DB, proposal)
+	seedApprovalTaskFixture(t, s.DB, approvalTaskSeed{
+		Slug: rescan.ProposalSlug, Assignee: "role:admin", Vars: map[string]any{"kind": "ocr"},
+	})
+	seedApprovalTaskFixture(t, s.DB, approvalTaskSeed{
+		Slug: rescan.ProposalSlug, Assignee: "role:admin", Status: "claimed",
+		Vars: map[string]any{"kind": "unknown", "current_version": 2},
+	})
+
+	admin := adminPrincipal(1)
+	r := httptest.NewRequest(http.MethodGet, "/api/tasks/?include=approvals&limit=2", nil)
+	r = r.WithContext(auth.WithPrincipal(r.Context(), admin))
+	w := httptest.NewRecorder()
+	s.ListTasks(w, r)
+	var page TasksResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("inbox: status=%d body=%s", w.Code, w.Body.String())
+	}
+	if page.Counts["approvals_open"] != 2 || len(page.ApprovalTasks) != 2 ||
+		page.ApprovalTasks[0].ID != valid || page.ApprovalTasks[1].ID != ordinary {
+		t.Fatalf("want only the system proposal and ordinary task, got %+v", page)
+	}
+	if code, stats := doStats(t, s, admin); code != http.StatusOK || stats.PendingApprovals != 2 {
+		t.Fatalf("stats: status=%d pending=%d, want 200/2", code, stats.PendingApprovals)
+	}
+	s.Approvals = approvals.New(s.DB, s.Log)
+	r = httptest.NewRequest(http.MethodPost, "/api/approvals/tasks/resolve", strings.NewReader(`{"choice":"approve"}`))
+	r.SetPathValue("task_id", strconv.FormatInt(manualTask, 10))
+	r = r.WithContext(auth.WithPrincipal(r.Context(), admin))
+	w = httptest.NewRecorder()
+	s.ApprovalResolveTask(w, r)
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"code":"no_task"`) {
+		t.Fatalf("legacy proposal resolution: status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestProposalEligibilityPropagatesReadErrors(t *testing.T) {
+	s := newStatsServer(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := s.proposalStillNeeded(ctx, map[string]any{"kind": "ocr", "current_version": 2}, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("eligibility error = %v, want context cancellation", err)
+	}
+}
+
 func TestApprovalTasksForUser_RescanPaginationWithSingleReadConnection(t *testing.T) {
 	d := openTestDB(t)
 	// One reader makes an outer-Rows/nested-read deadlock deterministic.
@@ -744,6 +805,10 @@ func TestApprovalResolveTask_TerminalConflictAndUnavailableNotFound(t *testing.T
 		Slug: rescan.ProposalSlug,
 		Vars: map[string]any{"kind": "content", "current_version": 2},
 	})
+	_, _, malformedID := seedApprovalTaskFixture(t, d, approvalTaskSeed{
+		Slug: rescan.ProposalSlug,
+		Vars: map[string]any{"kind": "ocr"},
+	})
 	if _, err := d.Write.ExecContext(context.Background(), `
 		UPDATE users SET role = 'member' WHERE id = 5;
 		INSERT INTO object_acls(object_kind, object_id, principal_kind, principal_id, perm_bits, created_at)
@@ -764,6 +829,7 @@ func TestApprovalResolveTask_TerminalConflictAndUnavailableNotFound(t *testing.T
 		{"claimed trashed document", claimedTrashedID, http.StatusNotFound, "no_task"},
 		{"open stopped run", stoppedRunID, http.StatusNotFound, "no_task"},
 		{"stale rescan proposal", staleProposalID, http.StatusNotFound, "no_task"},
+		{"incomplete rescan proposal", malformedID, http.StatusNotFound, "no_task"},
 		{"missing task", 999999, http.StatusNotFound, "not_found"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

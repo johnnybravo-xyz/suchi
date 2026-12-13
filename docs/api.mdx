@@ -2428,6 +2428,9 @@ six endpoints retain the explicit/token system boundary:
 | POST   | `/api/approvals/tasks/{task_id}/resolve` | assignee or admin; tokens also need `documents:write` |
 | POST   | `/api/approvals/runs/{id}/cancel`        | admin; tokens need `documents:write`           |
 
+The generic start endpoint returns `403 reserved_workflow` for `rescan-proposal`
+and `document-change`. Suchi creates these reviews automatically.
+
 See the [approvals guide](/approvals) for the spec shape, error
 codes, timeout behavior, and a worked invoice-approval example.
 

@@ -64,6 +64,11 @@ tasks, while document-change resolutions and queued effects still recheck curren
 source, field and access state. See
 [Approvals](/approvals#timeouts-and-recovery).
 
+Only the [rescan detector](/pipeline-versions#automatic-proposals) starts
+`rescan-proposal` runs. The inbox and detector ignore legacy runs tied to a user
+or document. A missing or invalid pipeline revision makes a proposal ineligible
+for listing, counting and resolution without hiding unrelated reviews.
+
 Approval run/task IDs use AUTOINCREMENT; run allocation also skips retained legacy
 job references. Upgrade recovery requires complete entry-job history and a resolved
 current-state task for human decisions. Only initial-visit legacy timeouts have a

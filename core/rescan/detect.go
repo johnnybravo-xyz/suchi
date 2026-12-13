@@ -38,14 +38,15 @@ var kindsToCheck = []string{"ocr", "llm", "content"}
 
 const proposalTargetPreview = 10
 
-var errMalformedProposalVars = fmt.Errorf("rescan: malformed proposal vars")
+// ErrMalformedProposalVars identifies a proposal without a usable pipeline revision.
+var ErrMalformedProposalVars = fmt.Errorf("rescan: malformed proposal vars")
 
 // ProposalStillNeeded reports whether a rescan proposal still has eligible
 // work. target_documents is a bounded preview and is deliberately ignored.
 func ProposalStillNeeded(ctx context.Context, d *db.DB, systemID int64, vars map[string]any) (bool, error) {
-	kind, ok := vars["kind"].(string)
-	if !ok || kind == "" {
-		return false, errMalformedProposalVars
+	kind, _ := vars["kind"].(string)
+	if _, _, ok := staleColumn(Options{Stale: kind}); !ok {
+		return false, ErrMalformedProposalVars
 	}
 	currentVersion, err := proposalTargetVersion(vars)
 	if err != nil {
@@ -64,24 +65,24 @@ func proposalTargetVersion(vars map[string]any) (int, error) {
 	switch value := vars["current_version"].(type) {
 	case float64:
 		if value <= 0 || math.Trunc(value) != value {
-			return 0, errMalformedProposalVars
+			return 0, ErrMalformedProposalVars
 		}
 		version = int(value)
 		if version <= 0 || float64(version) != value {
-			return 0, errMalformedProposalVars
+			return 0, ErrMalformedProposalVars
 		}
 	case int:
 		version = value
 	case int64:
 		version = int(value)
 		if int64(version) != value {
-			return 0, errMalformedProposalVars
+			return 0, ErrMalformedProposalVars
 		}
 	default:
-		return 0, errMalformedProposalVars
+		return 0, ErrMalformedProposalVars
 	}
 	if version <= 0 {
-		return 0, errMalformedProposalVars
+		return 0, ErrMalformedProposalVars
 	}
 	return version, nil
 }
@@ -173,6 +174,7 @@ func reconcile(ctx context.Context, d *db.DB, systemID int64, engine *approvals.
 			JOIN approval_defs def ON def.id = r.def_id
 			JOIN approval_tasks t ON t.run_id = r.id
 			WHERE r.system_id = ? AND def.slug = ?
+			  AND r.started_by IS NULL AND r.doc_id IS NULL
 			  AND json_extract(r.vars_json, '$.kind') = ?
 			  AND json_extract(r.vars_json, '$.current_version') = ?
 			  AND t.status = 'resolved' AND t.resolved_choice = 'dismiss'
@@ -238,6 +240,7 @@ func findPendingRun(ctx context.Context, d *db.DB, systemID int64, kind string) 
 		  FROM approval_runs r
 		  JOIN approval_defs def ON def.id = r.def_id
 		 WHERE r.system_id = ? AND def.slug = ?
+		   AND r.started_by IS NULL AND r.doc_id IS NULL
 		   AND r.state = 'running'
 		   AND json_extract(r.vars_json, '$.kind') = ?
 		 ORDER BY r.id DESC

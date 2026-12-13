@@ -4,6 +4,7 @@ package rescan_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -30,16 +31,13 @@ func detectorEngine(t *testing.T, d *db.DB) *approvals.Engine {
 	e := approvals.New(d, log)
 	e.RegisterHandler(rescan.NewHandler(d))
 	e.SetAssigneeResolver(approvals.AdminAssigneeResolver{Engine: e, Log: log})
-	if err := e.EnsureDef(context.Background(), 1, rescan.ProposalSlug, rescan.ProposalSpec(), sysActor()); err != nil {
+	if err := e.EnsureDef(context.Background(), 1, rescan.ProposalSlug, rescan.ProposalSpec(), adminActor()); err != nil {
 		t.Fatalf("seed proposal def: %v", err)
 	}
 	return e
 }
 
-func sysActor() *pluginapi.Principal {
-	// The detector uses UserID=0 which flows to started_by=NULL. For
-	// Register (approval_defs.created_by FK) we still need a real user
-	// row — use admin id 1 from setupDB.
+func adminActor() *pluginapi.Principal {
 	return &pluginapi.Principal{Kind: "user", UserID: 1, Role: "admin"}
 }
 
@@ -107,6 +105,28 @@ func TestDetect_StartsRun_WhenStaleFound(t *testing.T) {
 	}
 }
 
+func TestDetect_LegacyUserRunsDoNotSuppressReminder(t *testing.T) {
+	ctx := t.Context()
+	e, d, owner := newDetectorEngine(t)
+	seedDoc(t, ctx, d, owner, "legacy-rescan", 0)
+	if _, err := e.Start(ctx, 1, rescan.ProposalSlug, 0, map[string]any{"kind": "ocr", "current_version": 2}, adminActor()); err != nil {
+		t.Fatal(err)
+	}
+	resolveProposal(t, ctx, e, "dismiss")
+	if _, err := e.Start(ctx, 1, rescan.ProposalSlug, 0, map[string]any{"kind": "ocr"}, adminActor()); err != nil {
+		t.Fatal(err)
+	}
+	if err := rescan.EnsureProposals(ctx, d, 1, e, rescan.Versions{OCR: 2}); err != nil {
+		t.Fatal(err)
+	}
+	var revision int
+	if err := d.Read.QueryRowContext(ctx, `
+		SELECT json_extract(vars_json, '$.current_version') FROM approval_runs
+		WHERE started_by IS NULL AND state = 'running'`).Scan(&revision); err != nil || revision != 2 {
+		t.Fatalf("system reminder revision = %d, err=%v", revision, err)
+	}
+}
+
 func TestDetect_Idempotent_SameVersionNoDoubleStart(t *testing.T) {
 	ctx := context.Background()
 	e, d, owner := newDetectorEngine(t)
@@ -143,7 +163,7 @@ func resolveProposal(t *testing.T, ctx context.Context, e *approvals.Engine, cho
 	if err != nil || len(tasks) != 1 {
 		t.Fatalf("proposal review: tasks=%v err=%v", tasks, err)
 	}
-	if err := e.Resolve(ctx, tasks[0].ID, choice, sysActor()); err != nil {
+	if err := e.Resolve(ctx, tasks[0].ID, choice, adminActor()); err != nil {
 		t.Fatal(err)
 	}
 	return runID
@@ -250,7 +270,7 @@ func TestDetect_DismissalCancelsRecreatedProposalUnlessAlreadyApproved(t *testin
 			// Earlier binaries recreated a run after the completed dismissal.
 			duplicateID, err := e.Start(ctx, 1, rescan.ProposalSlug, 0, map[string]any{
 				"kind": "ocr", "current_version": 2, "stale_count": 1,
-			}, sysActor())
+			}, &pluginapi.Principal{Kind: "system"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -505,12 +525,13 @@ func TestProposalStillNeededRejectsMalformedVars(t *testing.T) {
 	for _, vars := range []map[string]any{
 		{},
 		{"kind": "ocr"},
+		{"kind": "unknown", "current_version": 2},
 		{"kind": "ocr", "current_version": 0},
 		{"kind": "ocr", "current_version": -1},
 		{"kind": "ocr", "current_version": 1.5},
 		{"kind": "ocr", "current_version": "2"},
 	} {
-		if _, err := rescan.ProposalStillNeeded(ctx, d, 1, vars); err == nil || err.Error() != "rescan: malformed proposal vars" {
+		if _, err := rescan.ProposalStillNeeded(ctx, d, 1, vars); !errors.Is(err, rescan.ErrMalformedProposalVars) {
 			t.Fatalf("vars=%v: got error %v", vars, err)
 		}
 	}
