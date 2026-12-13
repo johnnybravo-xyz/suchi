@@ -80,6 +80,70 @@ time after token-owner visibility and the token's bound filing system are
 applied. Confidential and Restricted results have empty snippets. Requires
 `documents:read`.
 
+### `complete_query`
+
+Pass `query` ending in a partial filter such as `sender:HDF` or `tag:Bank`.
+`GET /api/autocomplete/` suggests names and completed queries in the bound
+filing system without fetching document text. A suggestion is not evidence
+that a matching document exists. Requires `documents:read`.
+
+### `list_saved_views`
+
+Lists the token owner's Views, including each `id`, `name` and JSON-encoded
+`filter_json`. Set `include_shared` to `true` to include Views shared by others.
+`page` starts at 1. Requires `documents:read`. Check for a matching View
+before proposing a new one.
+
+### `get_view_coverage`
+
+Check for missing documents **without saving a View**. Pass either a `query`
+for a one-time check or a `view_id` to reuse a visible View. Requires
+`documents:read`. For example, if the archive records statement start dates:
+
+```json
+{
+  "query": "sender:\"HDFC Bank\" tag:\"Bank statement\"",
+  "year": 2026,
+  "basis": "start"
+}
+```
+
+`year` and `basis` are required. Choose `document` for the source date, `any`
+for any accepted date, or a specific [date role](/document-dates). An April
+issue date need not mean an April statement. Use the same basis as the saved
+View when checking it.
+
+`months` gives January–December counts. Check only the months you expect,
+one calendar year at a time. The `unknown` count includes documents without
+a usable month across **all** years. A zero is a possible gap, not proof.
+Pass `month` as a string (`"1"`–`"12"` or `"unknown"`) for IDs and titles
+instead of counts. Follow `has_more` with `page` starting at 1.
+
+### `create_saved_view`
+
+Only for an explicit request to **save** a View. Pass `name` and `query`.
+Omit `coverage` for an ordinary search, or provide inclusive months and a
+date basis for a missing-document View:
+
+```json
+{
+  "name": "HDFC Bank statements",
+  "query": "sender:\"HDFC Bank\" tag:\"Bank statement\"",
+  "coverage": {"from": "2026-01", "to": "2026-06", "basis": "start"}
+}
+```
+
+The tool is available with `documents:write`. The MCP client must support
+form elicitation and confirm the proposed name, query and optional window.
+Declining, cancelling or leaving **Save this View** unchecked saves nothing.
+If the client cannot show the form, save the View in Suchi instead. This
+relies on the client asking a person; use a read-only token for unattended
+agents or clients you don't trust to ask.
+
+The View is private to the token owner. Suchi returns its `id` and, for
+monthly Views, a signed-in `url`, not a public share link. Reuse an existing
+View on a name conflict rather than inventing a new name.
+
 ### `get_document`
 
 Returns one document through `GET /api/documents/{id}` in the token's bound

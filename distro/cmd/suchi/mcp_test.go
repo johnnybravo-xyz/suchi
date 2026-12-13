@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -191,7 +192,7 @@ type recordedMCPRequest struct {
 
 // connectMCPTestSession serves every registered tool over an in-memory MCP
 // transport, backed by a fake Suchi API that records each request.
-func connectMCPTestSession(t *testing.T, handler func(w http.ResponseWriter, r *http.Request)) (*mcp.ClientSession, *[]recordedMCPRequest) {
+func connectMCPTestSession(t *testing.T, opts *mcp.ClientOptions, handler http.HandlerFunc) (*mcp.ClientSession, *[]recordedMCPRequest) {
 	t.Helper()
 	var requests []recordedMCPRequest
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +203,10 @@ func connectMCPTestSession(t *testing.T, handler func(w http.ResponseWriter, r *
 	t.Cleanup(api.Close)
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "suchi-test", Version: "test"}, nil)
-	registerTools(server, newSuchiClient(api.URL, "token"))
+	target := newSuchiClient(api.URL, "token")
+	target.canWrite = true
+	target.systemCode = "S02"
+	registerTools(server, target)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	ctx := context.Background()
 	serverSession, err := server.Connect(ctx, serverTransport, nil)
@@ -210,7 +214,7 @@ func connectMCPTestSession(t *testing.T, handler func(w http.ResponseWriter, r *
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = serverSession.Close() })
-	client := mcp.NewClient(&mcp.Implementation{Name: "client", Version: "test"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "client", Version: "test"}, opts)
 	session, err := client.Connect(ctx, clientTransport, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +244,7 @@ func TestMCPResolveApprovalTask(t *testing.T) {
 		{http.StatusConflict, "409 (already_resolved)"},
 	} {
 		t.Run(http.StatusText(tc.status), func(t *testing.T) {
-			session, requests := connectMCPTestSession(t, func(w http.ResponseWriter, _ *http.Request) {
+			session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(tc.status)
 				if tc.status == http.StatusConflict {
 					_, _ = io.WriteString(w, `{"code":"already_resolved"}`)
@@ -263,8 +267,110 @@ func TestMCPResolveApprovalTask(t *testing.T) {
 	}
 }
 
+func TestMCPViewCoverageDoesNotSave(t *testing.T) {
+	const query = `sender:"HDFC Bank" tag:"Savings & current"`
+	session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/api/documents/coverage" || r.URL.Query().Get("q") != query {
+			t.Errorf("unexpected one-time check: %s %s", r.Method, r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"months":[1,0,1,0,0,0,0,0,0,0,0,0],"unknown":2}`)
+	})
+	for _, tc := range []struct {
+		query string
+		id    int
+		valid bool
+	}{
+		{query, 0, true},
+		{query, 1, false},
+		{" ", 0, false},
+		{"", -1, false},
+	} {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "get_view_coverage", Arguments: map[string]any{"query": tc.query, "view_id": tc.id, "year": 2026, "basis": "start"},
+		})
+		if err != nil || result.IsError == tc.valid {
+			t.Fatalf("%+v: result = %+v, err = %v", tc, result, err)
+		}
+		if tc.valid && !strings.Contains(mcpResultText(t, result), `"unknown":2`) {
+			t.Fatal("missing unknown-date count")
+		}
+	}
+	if len(*requests) != 1 {
+		t.Fatalf("ambiguous or empty scope reached the API: %+v", *requests)
+	}
+}
+
+func TestMCPViewNeedsConfirmation(t *testing.T) {
+	const query = `sender:"HDFC Bank" tag:"Bank statement"`
+	for _, tc := range []struct {
+		name   string
+		answer *mcp.ElicitResult
+		save   bool
+	}{
+		{"unsupported", nil, false},
+		{"cancelled", &mcp.ElicitResult{Action: "cancel"}, false},
+		{"declined", &mcp.ElicitResult{Action: "decline"}, false},
+		{"unchecked", &mcp.ElicitResult{Action: "accept", Content: map[string]any{"save": false}}, false},
+		{"confirmed", &mcp.ElicitResult{Action: "accept", Content: map[string]any{"save": true}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var opts mcp.ClientOptions
+			if tc.answer != nil {
+				opts.ElicitationHandler = func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+					for _, field := range []string{"Statements", "HDFC Bank", "Bank statement", "2025-12", "2026-02", "start"} {
+						if !strings.Contains(r.Params.Message, field) {
+							t.Errorf("confirmation omitted %q: %s", field, r.Params.Message)
+						}
+					}
+					return tc.answer, nil
+				}
+			}
+			session, requests := connectMCPTestSession(t, &opts, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				_, _ = io.WriteString(w, `{"id":42}`)
+			})
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+				Name: "create_saved_view", Arguments: map[string]any{
+					"name": "Statements", "query": query,
+					"coverage": map[string]string{"from": "2025-12", "to": "2026-02", "basis": "start"},
+				},
+			})
+			if err != nil || result.IsError == tc.save {
+				t.Fatalf("create_saved_view = %+v, %v", result, err)
+			}
+			if !tc.save {
+				if len(*requests) != 0 {
+					t.Fatal("unconfirmed proposal reached Suchi")
+				}
+				return
+			}
+			if len(*requests) != 1 || (*requests)[0].method != "POST" || (*requests)[0].path != "/api/saved_views/" {
+				t.Fatalf("expected one saved View: %+v", *requests)
+			}
+			var view struct {
+				Shared bool   `json:"shared"`
+				Filter string `json:"filter_json"`
+			}
+			var filter struct {
+				Query    string `json:"q"`
+				Coverage struct{ From, To, Basis string }
+			}
+			if json.Unmarshal([]byte((*requests)[0].body), &view) != nil || view.Shared || json.Unmarshal([]byte(view.Filter), &filter) != nil ||
+				filter.Query != query || filter.Coverage.From != "2025-12" || filter.Coverage.To != "2026-02" || filter.Coverage.Basis != "start" {
+				t.Fatalf("did not save the approved private filter: %+v", view)
+			}
+			var link struct{ URL string }
+			if json.Unmarshal([]byte(mcpResultText(t, result)), &link) != nil || !strings.HasSuffix(link.URL, "/app/#/views?coverage=42&system=S02") {
+				t.Fatalf("wrong filing system in link: %s", link.URL)
+			}
+		})
+	}
+}
+
 func TestMCPCustomFieldTools(t *testing.T) {
-	session, requests := connectMCPTestSession(t, func(w http.ResponseWriter, r *http.Request) {
+	session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"count":1,"results":[{"id":7,"name":"Service record","data_type":"documentlink"}]}`))
@@ -317,7 +423,7 @@ func TestMCPCustomFieldTools(t *testing.T) {
 }
 
 func TestMCPSetCustomFieldReportsInvalidInput(t *testing.T) {
-	session, requests := connectMCPTestSession(t, func(w http.ResponseWriter, _ *http.Request) {
+	session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"code":"bad_value","error":"private detail"}`))

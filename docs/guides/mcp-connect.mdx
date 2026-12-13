@@ -3,12 +3,9 @@ title: "Connect an MCP client"
 description: "Wire Claude Desktop, Cursor, or a remote MCP runtime to a running suchi instance via `suchi mcp` or `suchi-mcp`."
 ---
 
-Suchi ships an MCP (Model Context Protocol) adapter that exposes the
-REST surface as tools an LLM agent can call. Eight tools total —
-`search_documents`, `get_document`, `list_inbox`,
-`resolve_approval_task`, `create_share_link`, `list_custom_fields`,
-`set_custom_field`, `clear_custom_field`. See [MCP reference](/mcp-server)
-for the tool schemas.
+Suchi's MCP (Model Context Protocol) adapter lets an agent search documents,
+check monthly coverage, work with Views, and handle approvals and custom
+fields. See the [MCP reference](/mcp-server) for tools and required scopes.
 
 This guide wires the adapter into three common runtimes. The pattern
 is the same everywhere: a subprocess spoken over stdio (or a Streamable HTTP
@@ -49,9 +46,10 @@ apply; a scope alone does not grant access, and membership removal revokes crede
   omission never selects whichever system the browser last displayed.
 
   Every MCP action is attributed to the token's owner in the audit log.
-  A Read-only token supports search, document reads, and inbox inspection.
-  Choose Read & write only when the client must resolve approvals, create share
-  links, or set and clear custom-field values.
+  A Read-only token supports search, document reads, inbox inspection,
+  listing Views and checking monthly coverage. Choose Read & write only
+  when the client must save Views, resolve approvals, create share links,
+  or set and clear custom-field values.
 
 - The `suchi` binary somewhere on PATH, or the shipped `suchi-mcp`
   symlink (the binary responds to argv[0] rewrite so
@@ -155,6 +153,21 @@ Point the runtime at `http://<host>:7000`. Two things to know:
   port 7000 with your usual mechanism (VPN, firewall rule,
   Tailscale, reverse-proxy with basic auth). Suchi's MCP surface
   is agent-facing, not internet-facing.
+
+## Check for missing statements
+
+> Which HDFC Bank statements am I missing from January through June 2026?
+> Use the statement start date and tell me if any dates are unknown.
+
+This needs only a read-only token. The agent can look up the exact sender
+and tag with `complete_query`, then call `get_view_coverage` directly. It
+doesn't have to open a statement or save anything.
+
+To keep the check, ask **“Save this as a View called HDFC Bank statements.”**
+The agent should reuse a matching View if one exists. For a new View, review
+the filters and dates in the client's confirmation form. Without form support
+or a positive answer, nothing is saved. Use a read-only token if your client
+auto-answers forms. See [View tools](/mcp-server#get_view_coverage).
 
 ## Verifying the connection
 

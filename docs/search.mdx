@@ -371,9 +371,11 @@ instead of manufacturing a live rich query from question words. See
 
 ## MCP
 
-The MCP adapter's `search_documents` tool calls `/api/search/`; it does not have
-a second parser or ranking implementation. Query errors, pagination, scoring,
-and ACLs are therefore identical to HTTP and the web app.
+The MCP adapter uses `/api/search/` for `search_documents` and
+`/api/autocomplete/` for `complete_query`. `get_view_coverage` runs a
+one-time query or checks an existing View without saving. `create_saved_view`
+sends a confirmed search through the same View validation as the web app.
+The API owns query parsing, scoring, pagination and visibility.
 
 `get_document` retrieves one authorized result after selection. MCP never
 bypasses object authorization.

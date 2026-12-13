@@ -6,6 +6,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- MCP clients can check for missing months without saving anything, look
+  up senders and tags, and reuse existing Views. Saving a new private View
+  requires a write token and confirmation in the client.
 - **Browse** beside **Index** opens the numbered filing tree as folders.
   It starts off for everyone, including administrators. Enabling it for a
   person does not change which documents they can read.

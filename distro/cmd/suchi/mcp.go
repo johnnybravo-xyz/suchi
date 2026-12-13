@@ -37,11 +37,14 @@ import (
 	"net/url"
 	"os"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/johnnybravo-xyz/suchi/core/auth"
 )
 
 // debugReadBuildInfo aliases the stdlib call so the main package's
@@ -137,9 +140,11 @@ func runMCP(args []string) int {
 // timeouts go here, retries would go here if we wanted them — the tool
 // handlers stay declarative.
 type suchiClient struct {
-	base  string
-	token string
-	http  *http.Client
+	base       string
+	token      string
+	http       *http.Client
+	systemCode string
+	canWrite   bool
 }
 
 const maxMCPResponseBytes = 8 << 20
@@ -222,8 +227,20 @@ func (c *suchiClient) doResponse(ctx context.Context, method, path string, body 
 }
 
 func (c *suchiClient) ping(ctx context.Context) error {
-	_, err := c.do(ctx, "GET", "/api/whoami", nil)
-	return err
+	b, err := c.do(ctx, "GET", "/api/whoami", nil)
+	if err != nil {
+		return err
+	}
+	var identity struct {
+		SystemCode string   `json:"system_code"`
+		Scopes     []string `json:"scopes"`
+	}
+	if json.Unmarshal(b, &identity) != nil {
+		return errors.New("suchi returned invalid account information")
+	}
+	c.systemCode = identity.SystemCode
+	c.canWrite = slices.Contains(identity.Scopes, auth.ScopeDocumentsWrite)
+	return nil
 }
 
 func safeAPIResponseError(method, requestPath string, status int, body []byte) error {
@@ -261,6 +278,12 @@ func safeErrorCode(code string) bool {
 // the SDK derives the JSON schema automatically.
 func registerTools(server *mcp.Server, client *suchiClient) {
 	registerSearch(server, client)
+	registerCompleteQuery(server, client)
+	registerListSavedViews(server, client)
+	registerViewCoverage(server, client)
+	if client.canWrite {
+		registerCreateSavedView(server, client)
+	}
 	registerGetDocument(server, client)
 	registerListInbox(server, client)
 	registerResolveApprovalTask(server, client)
@@ -279,9 +302,10 @@ type searchArgs struct {
 
 func registerSearch(server *mcp.Server, client *suchiClient) {
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "search_documents",
+		Name:        "search_documents",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 		Description: "Search documents visible in the token's bound filing system using the web app's query language: " +
-			"free text plus field:, has-field:, tag:, jd:, and sensitivity: filters. " +
+			"free text plus field:, has-field:, sender:, tag:, jd:, and sensitivity: filters. " +
 			"Returns ranked ACL-filtered hits; confidential and restricted snippets are empty.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args searchArgs) (*mcp.CallToolResult, any, error) {
 		limit := args.PageSize
@@ -293,6 +317,23 @@ func registerSearch(server *mcp.Server, client *suchiClient) {
 		q.Set("page_size", strconv.Itoa(limit))
 		b, err := client.do(ctx, "GET", "/api/search/?"+q.Encode(), nil)
 		return textResult(b, err)
+	})
+}
+
+// --- complete_query ---
+
+type completeQueryArgs struct {
+	Query string `json:"query" jsonschema:"partial search ending with a filter prefix such as sender:HDF or tag:Bank"`
+}
+
+func registerCompleteQuery(server *mcp.Server, client *suchiClient) {
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "complete_query",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Description: "Look up exact filter names without fetching document text. Use the returned query, not a guessed sender or tag. " +
+			"A suggestion does not imply matching documents exist.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args completeQueryArgs) (*mcp.CallToolResult, any, error) {
+		return textResult(client.do(ctx, "GET", "/api/autocomplete/?q="+url.QueryEscape(args.Query), nil))
 	})
 }
 
