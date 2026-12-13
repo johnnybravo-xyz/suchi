@@ -7,6 +7,11 @@ Part of the [architecture guides](/architecture); see [Frontend architecture](/s
 
 ## Documents, Trash, and Document Detail
 
+Search passes a passage selection through the in-memory result set, not the
+document URL. `TextFinder.svelte` renders escaped text matches from the existing
+detail response, respecting Reveal. Direct document navigation keeps the normal
+preview. [Search](/search) describes page mapping and match limits.
+
 Documents/Inbox derive filters, dates and pagination from the hash, without a page
 cache. Links preserve route/query; filter controls remove `page`. Documents owns
 a dedicated **Shared by me** button that toggles `share_link=active`; it means

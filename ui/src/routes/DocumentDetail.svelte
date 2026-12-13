@@ -15,6 +15,8 @@
   import Icon from '../lib/Icon.svelte'
   import TypeaheadPicker from '../lib/TypeaheadPicker.svelte'
   import DocumentUnlockStatus from '../lib/DocumentUnlockStatus.svelte'
+  import TextFinder from '../lib/TextFinder.svelte'
+  import { searchPassage } from '../lib/textMatches.js'
   import ConfirmDialog from '../lib/ConfirmDialog.svelte'
   import { copyText } from '../lib/clipboard.js'
   import LinkQR from '../lib/LinkQR.svelte'
@@ -65,6 +67,8 @@
   let err = $state('')
   let revealed = $state(false)
   let fullText = $state(false)
+  let finding = $state(null)
+  let findButton = $state()
   let textCopyFallback = $state(false)
   let textCopyStatus = $state('')
   let editingTitle = $state(false)
@@ -169,6 +173,9 @@
   const canManageTrash = $derived(trashed && ownerOrAdmin)
   const canRestore = $derived(canManageTrash && doc?.deletes_at > Math.floor(Date.now() / 1000))
   const canReadFile = $derived(!trashed || canManageTrash)
+  const passage = $derived(doc && canReadFile && !blurred && position >= 0 && results.snippets
+    ? searchPassage(doc.content || '', results.snippets[position], results.searchQuery) : null)
+  const showFinder = $derived(canReadFile && !blurred && doc?.content && (finding ?? !!passage))
   const canShareLinks = $derived(!trashed && hasCapability(session.user, 'share_links'))
   // A document still waiting for its password cannot be read again until it is unlocked.
   const canRescan = $derived(!trashed && doc?.encryption_state !== 'encrypted')
@@ -311,6 +318,7 @@
     err = ''
     doc = null
     fullText = false
+    finding = null
     textCopyFallback = false
     textCopyStatus = ''
     versionHistory = { count: 0, results: [], head_id: null, can_upload: false, next: null, previous: null }
@@ -1638,6 +1646,14 @@
         <Icon name="eye" size={13} /> {revealed ? translate("documentDetail.hide") : translate("documentDetail.reveal")}
       </button>
     {/if}
+    {#if canReadFile && !blurred && doc.content}
+      <button class="btn sm" bind:this={findButton} onclick={() => (finding = !showFinder)}>
+        <Icon name={showFinder ? 'eye' : 'search'} size={13} />
+        {showFinder ? translate("documentDetail.documentPreview") : translate("search.findInText")}
+      </button>
+    {:else if passage}
+      <span class="sub" role="status">{translate("documentDetail.noTextExtracted")}</span>
+    {/if}
     {#if canReadFile}<a class="btn sm" href={downloadPath(id)} download><Icon name="download" size={13} /> {translate("documentDetail.download")}</a>{/if}
     {#if canRescan}
       <button class="btn sm" disabled={rescanBusy || doc.processing} onclick={rescanDocument}
@@ -1698,6 +1714,9 @@
           <span class="pill danger">{sensitivityLabel(doc.sensitivity)}</span>
           <button class="btn" onclick={() => (revealed = true)}><Icon name="eye" size={14} /> {translate("documentDetail.revealPreview")}</button>
         </div>
+      {:else if showFinder}
+        <TextFinder {doc} {passage} focus={finding === true} preview={previewPath(id, highSensitivity)}
+                    close={() => { finding = false; findButton.focus() }} />
       {:else if previewable}
         <!-- The server authenticates, streams and sets the preview policy for the selected file. -->
         <iframe src={previewPath(id, highSensitivity)} title={translate("documentDetail.documentPreview")}></iframe>

@@ -825,7 +825,7 @@
           {/key}
         {:else if page === 'doc' && documentID}
           <Lazy load={lazyRoutes.doc} props={{ opening, results, openResult, notify: scopedNotify, jdCategories, canViewDates: canViewCalendar }} />
-        {:else if page === 'search'}<Lazy load={lazyRoutes.search} props={{ onScopeChange: publishChatScope }} />
+        {:else if page === 'search'}<Lazy load={lazyRoutes.search} props={{ results, openResult, onScopeChange: publishChatScope }} />
         {:else if page === 'tasks'}<Lazy load={lazyRoutes.tasks} props={{ notify: scopedNotify, onCount: pollStats, canReviewIntelligence, canManageJobs: session.user?.role === 'admin' }} />
         {:else if page === 'automations'}<Lazy load={lazyRoutes.automations} props={{ notify: scopedNotify, readOnly: session.user?.role !== 'admin', jdCategories }} />
         {:else if page === 'upload'}

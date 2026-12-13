@@ -188,6 +188,33 @@ Search defaults to 25 results and caps pages at 100. Each hit includes `id`,
 `title`, marked `snippet`, raw/blended `rank`, `created_at`, and `mime_type`.
 The response uses the standard `{count,next,previous,results}` envelope.
 
+### Finding a passage in a document
+
+Open a marked Search result to read the matching passage in **Extracted text**.
+**Previous match** and **Next match** wrap through the document, not just the
+visible excerpt. The counter shows which match is selected. Use **Document
+preview** to switch back to the file. **Back to results** returns to the same
+Search page, query and language filter.
+
+From an ordinary document, choose **Find in extracted text**. Type a word or
+phrase to find literal, case-insensitive matches, including punctuation.
+Enter moves forward and Shift+Enter moves back. Clearing the field restores
+the Search matches if you came from a result.
+
+The browser uses the spelling and context marked by the index, not a second
+query parser. It highlights occurrences of those strings in the newly authorized
+document text. The snippet itself never fills in missing text. For results
+without marks, including confidential and restricted documents, a single plain
+query word can still locate a passage. Sensitive text requires **Reveal** first.
+Title-only and filter-only hits otherwise keep the usual preview.
+
+The result list passes this context in memory. New tabs, reloads and copied
+document links do not carry snippets or find terms. Finding text makes no
+additional API request. A page link appears only for a server-generated PDF
+archive with explicit form-feed page boundaries in its extracted text. Suchi
+does not guess page numbers from lines or assume an original PDF matches the
+working copy used for extraction.
+
 ## Documents
 
 `GET /api/documents/?q=...` uses the same parser, resolver, and compiled
@@ -388,3 +415,7 @@ bypasses object authorization.
 | Similar-document ranking                  | `core/similar/similar.go`              |
 | Document-question matching                  | `core/api/chat.go`                     |
 | Browser query completion state            | `ui/src/lib/queryAssist.js`            |
+| In-document matches and navigation        | `ui/src/lib/textMatches.js`, `ui/src/lib/TextFinder.svelte` |
+
+Verify passage selection and navigation with `cd ui && bun test src/lib/textMatches.test.js`
+and `bun run e2e --grep 'search passage'`.

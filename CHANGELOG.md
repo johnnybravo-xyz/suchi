@@ -6,6 +6,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- Open a passage from Search in context or find text inside a document. Step
+  through the matches without leaving the document.
 - **Views > Create a missing-document view** saves a monthly check by document
   type, sender and date range. Administrators can create tags and correspondents
   in the View before any documents arrive. See undated matches separately.

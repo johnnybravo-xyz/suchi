@@ -6,19 +6,24 @@
   import { search, listLanguages, resolveAddress } from '../lib/api.js'
   import { isCanonicalFilingAddress, resolvedFilingAddressHash } from '../lib/filing-address.js'
   import { route, go } from '../lib/router.svelte.js'
-  import { fmtDate, formatNumber, plural } from '../lib/format.js'
+  import { fmtDate, formatNumber, isHighSensitivity, plural } from '../lib/format.js'
   import { displayLanguage, languageCode } from '../lib/locale-options.js'
   import { addDays, localISODate } from '../lib/intelligence.js'
   import Icon from '../lib/Icon.svelte'
   import { createQueryAssistant } from '../lib/queryAssist.js'
 
-  let { onScopeChange } = $props()
+  let { results, openResult, onScopeChange } = $props()
+  let returningPage = untrack(() => results?.entry === history.state?.scrollKey ? results?.searchPage : null)
 
   const urlQuery = $derived(route.query.get('q') || '')
   const urlLanguage = $derived((route.query.get('lang') || '').trim().toLowerCase())
   let q = $state('')
   let lang = $state('')
-  let hits = $state([])
+  let hits = $state.raw([])
+  // Only exact mark pairs carry meaning. All parts, including any other
+  // markup from the document, go through Svelte's normal text escaping.
+  const snippets = $derived(hits.map(hit => hit.snippet && !isHighSensitivity(hit.sensitivity)
+    ? hit.snippet.split(/<mark>(.*?)<\/mark>/gs) : []))
   let count = $state(0)
   let page = $state(1)
   let loading = $state(false)
@@ -58,7 +63,8 @@
     activeController = undefined
     loading = false
     err = ''
-    const query = q.trim()
+    // Pagination and Back belong to the submitted query, not an unsubmitted edit.
+    const query = urlQuery.trim()
     if (!query && !lang) {
       hits = []; count = 0; searched = false
       publishEmptyScope()
@@ -136,9 +142,15 @@
     navigateToQuery()
   }
 
-  function safeSnippet(t) {
-    const esc = t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    return esc.replaceAll('&lt;mark&gt;', '<mark>').replaceAll('&lt;/mark&gt;', '</mark>')
+  function followResult(event, id) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    event.preventDefault()
+    // Keep the applied query and its marked passages in the scoped result
+    // context only. New tabs and copied links are ordinary document URLs.
+    openResult(id, {
+      ids: hits.map(hit => hit.id), entry: history.state?.scrollKey, searchPage: page,
+      searchQuery: urlQuery.trim(), snippets,
+    })
   }
 
   function submit(e) {
@@ -153,7 +165,8 @@
       q = query
       lang = language
       queryAssistant.clear()
-      page = 1
+      page = returningPage ?? 1
+      returningPage = null
       run()
     })
   })
@@ -202,14 +215,18 @@
   {:else if hits.length}
     <p class="sub" role="status" style="color:var(--muted);margin:0 0 10px">{loading ? translate("common.loading") : plural("search.resultCount", count)}</p>
     <div class="index" inert={loading} aria-busy={loading}>
-      {#each hits as h (h.id)}
-        <a class="irow filing-row" href={filingHref(`#/doc/${h.id}`)} style="align-items:flex-start">
+      {#each hits as h, index (h.id)}
+        <a class="irow filing-row" href={filingHref(`#/doc/${h.id}`)} onclick={event => followResult(event, h.id)} style="align-items:flex-start">
           <span class="dot accent" style="margin-top:7px"></span>
           <span class="filing-code filing-code-column" style="margin-top:2px">{h.jd_address || h.jd_category_code || ''}</span>
           <span class="grow">
             <span class="title" dir="auto" style="display:block">{h.title || translate("search.documentValue", { "id": h.id })}</span>
             {#if h.archive_serial_number != null}<span class="chip">{translate("common.asnValue", { value: String(h.archive_serial_number) })}</span>{/if}
-            {#if h.snippet}<span class="sub" dir="auto" style="display:block;white-space:normal;overflow-wrap:anywhere">{@html safeSnippet(h.snippet)}</span>{/if}
+            {#if snippets[index].length}
+              <span class="sub" dir="auto" style="display:block;white-space:normal;overflow-wrap:anywhere">
+                {#each snippets[index] as part, i}{#if i % 2}<mark>{part}</mark>{:else}{part}{/if}{/each}
+              </span>
+            {/if}
           </span>
           <span class="sub">{fmtDate(h.created_at)}</span>
         </a>
