@@ -254,7 +254,7 @@
           <a class="irow filing-row" href={filingHref(`#/doc/${d.id}`)}>
             <span class="dot {sensDot(d.sensitivity)}" class:accent={!d.sensitivity}></span>
             <span class="filing-code filing-code-column" title={d.jd_category_name}>{d.jd_address || d.jd_category_code || ''}</span>
-            <span class="title grow">{d.title || translate("dashboard.documentValue", { "id": d.id })}</span>
+            <span class="title grow" dir="auto">{d.title || translate("dashboard.documentValue", { "id": d.id })}</span>
             <span class="sub">{recentDate(d.added_at)}</span>
           </a>
         {/each}
@@ -288,7 +288,7 @@
               <small>{formatDaysAway(daysUntil(event.value.date))}</small>
             </span>
             <span class="grow coming-what">
-              <span class="title">{event.document_title || translate("dashboard.documentValue", { "id": event.document_id })}</span>
+              <span class="title" dir="auto">{event.document_title || translate("dashboard.documentValue", { "id": event.document_id })}</span>
               <span class="sub">{intelligenceRoleLabel(event.role)}</span>
             </span>
           </a>

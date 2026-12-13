@@ -240,6 +240,7 @@
   }
 
   function onKey(e) {
+    if (e.isComposing) return
     if (e.key === 'Escape') { e.preventDefault(); close(); return }
     if (e.key !== 'Tab' || !drawer) return
     const focusable = [...drawer.querySelectorAll('button:not([disabled]), a[href], textarea:not([disabled]), input:not([disabled]), summary')]
@@ -314,7 +315,7 @@
 
       {#each turns as turn (turn.id)}
         <article class="research-turn" id={`research-turn-${turn.id}`}>
-          <header class="turn-question"><span>{translate("archiveChat.question")}</span><p>{turn.question}</p></header>
+          <header class="turn-question"><span>{translate("archiveChat.question")}</span><p dir="auto">{turn.question}</p></header>
 
           {#if sending && turn === turns.at(-1) && !turn.answer && !turn.error}
             <div class="research-thinking"><span></span><span></span><span></span><em>{translate("archiveChat.readingTheDocuments")}</em></div>
@@ -322,7 +323,7 @@
 
           {#if turn.answer}
             <div class="answer-block" class:weak={!turn.grounded}>
-              <p class="research-answer">
+              <p class="research-answer" dir="auto">
                 {#each answerParts(turn.answer) as part}
                   {#if part.citation}
                     {@const citedSource = turn.sources[part.citation - 1]}
@@ -385,9 +386,9 @@
         <span><b>{translate("archiveChat.includeConfidentialAndRestricted")}</b><small>{translate("archiveChat.textFromTheListedDocumentsIsSent", { "providerLabel": providerLabel() })}</small></span>
       </label>
       <form onsubmit={(event) => { event.preventDefault(); send() }}>
-        <textarea bind:this={composer} bind:value={draft} maxlength="2000" rows="2" placeholder={questionPlaceholder()}
+        <textarea dir="auto" bind:this={composer} bind:value={draft} maxlength="2000" rows="2" placeholder={questionPlaceholder()}
                   aria-label={translate("archiveChat.question")} disabled={sending}
-                  onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send() } }}></textarea>
+                  onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); send() } }}></textarea>
         {#if sending}
           <button type="button" class="btn research-send" onclick={cancel}>{translate("common.cancel")}</button>
         {:else}

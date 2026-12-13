@@ -4,30 +4,19 @@ const englishModule = await import('../i18n/locales/en.json')
 const english = englishModule.default || englishModule
 
 export const DEFAULT_LOCALE = 'en'
-export const COOKIE_NAME = 'suchi_locale'
 
 const defaultDirection = english['_meta.direction']
 export const localeRuntimeState = {
   fallback: english,
   catalogs: new Map([[DEFAULT_LOCALE, english]]),
-  available: new Map([[DEFAULT_LOCALE, { locale: DEFAULT_LOCALE, direction: defaultDirection }]]),
-  numberFormat: new Intl.NumberFormat(DEFAULT_LOCALE),
+  available: new Set([DEFAULT_LOCALE]),
+  numberFormat: new Intl.NumberFormat(),
 }
 
 export const localeState = $state({
   locale: DEFAULT_LOCALE,
   direction: defaultDirection,
 })
-
-export function applyLocaleState(locale, catalog) {
-  localeState.locale = locale
-  localeState.direction = catalog['_meta.direction']
-  localeRuntimeState.numberFormat = new Intl.NumberFormat(locale)
-  if (typeof document !== 'undefined') {
-    document.documentElement.lang = locale
-    document.documentElement.dir = localeState.direction
-  }
-}
 
 export async function initializeLocale(preference = '') {
   const runtime = await import('./locale-runtime.js')

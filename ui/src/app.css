@@ -717,6 +717,7 @@ textarea.input { resize: vertical; font-family: ui-monospace, monospace; font-si
   display: flex; flex: 1 1 auto; align-items: center; align-self: stretch;
   gap: 12px; min-width: 0; color: inherit; text-decoration: none;
 }
+.document-row-link > .pill { max-width: 16%; overflow: hidden; text-overflow: ellipsis; }
 .document-row-link:focus-visible, .grid-document-link:focus-visible {
   border-radius: 5px; outline: 2px solid var(--accent); outline-offset: 2px;
 }

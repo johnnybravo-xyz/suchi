@@ -20,16 +20,11 @@ export function createQueryAssistant(onSuggestions, { delay = 140, limit = 8 } =
     onSuggestions([])
   }
 
-  function update(query) {
-    const current = ++version
-    clearTimeout(timer)
-    activeController?.abort()
-    activeController = undefined
-    const value = String(query || '')
-    if (!value.trim()) {
-      onSuggestions([])
-      return
-    }
+  function input(event) {
+    const value = event.currentTarget.value
+    if (event.isComposing || !value.trim()) return clear()
+    cancel()
+    const current = version
     timer = setTimeout(async () => {
       timer = undefined
       const controller = new AbortController()
@@ -46,5 +41,5 @@ export function createQueryAssistant(onSuggestions, { delay = 140, limit = 8 } =
     }, delay)
   }
 
-  return { update, clear, dispose: cancel }
+  return { input, clear, dispose: cancel }
 }

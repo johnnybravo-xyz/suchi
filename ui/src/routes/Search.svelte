@@ -162,8 +162,8 @@
 
 <div class="content-narrow">
   <form class="toolbar" onsubmit={submit}>
-    <input class="input" style="flex:1" placeholder={translate("search.searchTextOrUseJdTagFrom")}
-           bind:value={q} list="search-query-suggestions" oninput={(event) => queryAssistant.update(event.currentTarget.value)} />
+    <input class="input" style="flex:1" dir="auto" placeholder={translate("search.searchTextOrUseJdTagFrom")}
+           bind:value={q} list="search-query-suggestions" oninput={queryAssistant.input} oncompositionend={queryAssistant.input} />
     <button class="btn primary">{translate("search.search")}</button>
   </form>
   <datalist id="search-query-suggestions">
@@ -207,9 +207,9 @@
           <span class="dot accent" style="margin-top:7px"></span>
           <span class="filing-code filing-code-column" style="margin-top:2px">{h.jd_address || h.jd_category_code || ''}</span>
           <span class="grow">
-            <span class="title" style="display:block">{h.title || translate("search.documentValue", { "id": h.id })}</span>
+            <span class="title" dir="auto" style="display:block">{h.title || translate("search.documentValue", { "id": h.id })}</span>
             {#if h.archive_serial_number != null}<span class="chip">{translate("common.asnValue", { value: String(h.archive_serial_number) })}</span>{/if}
-            {#if h.snippet}<span class="sub" style="white-space:normal">{@html safeSnippet(h.snippet)}</span>{/if}
+            {#if h.snippet}<span class="sub" dir="auto" style="display:block;white-space:normal;overflow-wrap:anywhere">{@html safeSnippet(h.snippet)}</span>{/if}
           </span>
           <span class="sub">{fmtDate(h.created_at)}</span>
         </a>

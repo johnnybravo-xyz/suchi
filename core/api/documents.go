@@ -922,6 +922,7 @@ type DocumentDetail struct {
 	DeletesAt      *int64                     `json:"deletes_at,omitempty"`
 	Sources        []DocumentSource           `json:"sources"`
 	Tags           []string                   `json:"tags"`
+	TagNames       map[string]string          `json:"tag_names,omitempty"`
 	Correspondents []DocCorrespondent         `json:"correspondents"`
 	CustomFields   []DocumentCustomFieldValue `json:"custom_fields"`
 	Notes          []DocumentNote             `json:"notes"`
@@ -1174,7 +1175,7 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 	d.LanguagesLocked = languagesLocked != 0
 
 	tagRows, err := s.DB.Read.QueryContext(r.Context(), `
-		SELECT t.slug FROM tags t
+		SELECT t.slug, t.name FROM tags t
 		JOIN document_tags dt ON dt.tag_id = t.id
 		WHERE dt.document_id = ?
 		ORDER BY t.slug
@@ -1184,13 +1185,14 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for tagRows.Next() {
-		var slug string
-		if err := tagRows.Scan(&slug); err != nil {
+		var slug, name string
+		if err := tagRows.Scan(&slug, &name); err != nil {
 			tagRows.Close()
 			s.serverErr(w, "documents.tags.scan", err)
 			return
 		}
 		d.Tags = append(d.Tags, slug)
+		d.TagNames = addTagName(d.TagNames, slug, name)
 	}
 	if err := tagRows.Err(); err != nil {
 		tagRows.Close()

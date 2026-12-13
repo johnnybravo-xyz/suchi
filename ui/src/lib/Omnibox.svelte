@@ -31,12 +31,12 @@
   let settings = $state.raw([])
   let searchTimer
 
+  const query = $derived(q.trim())
+  const needle = $derived(query.toLowerCase())
   function matches(label) {
-    const s = q.trim().toLowerCase()
-    return !s || label.toLowerCase().includes(s)
+    return label.toLowerCase().includes(needle)
   }
 
-  const query = $derived(q.trim())
   const documentRows = $derived((query ? documentHits : recent).map(doc => ({
     key: `doc-${doc.id}`, ico: 'docs', href: scopedHash(`#/doc/${doc.id}`),
     label: doc.title || translate("omnibox.documentValue", { id: doc.id }),
@@ -91,12 +91,15 @@
     }
   }
 
-  function scheduleDocumentSearch() {
+  function handleInput(event) {
+    open = true
+    selected = null
+    error = ''
     clearTimeout(searchTimer)
     documentHits = []
-    const value = q.trim()
-    if (value.length < 2) return
-    const version = queryVersion
+    const version = ++queryVersion
+    const value = event.currentTarget.value.trim()
+    if (event.isComposing || value.length < 2) return
     const scope = captureScope()
     searchTimer = setTimeout(async () => {
       try {
@@ -113,12 +116,12 @@
     if (item) {
       if (item.run) item.run()
       else if (item.href) go(item.href)
-    } else if (q.trim()) {
-      const value = q.trim()
+    } else if (query) {
+      const value = query
+      let result
       if (isCanonicalFilingAddress(value)) {
         const version = ++queryVersion
         const scope = captureScope()
-        let result = null
         try {
           result = await resolveAddress(value)
         } catch (ex) {
@@ -129,8 +132,8 @@
           }
         }
         if (!scopeCurrent(scope) || version !== queryVersion) return
-        go(result ? resolvedFilingAddressHash(result) : `#/search?q=${encodeURIComponent(value)}`)
-      } else go(`#/search?q=${encodeURIComponent(value)}`)
+      }
+      go(result ? resolvedFilingAddressHash(result) : `#/search?q=${encodeURIComponent(value)}`)
     }
     close()
   }
@@ -146,14 +149,15 @@
   }
 
   function ask() {
-    const question = q.trim()
+    const question = query
     close()
     onAsk?.(question, restoreFocusWithoutMenu)
   }
 
   function onKey(e) {
+    if (e.isComposing) return
     if (e.key === 'Escape') { close(); return }
-    if (!open || e.isComposing) return
+    if (!open) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       const next = e.key === 'ArrowDown' ? Math.min(idx + 1, items.length - 1) : idx - 1
@@ -162,7 +166,7 @@
   }
 
   function globalKey(e) {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+    if (!e.isComposing && (e.metaKey || e.ctrlKey) && e.key === 'k') {
       if (document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return
       e.preventDefault(); input?.focus(); opened()
     }
@@ -174,12 +178,12 @@
 
 <div class="omni" bind:this={box}>
   <Icon name="search" size={15} />
-  <input bind:this={input} bind:value={q} type="search" placeholder={translate("omnibox.searchOrRunACommand")}
+  <input bind:this={input} bind:value={q} type="search" dir="auto" placeholder={translate("omnibox.searchOrRunACommand")}
          maxlength="2000"
          autocomplete="off" spellcheck="false" aria-label={translate("omnibox.searchOrRunACommand")}
          aria-keyshortcuts={shortcutKeys} aria-controls={open ? 'omni-options' : undefined}
          aria-activedescendant={idx >= 0 ? `omni-${selected}` : undefined}
-         onfocus={opened} oninput={() => { open = true; selected = null; error = ''; queryVersion++; scheduleDocumentSearch() }}
+         onfocus={opened} oninput={handleInput} oncompositionend={handleInput}
          onkeydown={onKey} />
 
   {#if !open && !q}<kbd class="omni-shortcut" aria-hidden="true">{shortcutLabel}</kbd>{/if}
@@ -199,14 +203,14 @@
         {#each group.rows as row (row.key)}
           <button class="omni-row" id={`omni-${row.key}`} class:hot={row.key === selected} role="option" aria-selected={row.key === selected}
                   onmousedown={(e) => e.preventDefault()} onclick={() => activate(row)}>
-            <Icon name={row.ico} size={13} /><span class="grow">{row.label}</span>
+            <Icon name={row.ico} size={13} /><span class="grow" dir="auto">{row.label}</span>
           </button>
         {/each}
       {/each}
-      {#if q.trim()}
+      {#if query}
         <button class="omni-row all" class:hot={idx === -1}
                 onmousedown={(e) => e.preventDefault()} onclick={() => activate()}>
-          <Icon name="search" size={13} /><span class="grow">{translate("omnibox.searchEverythingForValue", { "trim": q.trim() })}</span>
+          <Icon name="search" size={13} /><span class="grow">{translate("omnibox.searchEverythingForValue", { trim: query })}</span>
         </button>
       {/if}
     </div>

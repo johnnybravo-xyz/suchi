@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  applyLocaleState, COOKIE_NAME, DEFAULT_LOCALE, localeRuntimeState,
-} from './i18n.svelte.js'
+import { DEFAULT_LOCALE, localeRuntimeState, localeState } from './i18n.svelte.js'
 
+const COOKIE_NAME = 'suchi_locale'
 const loaders = typeof import.meta.glob === 'function'
   ? import.meta.glob('../i18n/locales/*.json')
   : {}
 
 for (const path of Object.keys(loaders)) {
   const match = path.match(/\/([^/]+)\.json$/)
-  if (match) localeRuntimeState.available.set(match[1], { locale: match[1], direction: 'ltr' })
+  if (match) localeRuntimeState.available.add(match[1])
 }
 
 function normalizeTag(value) {
@@ -54,7 +53,6 @@ async function loadCatalog(locale) {
   const catalog = module.default || module
   validateCatalog(locale, catalog)
   localeRuntimeState.catalogs.set(locale, catalog)
-  localeRuntimeState.available.set(locale, { locale, direction: catalogDirection(locale, catalog) })
   return catalog
 }
 
@@ -63,7 +61,8 @@ function validateCatalog(locale, catalog) {
     throw new Error(`invalid locale catalog: ${locale}`)
   }
   if (catalog['_meta.locale'] !== locale) throw new Error(`locale metadata mismatch: ${locale}`)
-  catalogDirection(locale, catalog)
+  const direction = catalog['_meta.direction']
+  if (direction !== 'ltr' && direction !== 'rtl') throw new Error(`invalid locale direction: ${locale}`)
   const english = localeRuntimeState.fallback
   const englishKeys = Object.keys(english).filter((key) => !key.startsWith('_meta.')).sort()
   for (const key of englishKeys) {
@@ -84,12 +83,6 @@ function validateCatalog(locale, catalog) {
   }
 }
 
-function catalogDirection(locale, catalog) {
-  const direction = catalog['_meta.direction']
-  if (direction !== 'ltr' && direction !== 'rtl') throw new Error(`invalid locale direction: ${locale}`)
-  return direction
-}
-
 function samePlaceholders(expectedMessage, actualMessage) {
   const expected = placeholders(expectedMessage)
   const actual = placeholders(actualMessage)
@@ -98,6 +91,15 @@ function samePlaceholders(expectedMessage, actualMessage) {
 
 function placeholders(message) {
   return [...new Set([...String(message).matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map((match) => match[1]))].sort()
+}
+
+function applyLocaleState(locale, catalog) {
+  localeState.locale = locale
+  localeState.direction = catalog['_meta.direction']
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = locale
+    document.documentElement.dir = localeState.direction
+  }
 }
 
 export async function initializeLocale(preference = '') {
@@ -132,5 +134,5 @@ export function registerCatalogForTest(locale, catalog) {
   const normalized = normalizeTag(locale)
   validateCatalog(normalized, catalog)
   localeRuntimeState.catalogs.set(normalized, catalog)
-  localeRuntimeState.available.set(normalized, { locale: normalized, direction: catalogDirection(normalized, catalog) })
+  localeRuntimeState.available.add(normalized)
 }

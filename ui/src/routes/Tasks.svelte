@@ -556,6 +556,7 @@
 
   // Cmd/Ctrl+Enter resolves the first visible task with its primary choice.
   function onKey(e) {
+    if (e.isComposing) return
     const task = visibleMetadataTasks[0] || otherTasks[0]
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && task) {
       e.preventDefault()
@@ -765,7 +766,7 @@
                 </details>
               </div>
               <span class="sub">{retryLabel(j)}</span>
-              {#if j.doc_id}<a class="btn sm issue-document" href={filingHref(`#/doc/${j.doc_id}`)}>{j.doc_title || translate("tasks.documentValue", { "doc_id": j.doc_id })}</a>{/if}
+              {#if j.doc_id}<a class="btn sm issue-document" dir="auto" href={filingHref(`#/doc/${j.doc_id}`)}>{j.doc_title || translate("tasks.documentValue", { "doc_id": j.doc_id })}</a>{/if}
               <button class="btn sm" disabled={busyJobs.has(j.id)} onclick={() => actOnDeadJob(j, 'retry')} title={translate("tasks.tryThisProcessingStepAgain")}>
                 <Icon name="refresh" size={13} /> {translate("common.retry")}
               </button>
@@ -809,7 +810,7 @@
                 <header class="document-header">
                   <div class="document-identity">
                     <div class="document-title-line">
-                      <a href={filingHref(`#/doc/${group.document.doc_id}`)}>
+                      <a dir="auto" href={filingHref(`#/doc/${group.document.doc_id}`)}>
                         {group.document.doc_title || translate("tasks.documentValue", { "doc_id": group.document.doc_id })}
                       </a>
                       <span>#{group.document.doc_id}</span>
@@ -950,7 +951,7 @@
                       {#if expanded || index < 3}
                         {@const name = task.doc_title || translate("tasks.documentValue", { "doc_id": task.doc_id })}
                         <a href={filingHref(`#/doc/${task.doc_id}`)} data-task-id={task.id}>
-                          <strong title={name}>{name}</strong>
+                          <strong dir="auto" title={name}>{name}</strong>
                           <span>#{task.doc_id}</span>
                         </a>
                       {/if}

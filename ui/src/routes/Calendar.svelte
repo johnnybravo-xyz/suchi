@@ -377,7 +377,7 @@
                      onmouseenter={(e) => linkHover('grid', event, e.currentTarget)} onmouseleave={clearLinkHover}
                      onfocus={(e) => linkHover('grid', event, e.currentTarget, true)} onblur={clearLinkHover}
                      href={filingHref(`#/doc/${event.document_id}`)} title={translate("calendar.valueValueValue", { "role": intelligenceRoleLabel(event.role), "event": dateOriginLabel(event), "document_title": event.document_title })}>
-                    <span class="day-event-title">{event.document_title || translate("calendar.documentValue", { "document_id": event.document_id })}</span>
+                    <span class="day-event-title" dir="auto">{event.document_title || translate("calendar.documentValue", { "document_id": event.document_id })}</span>
                   </a>
                 {/each}
                 {#if dayEvents.length > 3}<button class="day-more" onclick={() => selectCalendarDay(day)}>{translate("calendar.valueMore", { "length": dayEvents.length - 3 })}</button>{/if}
@@ -419,7 +419,7 @@
                          onfocusin={() => linkHover('agenda', event)} onfocusout={clearLinkHover}>
                   <span class="feed-thumb" aria-hidden="true"></span>
                   <div class="agenda-copy">
-                    <a class="agenda-document" href={filingHref(`#/doc/${event.document_id}`)}><b>{event.document_title || translate("calendar.documentValue", { "document_id": event.document_id })}</b><Icon name="chev" size={13} /></a>
+                    <a class="agenda-document" href={filingHref(`#/doc/${event.document_id}`)}><b dir="auto">{event.document_title || translate("calendar.documentValue", { "document_id": event.document_id })}</b><Icon name="chev" size={13} /></a>
                     <div class="agenda-meta">
                       <strong>{intelligenceRoleLabel(event.role)}</strong>
                       {#if prevAccepted(event)}<span class="pill-prev">{translate("calendar.previouslyAccepted")}</span>{:else if reviewedDate(event)}<span class="pill-rev">{translate("calendar.reviewed")}</span>{/if}

@@ -7,7 +7,7 @@ import german from '../testdata/locales/de.js'
 import { localeState, registerCatalogForTest, setLocale, t } from './i18n.svelte.js'
 import { formatDate, formatNumber, plural } from './format.js'
 
-test('switches complete locale catalogs and locale-sensitive formatting', async () => {
+test('switches message and plural language without changing regional formats', async () => {
   await registerCatalogForTest('de', german)
   await setLocale('de', { persist: false })
   try {
@@ -15,10 +15,13 @@ test('switches complete locale catalogs and locale-sensitive formatting', async 
     assert.equal(localeState.direction, 'ltr')
     assert.equal(t('language.label'), 'Sprache')
     assert.equal(t('apiError.requestFailed', { status: 418 }), 'Die Anfrage ist fehlgeschlagen (HTTP 418).')
-    assert.equal(formatNumber(1234.5), '1.234,5')
-    assert.equal(plural('archiveChat.documentCount', 1), '1 Dokument')
-    assert.equal(plural('archiveChat.documentCount', 1234), '1.234 Dokumente')
-    assert.equal(formatDate(new Date(2026, 8, 14), { day: 'numeric', month: 'long', year: 'numeric' }), '14. September 2026')
+    const numbers = new Intl.NumberFormat()
+    assert.equal(formatNumber(1234.5), numbers.format(1234.5))
+    assert.equal(plural('archiveChat.documentCount', 1), `${numbers.format(1)} Dokument`)
+    assert.equal(plural('archiveChat.documentCount', 1234), `${numbers.format(1234)} Dokumente`)
+    const date = new Date(2026, 8, 14)
+    const parts = { day: 'numeric', month: 'long', year: 'numeric' }
+    assert.equal(formatDate(date, parts), new Intl.DateTimeFormat(undefined, { ...parts, calendar: 'gregory' }).format(date))
   } finally {
     await setLocale('en', { persist: false })
   }

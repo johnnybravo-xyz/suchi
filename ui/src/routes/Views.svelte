@@ -419,7 +419,7 @@
   load()
 </script>
 
-<svelte:window onkeydown={(event) => { if (editorOpen && event.key === 'Escape') closeEditor() }} />
+<svelte:window onkeydown={(event) => { if (editorOpen && !event.isComposing && event.key === 'Escape') closeEditor() }} />
 
 <div class="views-page">
   {#if editorOpen}
@@ -430,7 +430,7 @@
         {#if saveError}<div class="err editor-error" role="alert">{saveError}</div>{/if}
 
         <div class="builder-name">
-          <input class="input" bind:this={nameInput}
+          <input class="input" dir="auto" bind:this={nameInput}
                  aria-label={translate("views.viewName")}
                  placeholder={translate("views.nameEGTaxDocumentsToReview")}
                  bind:value={nv.name}
@@ -528,7 +528,7 @@
                   {:else if kind === 'q'}
                     <span class="field-token">{translate("views.searchText")}</span>
                     <span class="operator-token">{translate("views.matches")}</span>
-                    <input class="input filter-value search-value"
+                    <input class="input filter-value search-value" dir="auto"
                            aria-label={translate("views.query")}
                            placeholder={translate("views.eGInvoiceIsTrash")}
                            bind:value={nv.q} />

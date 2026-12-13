@@ -22,6 +22,9 @@ Notable user-visible changes to Suchi are recorded here.
 - Choose document languages by name or code. Search can now show all documents
   in a language without search terms, including older records with equivalent
   codes such as `hi` and `hin`.
+- Search waits for text composition to finish. Document titles, filenames,
+  notes and excerpts follow their own reading direction. Tag pills show names
+  instead of slugs, and dates and numbers use your browser's regional formats.
 - Opening the web app or following a bookmark takes fewer round trips before
   the first screen appears.
 - Archive configuration loads editors only when opened. Status badges and

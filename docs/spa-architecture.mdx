@@ -234,8 +234,11 @@ are allowed when that language requires them. Placeholders are named, not
 positional, and every locale must preserve the English placeholder set.
 
 `lib/i18n.svelte.js` owns reactive locale state and interpolation.
-`lib/locale-runtime.js` discovers and validates deferred catalogs.
+`lib/locale-runtime.js` discovers, validates and applies deferred catalogs.
 `lib/format.js` owns `Intl` date, number, list, collation, and plural helpers.
+Dates, numbers and sorting follow the browser region. Dates stay Gregorian
+to match the calendar grid. Relative time, lists and plurals use the message
+language so their grammar matches the surrounding text.
 Catalog metadata supplies `ltr` or `rtl`; applying a locale updates both
 `<html lang>` and `<html dir>`. Do not assemble sentences with translated
 fragments, lowercase translated labels to make grammar fit, or choose English

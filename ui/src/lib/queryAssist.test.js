@@ -28,9 +28,9 @@ test('aborts a superseded autocomplete request', async () => {
   const suggestions = []
   const assistant = createQueryAssistant((next) => suggestions.push(next), { delay: 0 })
   try {
-    assistant.update('first')
+    assistant.input({ currentTarget: { value: 'first' } })
     await waitFor(() => calls.length === 1)
-    assistant.update('second')
+    assistant.input({ currentTarget: { value: 'second' } })
     await waitFor(() => calls.length === 2)
 
     assert.equal(calls[0].signal.aborted, true)

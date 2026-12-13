@@ -73,8 +73,9 @@ type DocumentListRow struct {
 	TrashedAt *int64 `json:"trashed_at,omitempty"`
 	// Tags + correspondents surfaced as the flat forms the SPA row
 	// renders. Empty slices, not null.
-	Tags           []string `json:"tags"`
-	Correspondents []string `json:"correspondents,omitempty"`
+	Tags           []string          `json:"tags"`
+	TagNames       map[string]string `json:"tag_names,omitempty"`
+	Correspondents []string          `json:"correspondents,omitempty"`
 }
 
 // listOrderingAllow is the closed set of columns callers can order
@@ -270,19 +271,32 @@ func (s *Server) ListDocuments(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, BuildEnvelope(r, total, pp, out))
 }
 
-// hydrateTagsForList populates the Tags slice on every list row via
-// one query. Preserves row order.
+// Slugs double as display names unless the original label differs.
+func addTagName(names map[string]string, slug, name string) map[string]string {
+	if name == slug {
+		return names
+	}
+	if names == nil {
+		names = make(map[string]string)
+	}
+	names[slug] = name
+	return names
+}
+
+// hydrateTagsForList populates tags and display names in one query.
 func hydrateTagsForList(ctx context.Context, rdb *sql.DB, out []DocumentListRow, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
 	placeholders := strings.Repeat("?,", len(ids)-1) + "?"
 	args := make([]any, len(ids))
+	byID := make(map[int64]*DocumentListRow, len(ids))
 	for i, id := range ids {
 		args[i] = id
+		byID[id] = &out[i]
 	}
 	rows, err := rdb.QueryContext(ctx, `
-		SELECT dt.document_id, t.slug
+		SELECT dt.document_id, t.slug, t.name
 		  FROM document_tags dt
 		  JOIN tags t ON t.id = dt.tag_id
 		 WHERE dt.document_id IN (`+placeholders+`)
@@ -291,26 +305,17 @@ func hydrateTagsForList(ctx context.Context, rdb *sql.DB, out []DocumentListRow,
 		return err
 	}
 	defer rows.Close()
-	tagsByDoc := map[int64][]string{}
 	for rows.Next() {
-		var (
-			id   int64
-			slug string
-		)
-		if err := rows.Scan(&id, &slug); err != nil {
+		var id int64
+		var slug, name string
+		if err := rows.Scan(&id, &slug, &name); err != nil {
 			return err
 		}
-		tagsByDoc[id] = append(tagsByDoc[id], slug)
+		row := byID[id]
+		row.Tags = append(row.Tags, slug)
+		row.TagNames = addTagName(row.TagNames, slug, name)
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for i := range out {
-		if v, ok := tagsByDoc[out[i].ID]; ok {
-			out[i].Tags = v
-		}
-	}
-	return nil
+	return rows.Err()
 }
 
 // hydrateCorrespondentsForList reads every canonical correspondent relation.

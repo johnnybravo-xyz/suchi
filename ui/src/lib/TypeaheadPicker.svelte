@@ -66,12 +66,12 @@
   }
 
   function keydown(event) {
+    if (event.isComposing) return
     if (event.key === 'Escape' && !inline) {
       if (open) event.preventDefault()
       close()
       return
     }
-    if (event.isComposing) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       if (!open) {
@@ -93,7 +93,7 @@
 <svelte:window onmousedown={outside} />
 <div class="typeahead-picker" class:inline bind:this={box}>
   <!-- A search input consumes Escape to clear its value instead of closing the dialog. -->
-  <input class="input" type={inline ? 'text' : 'search'} bind:value={query}
+  <input class="input" dir="auto" type={inline ? 'text' : 'search'} bind:value={query}
          disabled={!inline && disabled} readonly={inline && disabled}
          autocomplete="off" role="combobox" aria-label={label} aria-autocomplete="list"
          aria-expanded={inline || open} aria-controls={menuId}
@@ -107,8 +107,8 @@
                 id={`${menuId}-${i}`} role="option" aria-selected={highlight === i} tabindex={inline ? -1 : undefined}
                 disabled={working} onmousedown={(event) => event.preventDefault()}
                 onclick={() => choose(item)}>
-          {item.name}
-          {#if item.slug}<span class="secondary">{item.slug}</span>{/if}
+          <bdi>{item.name}</bdi>
+          {#if item.slug}<span class="secondary" dir="auto">{item.slug}</span>{/if}
         </button>
       {:else}
         <div class="empty">{emptyText}</div>
@@ -121,7 +121,7 @@
   .typeahead-picker { position:relative; min-width:0; width:min(100%, 260px) }
   .typeahead-picker input { width:100%; min-width:0 }
   .omni-drop { left:0; right:auto; width:min(320px, 90vw); max-width:100% }
-  .omni-row { min-width:0; justify-content:space-between; gap:12px }
+  .omni-row { min-width:0; justify-content:space-between; gap:12px; overflow-wrap:anywhere }
   .secondary { color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.75rem }
   .empty { padding:10px; color:var(--muted); font-size:.85rem }
   .inline { width:100%; }
@@ -129,7 +129,7 @@
     position:static; width:100%; height:min(42dvh, 350px); margin-top:10px;
     border:0; box-shadow:none; padding:0; background:none; overscroll-behavior:contain;
   }
-  .inline .omni-row { font-size:.9rem; overflow-wrap:anywhere; }
+  .inline .omni-row { font-size:.9rem; }
   .inline .secondary { flex:none; max-width:40%; text-align:end; }
   @media (pointer: coarse) { .inline .omni-row { min-height:44px; } }
 </style>

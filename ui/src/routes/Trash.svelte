@@ -149,7 +149,7 @@
                 <span class="filing-code filing-code-column"
                       title={filingLabel(d) ? translate("trash.wasFiledUnderValue", { category: filingLabel(d) }) : undefined}>{d.jd_address || d.jd_category_code || ''}</span>
                 <div class="trash-title-line">
-                  <span class="title trash-title">{d.title || translate("trash.documentValue", { "id": d.id })}</span>
+                  <span class="title trash-title" dir="auto">{d.title || translate("trash.documentValue", { "id": d.id })}</span>
                   {#if d.archive_serial_number != null}
                     <span class="chip">{translate("common.asnValue", { value: String(d.archive_serial_number) })}</span>
                   {/if}

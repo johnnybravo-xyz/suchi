@@ -384,6 +384,7 @@
   }
 
   function onKey(e) {
+    if (e.isComposing) return
     if (e.key === 'Escape') mobileNavOpen = false
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && notice?.undo && !isTyping(e.target)) {
       e.preventDefault()

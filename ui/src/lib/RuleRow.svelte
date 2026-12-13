@@ -33,14 +33,14 @@
   {#if href}
     <a class="rule-main" {href}>
       <span class="rule-title">
-        <strong>{title}</strong>
+        <strong dir="auto">{title}</strong>
       </span>
       {#if summary}<span class="rule-sentence">{summary}</span>{/if}
     </a>
   {:else}
     <div class="rule-main">
       <span class="rule-title">
-        <strong>{title}</strong>
+        <strong dir="auto">{title}</strong>
       </span>
       {#if summary}<span class="rule-sentence">{summary}</span>{/if}
     </div>

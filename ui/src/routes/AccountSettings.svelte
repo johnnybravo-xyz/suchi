@@ -567,7 +567,7 @@
               <div class="vault-document" data-label={translate("accountSettings.lastUnlockedDocument")}>
                 {#if v.last_used_doc_id}
                   {#if v.last_used_doc_title}
-                    <a href={filingHref(`#/doc/${v.last_used_doc_id}`)} title={v.last_used_doc_title}>{v.last_used_doc_title}</a>
+                    <a dir="auto" href={filingHref(`#/doc/${v.last_used_doc_id}`)} title={v.last_used_doc_title}>{v.last_used_doc_title}</a>
                   {:else}
                     <button class="linkish" onclick={() => notify?.(translate("accountSettings.thatDocumentIsNoLongerAvailable"))}>{translate("accountSettings.noLongerAvailable")}</button>
                   {/if}

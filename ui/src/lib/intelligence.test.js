@@ -15,11 +15,11 @@ test('formats dates only to their recorded precision, including storage placehol
   ]) {
     const candidate = { type: 'date', role: 'renewal', sort_value: date, value: { date, precision } }
     const dateValue = new Date(`${date}T00:00:00`)
-    const expected = new Intl.DateTimeFormat(undefined, options).format(dateValue)
+    const expected = opts => new Intl.DateTimeFormat(undefined, { ...opts, calendar: 'gregory' }).format(dateValue)
     assert.equal(intelligenceDateValue(candidate), date)
-    assert.equal(formatIntelligenceDate(candidate), expected)
+    assert.equal(formatIntelligenceDate(candidate), expected(options))
     assert.equal(formatIntelligenceDate(candidate, caption),
-      new Intl.DateTimeFormat(undefined, precision === 'month' || precision === 'year' ? options : caption).format(dateValue))
+      expected(precision === 'month' || precision === 'year' ? options : caption))
   }
 })
 

@@ -3,7 +3,7 @@
 import { DEFAULT_LOCALE, localeRuntimeState, localeState } from './i18n.svelte.js'
 
 export function availableLocales() {
-  return [...localeRuntimeState.available.keys()].sort((a, b) => a === DEFAULT_LOCALE ? -1 : b === DEFAULT_LOCALE ? 1 : a.localeCompare(b))
+  return [...localeRuntimeState.available].sort((a, b) => a === DEFAULT_LOCALE ? -1 : b === DEFAULT_LOCALE ? 1 : a.localeCompare(b))
 }
 
 let names

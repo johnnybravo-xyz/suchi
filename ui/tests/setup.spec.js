@@ -4078,6 +4078,7 @@ test('edits document tags inline and preserves tags when a change is refused', a
   })
   await page.route('**/api/documents/42', route => route.fulfill({ json: {
     id: 42, title: 'Airtel payment receipt', mime_type: 'application/pdf', tags: assigned, languages: 'en',
+    tag_names: Object.fromEntries(tags.filter(tag => assigned.includes(tag.slug)).map(tag => [tag.slug, tag.name])),
   } }))
   await page.route('**/api/documents/bulk_edit', route => {
     const body = route.request().postDataJSON()
@@ -4092,7 +4093,7 @@ test('edits document tags inline and preserves tags when a change is refused', a
   await expect(row.getByRole('link', { name: 'Manage tags' })).toHaveCount(0)
   await row.getByRole('button', { name: 'Edit tags' }).click()
   await expect(row.getByRole('link', { name: 'Manage tags' })).toBeVisible()
-  await expect(row.getByRole('button', { name: 'Remove tag airtel' })).toBeEnabled()
+  await expect(row.getByRole('button', { name: 'Remove tag Airtel' })).toBeEnabled()
   expect(pages).toEqual([1, 2])
   const picker = row.getByRole('combobox', { name: 'Tag to add' })
   await picker.fill('pay')
@@ -4100,9 +4101,9 @@ test('edits document tags inline and preserves tags when a change is refused', a
   await picker.press('ArrowDown')
   await expect(picker).toHaveAttribute('aria-activedescendant', 'document-tag-options-0')
   await picker.press('Enter')
-  await expect(row.getByRole('button', { name: 'Remove tag payment' })).toBeEnabled()
-  await row.getByRole('button', { name: 'Remove tag receipt' }).click()
-  await expect(row.getByRole('button', { name: 'Remove tag receipt' })).toHaveCount(0)
+  await expect(row.getByRole('button', { name: 'Remove tag Payment' })).toBeEnabled()
+  await row.getByRole('button', { name: 'Remove tag Receipt' }).click()
+  await expect(row.getByRole('button', { name: 'Remove tag Receipt' })).toHaveCount(0)
   await expect(picker).toBeEnabled()
   expect(writes).toEqual([
     { documents: [42], method: 'add_tag', parameters: { tag_id: 3 } },
@@ -4112,12 +4113,12 @@ test('edits document tags inline and preserves tags when a change is refused', a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('document-tag-editor.png'), fullPage: true })
   refuse = true
-  await row.getByRole('button', { name: 'Remove tag airtel' }).click()
+  await row.getByRole('button', { name: 'Remove tag Airtel' }).click()
   await expect(row.getByRole('alert')).toHaveText('You do not have permission to edit this document.')
-  await expect(row.getByRole('button', { name: 'Remove tag airtel' })).toBeEnabled()
+  await expect(row.getByRole('button', { name: 'Remove tag Airtel' })).toBeEnabled()
   await row.getByRole('button', { name: 'Done', exact: true }).click()
   await page.reload()
-  await expect(row.locator('.pill')).toHaveText(['airtel', 'payment'])
+  await expect(row.locator('.pill')).toHaveText(['Airtel', 'Payment'])
 })
 
 test('sets and clears a document correspondent from the detail view', async ({ page }) => {
@@ -4406,7 +4407,7 @@ test('adds the first document tag and recovers from a tag-list error', async ({ 
   const picker = row.getByRole('combobox', { name: 'Tag to add' })
   await picker.fill('payment')
   await row.getByRole('option', { name: /Payment/ }).click()
-  await expect(row.locator('.pill')).toHaveText(['payment'])
+  await expect(row.locator('.pill')).toHaveText(['Payment'])
   await expect(picker).toBeEnabled()
   await expect(row.getByText('No tags', { exact: true })).toHaveCount(0)
   expect(writes).toEqual([{ documents: [42], method: 'add_tag', parameters: { tag_id: 3 } }])
@@ -4463,7 +4464,7 @@ test('document tag picker preserves a refused add for retry and closes without a
   await picker.press('ArrowDown')
   await picker.press('Enter')
   await expect.poll(() => !!pending).toBe(true)
-  await expect(row.locator('.pill')).toHaveText(['payment'])
+  await expect(row.locator('.pill')).toHaveText(['Payment'])
   await expect(row.getByRole('status')).toHaveText('Saving…')
   await pending.fulfill({ json: { results: [{ id: 42, ok: false, code: 'forbidden' }] } })
   await expect(row.getByRole('alert')).toContainText('permission')
@@ -4471,7 +4472,7 @@ test('document tag picker preserves a refused add for retry and closes without a
   await expect(row.locator('.pill')).toHaveCount(0)
   await picker.press('ArrowDown')
   await picker.press('Enter')
-  await expect(row.locator('.pill')).toHaveText(['payment'])
+  await expect(row.locator('.pill')).toHaveText(['Payment'])
   await expect(picker).toBeEnabled()
   expect(writes).toHaveLength(2)
 })
@@ -4490,6 +4491,7 @@ test('document edit refreshes a classifier review tag after metadata and tag wri
     reads.push(tags.slice())
     return route.fulfill({ json: {
       id: 42, title: 'Review document', tags, mime_type: 'application/pdf', original_size: 20,
+      tag_names: tags.includes('other') ? { other: 'Other label' } : undefined,
       created_at: 1780000000,
     } })
   })
@@ -4517,7 +4519,7 @@ test('document edit refreshes a classifier review tag after metadata and tag wri
   await picker.fill('other')
   await picker.press('ArrowDown')
   await picker.press('Enter')
-  await expect(row.locator('.pill')).toHaveText(['other'])
+  await expect(row.locator('.pill')).toHaveText(['Other label'])
   expect(writes).toEqual([{ documents: [42], method: 'add_tag', parameters: { tag_id: 9 } }])
 })
 
@@ -5039,6 +5041,96 @@ test('keeps list rows stable when a thumbnail is missing', async ({ page }) => {
   const [rowAfter, thumbAfter] = await Promise.all([row.boundingBox(), thumb.boundingBox()])
   expect(rowAfter).toEqual(rowBefore)
   expect(thumbAfter).toEqual(thumbBefore)
+})
+
+test('mixed scripts keep their reading direction, tag names and combining marks', async ({ page }, testInfo) => {
+  const bill = {
+    id: 42, title: 'فاتورة 2026 (PDF)', tags: ['invoice-42'], tag_names: { 'invoice-42': 'बिजली बिल' },
+    created_at: 1780000000,
+  }
+  const filename = 'وثيقة 2026.pdf'
+  await mockAPI(page, {
+    filingTreeChosen: true,
+    documents: [bill, { id: 43, title: 'e\u0301cole', created_at: 1780000000 }],
+    documentDetails: { 42: { document: {
+      ...bill, content: 'שלום 2026\nReference A-42',
+      sources: [{ kind: 'upload', detail: filename, label: 'Admin', observed_at: 1780200000 }],
+      notes: [{ id: 9, note: 'عدد الصفحات: 12', author: 'Admin', created_at: 1780200000 }],
+    } } },
+    searchByQuery: { bill: { results: [{ ...bill, snippet: '<mark>שלום</mark> 2026' }] } },
+  })
+  await page.goto('/#/documents')
+  const row = page.getByRole('link', { name: bill.title, exact: true })
+  await expect(row.locator('.title')).toHaveCSS('direction', 'rtl')
+  await expect(row.locator('.pill')).toHaveText('बिजली बिल')
+  await expect(page.locator('.rthumb').last()).toHaveAttribute('data-initial', 'E\u0301')
+  await row.click()
+  await expect(page.locator('.title-rename bdi')).toHaveCSS('direction', 'rtl')
+  await expect(page.locator('.document-tags .pill')).toHaveText('बिजली बिल')
+  await expect(page.getByText(filename, { exact: true })).toHaveCSS('direction', 'rtl')
+  await expect(page.locator('.extracted')).toHaveCSS('direction', 'rtl')
+  await page.locator('.document-tags').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('mixed.png') })
+  await page.getByRole('tab', { name: /Notes/ }).click()
+  await expect(page.locator('.note-body')).toHaveCSS('direction', 'rtl')
+  const draft = page.getByLabel('Add a note', { exact: true })
+  await draft.fill('תאריך 2026')
+  await expect(draft).toHaveCSS('direction', 'rtl')
+  await page.goto('/#/search?q=bill')
+  const snippet = page.locator('.filing-row .grow .sub')
+  await expect(snippet).toHaveCSS('direction', 'rtl')
+  await expect(snippet.locator('mark')).toHaveText('שלום')
+})
+
+test.describe('regional formats', () => {
+  test.use({ locale: 'de-DE', timezoneId: 'UTC' })
+
+  test('use the browser region even with English messages', async ({ page }) => {
+    await mockAPI(page, {
+      searchByQuery: { bill: { count: 1234, results: [
+        { id: 42, title: 'Rechnung', created_at: Date.UTC(2026, 8, 14, 12) / 1000 },
+      ] } },
+    })
+    await page.goto('/#/search?q=bill')
+    await expect(page.getByText('1.234 results', { exact: true })).toBeVisible()
+    await expect(page.locator('.filing-row')).toContainText(/14\. Sept?\.? 2026/)
+  })
+})
+
+test('IME composition waits for committed text before searching or sending a question', async ({ page }) => {
+  const autocompleteQueries = []
+  const chatRequests = []
+  await mockAPI(page, { filingTreeChosen: true, chatEnabled: true, chatRequests, autocompleteQueries })
+  await page.clock.install()
+  await page.goto('/#/documents')
+  const cdp = await page.context().newCDPSession(page)
+  const enter = { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }
+  const input = page.locator('.document-search-toolbar input')
+  await input.focus()
+  await cdp.send('Input.imeSetComposition', { text: 'とう', selectionStart: 2, selectionEnd: 2 })
+  await input.dispatchEvent('keydown', enter)
+  await page.clock.fastForward(300)
+  await expect(page).toHaveURL(/#\/documents$/)
+  expect(autocompleteQueries).toEqual([])
+  await cdp.send('Input.insertText', { text: '東京' })
+  await expect.poll(() => autocompleteQueries).toEqual(['東京'])
+  await input.press('Enter')
+  const results = `#/documents?q=${encodeURIComponent('東京')}`
+  await expect(page).toHaveURL(`/${results}`)
+  const omni = page.getByLabel('Search or run a command')
+  await omni.fill('東京')
+  await omni.dispatchEvent('keydown', enter)
+  await expect(page).toHaveURL(`/${results}`)
+  await omni.press('Escape')
+  await page.getByRole('button', { name: 'Ask your documents' }).click()
+  const question = page.getByRole('textbox', { name: 'Question', exact: true })
+  await question.fill('東京の請求書')
+  await question.dispatchEvent('keydown', enter)
+  await question.dispatchEvent('keydown', { ...enter, key: 'Escape' })
+  await expect(question).toBeVisible()
+  expect(chatRequests).toEqual([])
+  await question.press('Enter')
+  await expect.poll(() => chatRequests.map(request => request.question)).toEqual(['東京の請求書'])
 })
 
 test('shows an initial without a thumbnail request when no thumbnail exists', async ({ page }) => {
@@ -7763,10 +7855,9 @@ test('opens a readable Trash document without overlapping actions and restores i
   await expect(page.getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('href', '/download/31')
   await expect(page.getByTitle('Rename', { exact: true })).toHaveCount(0)
   await expect(page.locator('.detail select')).toHaveCount(0)
-  for (const name of ['Edit', 'Share', 'Access', 'Trash']) {
+  for (const name of ['Edit tags', 'Edit correspondent', 'Edit languages', 'Share', 'Access', 'Trash']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   }
-  await expect(page.getByRole('button', { name: 'Edit tags', exact: true })).toHaveCount(0)
   const preview = page.locator('.preview')
   await expect(preview.locator('iframe')).toHaveCount(0)
   await expect(page.locator('.extracted')).toHaveAttribute('aria-hidden', 'true')
@@ -7779,7 +7870,7 @@ test('opens a readable Trash document without overlapping actions and restores i
   await page.getByRole('button', { name: 'Restore', exact: true }).click()
   await expect(page.getByTitle('Rename', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Sensitivity')).toHaveValue('restricted')
-  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit languages', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0)
   await expect(trashNotice).toHaveCount(0)

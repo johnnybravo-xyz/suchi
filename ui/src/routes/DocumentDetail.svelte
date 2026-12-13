@@ -6,7 +6,7 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import { listIntelligence, getDocument, getDocumentIntrinsic, patchDocument, deleteDocument, restoreDocument, permanentlyDeleteDocument, documentVersions, documentBacklinks, documentEmailAttachments, uploadDocumentVersion, setDocumentCustomField, clearDocumentCustomField, createDocumentNote, updateDocumentNote, deleteDocumentNote, createShareLink, listShareLinks, deleteShareLink, previewPath, downloadPath, similarDocs, listGrants, putGrant, deleteGrant, listAllTags, listCorrespondents, listCustomFields, listDocuments, bulkEdit } from '../lib/api.js'
   import { go } from '../lib/router.svelte.js'
-  import { SENSITIVITY_OPTIONS, compareLocalized, customFieldLabel, fmtDate, fmtBytes, formatDaysAway, formatLabel, isHighSensitivity, plural, sensDot, sensitivityLabel } from '../lib/format.js'
+  import { SENSITIVITY_OPTIONS, compareLocalized, customFieldLabel, documentTagName, fmtDate, fmtBytes, formatDaysAway, formatLabel, isHighSensitivity, plural, sensDot, sensitivityLabel, textPrefix } from '../lib/format.js'
   import { displayLanguage, languageCode, languageNames } from '../lib/locale-options.js'
   import { originalNames, sourceGroups } from '../lib/documentSources.js'
   import { session } from '../lib/session.svelte.js'
@@ -944,7 +944,7 @@
     try {
       const latest = await getDocument(documentID)
       if (!disposed && version === loadVersion && refresh === tagRefreshVersion && scopeCurrent(scope)) {
-        doc = { ...doc, tags: latest.tags || [] }
+        doc = { ...doc, tags: latest.tags || [], tag_names: latest.tag_names }
       }
     } catch (ex) {
       if (!disposed && version === loadVersion && refresh === tagRefreshVersion && scopeCurrent(scope)) {
@@ -1117,6 +1117,7 @@
         throw new Error(outcome?.code === 'forbidden' ? translate("documentDetail.youDoNotHavePermissionToEditThis") : translate("documentDetail.couldNotUpdateTags"))
       }
       doc.tags = pendingTags
+      if (method === 'add_tag') doc.tag_names = { ...doc.tag_names, [tag.slug]: tag.name }
       pendingTags = null
       await refreshReviewTags(version, documentID, scope)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return false
@@ -1589,7 +1590,7 @@
 
 {#snippet referenceSearch(field, editor, adding = false)}
   <form class="reference-editor" onsubmit={(event) => { event.preventDefault(); findReferenceTargets(field) }}>
-    <input class="input" aria-label={translate("documentDetail.valueDocument", { "name": field.name })}
+    <input class="input" dir="auto" aria-label={translate("documentDetail.valueDocument", { "name": field.name })}
            placeholder={translate("documentDetail.searchTitleExactIdOrThisArchive")}
            value={editor.query}
            oninput={(event) => updateReferenceEditor(field.id, { query: event.currentTarget.value, results: [], selected: null, error: '' })} />
@@ -1601,7 +1602,7 @@
       {#each editor.results as target (target.id)}
         <button class="reference-choice" class:selected={Number(editor.selected?.id) === Number(target.id)}
                 type="button" onclick={() => updateReferenceEditor(field.id, { selected: target, error: '' })}>
-          <span>{target.title || translate("documentDetail.documentValue", { "id": target.id })}</span>
+          <span dir="auto">{target.title || translate("documentDetail.documentValue", { "id": target.id })}</span>
           <small>#{target.id}{target.jd_address ? ` · ${target.jd_address}` : ''}</small>
         </button>
       {/each}
@@ -1721,10 +1722,10 @@
     <div class="detail-sidebar">
       <div class="card">
         {#if trashed}
-          <h2 style="font-size:1.15rem;overflow-wrap:anywhere">{doc.title || translate("documentDetail.documentValue", { "id": doc.id })}</h2>
+          <h2 dir="auto" style="font-size:1.15rem;overflow-wrap:anywhere">{doc.title || translate("documentDetail.documentValue", { "id": doc.id })}</h2>
         {:else if editingTitle}
           <form class="title-form" onsubmit={(e) => { e.preventDefault(); editingTitle = false; save({ title: titleDraft }, translate("documentDetail.titleSaved")) }}>
-            <input class="input" aria-label={translate("documentDetail.documentTitle")} bind:value={titleDraft} />
+            <input class="input" dir="auto" aria-label={translate("documentDetail.documentTitle")} bind:value={titleDraft} />
           </form>
         {:else}
           <div class="title-heading">
@@ -1733,7 +1734,7 @@
                 <span class="chip title-address" title={doc.jd_address ? translate("documentDetail.filingAddress") : doc.jd_category_name}>{doc.jd_address || doc.jd_category_code}</span>
               {/if}
               <button class="title-rename" title={translate("documentDetail.rename")} onclick={() => (editingTitle = true)}>
-                <span class="dot {sensDot(doc.sensitivity)}"></span>{doc.title || translate("documentDetail.documentValue", { "id": doc.id })}
+                <span class="dot {sensDot(doc.sensitivity)}"></span><bdi>{doc.title || translate("documentDetail.documentValue", { "id": doc.id })}</bdi>
               </button>
             </h2>
             {#if doc.processing}
@@ -1805,13 +1806,13 @@
             <dd style="display:flex;flex-direction:column;gap:4px;min-width:0">
               {#each sourceGroupList as group, i}
                 <div style="min-width:0;overflow-wrap:anywhere">
-                  <span>{sourceLabel(group)}</span>
-                  {#if group.places.length}<span class="sub"> · {group.places[0]}</span>{/if}
+                  <bdi>{sourceLabel(group)}</bdi>
+                  {#if group.places.length}<span class="sub"> · <bdi>{group.places[0]}</bdi></span>{/if}
                   {#if i === 0 && sourceGroupList.length > 1}<span class="pill" style="margin-left:6px;font-size:.68rem">{translate("documentDetail.firstAdded")}</span>{/if}
                   {#if group.places.length > 1}
                     <details class="sub">
                       <summary>{group.places.length === 2 ? translate("documentDetail.earlierPlacesOne") : translate("documentDetail.earlierPlacesMany", { count: String(group.places.length - 1) })}</summary>
-                      {#each group.places.slice(1) as place (place)}<div>{place}</div>{/each}
+                      {#each group.places.slice(1) as place (place)}<div dir="auto">{place}</div>{/each}
                     </details>
                   {/if}
                 </div>
@@ -1821,7 +1822,7 @@
           {#if !archiveSerialNumberInMore}{@render archiveSerialNumberRow()}{/if}
           <dt>{translate("documentDetail.original")}</dt>
           <dd style="min-width:0;overflow-wrap:anywhere">
-            {#if originalNameList.length}<div>{originalNameList[0].name}</div>{/if}
+            {#if originalNameList.length}<div dir="auto">{originalNameList[0].name}</div>{/if}
             <div class={originalNameList.length ? 'sub' : ''}>
               <span title={doc.mime_type}>{formatLabel(doc.mime_type)}</span> · {fmtBytes(doc.original_size)}{originalFileDate ? ` · ${translate("documentDetail.fileDatedValue", { date: fmtDate(originalFileDate) })}` : ''}
             </div>
@@ -1829,7 +1830,7 @@
               <details class="sub">
                 <summary>{originalNameList.length === 2 ? translate("documentDetail.otherNamesOne") : translate("documentDetail.otherNamesMany", { count: String(originalNameList.length - 1) })}</summary>
                 {#each originalNameList.slice(1) as entry (entry.name)}
-                  <div>{entry.name} · {sourceLabel(entry.source)} · {fmtDate(entry.source.observed_at)}</div>
+                  <div><bdi>{entry.name}</bdi> · <bdi>{sourceLabel(entry.source)}</bdi> · {fmtDate(entry.source.observed_at)}</div>
                 {/each}
               </details>
             {/if}
@@ -1845,11 +1846,13 @@
             <div class="metadata-display">
               <div class="metadata-value tag-pills">
                 {#each pendingTags ?? doc.tags ?? [] as slug}
-                  <span class="pill">{slug}
+                  {@const option = tagOptions.find(tag => tag.slug === slug)}
+                  {@const name = option?.name || documentTagName(doc, slug)}
+                  <span class="pill"><bdi>{name}</bdi>
                     {#if editingTags}
-                      <button class="tag-remove" type="button" aria-label={translate("documentDetail.removeTagValue", { "slug": slug })}
-                              disabled={tagsBusy || !tagOptions.some(tag => tag.slug === slug)}
-                              onclick={() => changeTag(tagOptions.find(tag => tag.slug === slug), 'remove_tag')}><Icon name="x" size={12} /></button>
+                      <button class="tag-remove" type="button" aria-label={translate("documentDetail.removeTagValue", { slug: name })}
+                              disabled={tagsBusy || !option}
+                              onclick={() => changeTag(option, 'remove_tag')}><Icon name="x" size={12} /></button>
                     {/if}
                   </span>
                 {:else}<span class="sub">{translate("documentDetail.noTags")}</span>{/each}
@@ -1905,7 +1908,7 @@
               <div class="metadata-display">
                 <div class="metadata-value">
                   {#each doc.correspondents || [] as correspondent}
-                    <span class="pill" style="margin-right:5px">{correspondent.name} · {correspondent.role}</span>
+                    <span class="pill" style="margin-right:5px"><bdi>{correspondent.name}</bdi> · {correspondent.role}</span>
                   {:else}
                     <span class="sub">{translate("documentDetail.noCorrespondent")}</span>
                   {/each}
@@ -2104,7 +2107,7 @@
                   {#each similar.results.slice(0, 6) as sd (sd.id)}
                     <a class="irow" href={filingHref(`#/doc/${sd.id}`)} style="padding:8px 4px">
                       <span class="dot"></span>
-                      <span class="title grow">{sd.title || translate("documentDetail.documentValue", { "id": sd.id })}</span>
+                      <span class="title grow" dir="auto">{sd.title || translate("documentDetail.documentValue", { "id": sd.id })}</span>
                       <span class="sub">{fmtDate(sd.created_at)}</span>
                     </a>
                   {/each}
@@ -2146,7 +2149,7 @@
                           <a class="irow" href={filingHref(`#/doc/${emailAttachments.parent.id}`, emailAttachments.parent.system_code)} style="padding:8px 4px">
                             <span class="dot" class:warn={!emailAttachments.parent.is_latest}></span>
                             <span class="grow">
-                              <span class="title">{emailAttachments.parent.title || translate("documentDetail.documentValue", { "id": emailAttachments.parent.id })}</span>
+                              <span class="title" dir="auto">{emailAttachments.parent.title || translate("documentDetail.documentValue", { "id": emailAttachments.parent.id })}</span>
                               <span class="sub" style="display:block">{translate("documentDetail.parentEmail")}</span>
                             </span>
                             {#if !emailAttachments.parent.is_latest}<span class="pill warn">{translate("documentDetail.earlierVersion")}</span>{/if}
@@ -2158,7 +2161,7 @@
                           <a class="irow" href={filingHref(`#/doc/${attachment.id}`, attachment.system_code)} style="padding:8px 4px">
                             <span class="dot" class:warn={!attachment.is_latest}></span>
                             <span class="grow">
-                              <span class="title">{attachment.title || translate("documentDetail.documentValue", { "id": attachment.id })}</span>
+                              <span class="title" dir="auto">{attachment.title || translate("documentDetail.documentValue", { "id": attachment.id })}</span>
                               <span class="sub" style="display:block">{translate("documentDetail.attachment")}</span>
                             </span>
                             {#if !attachment.is_latest}<span class="pill warn">{translate("documentDetail.earlierVersion")}</span>{/if}
@@ -2205,7 +2208,7 @@
                             <div class="reference-head">
                               <div class="grow">
                                 <strong>{field.name}</strong>
-                                <a class="reference-target" href={filingHref(`#/doc/${current.value.id}`, current.value.system_code)}>
+                                <a class="reference-target" dir="auto" href={filingHref(`#/doc/${current.value.id}`, current.value.system_code)}>
                                   {current.value.title || translate("documentDetail.documentValue", { "id": current.value.id })}
                                 </a>
                                 {#if current.value.jd_address}<span class="sub">{current.value.jd_address}</span>{/if}
@@ -2275,7 +2278,7 @@
                         <a class="irow" href={filingHref(`#/doc/${source.id}`, source.system_code)} style="padding:8px 4px">
                           <span class="dot" class:warn={!source.is_latest}></span>
                           <span class="grow">
-                            <span class="title">{source.title || translate("documentDetail.documentValue", { "id": source.id })}</span>
+                            <span class="title" dir="auto">{source.title || translate("documentDetail.documentValue", { "id": source.id })}</span>
                             <span class="sub" style="display:block">{translate("documentDetail.linkedHereAsValue", { "field_name": source.field_name })}</span>
                           </span>
                           {#if !source.is_latest}<span class="pill warn">{translate("documentDetail.earlierVersion")}</span>{/if}
@@ -2310,7 +2313,7 @@
                   <input bind:this={replacementInput} type="file" hidden onchange={chooseReplacement} />
                   {#if replacementFile}
                     <div class="replacement-file">
-                      <span class="grow"><strong>{replacementFile.name}</strong><small>{fmtBytes(replacementFile.size)}</small></span>
+                      <span class="grow"><strong dir="auto">{replacementFile.name}</strong><small>{fmtBytes(replacementFile.size)}</small></span>
                       <button class="btn primary sm" disabled={replacementBusy} onclick={uploadReplacement}>{replacementBusy ? translate("documentDetail.uploading") : replacementError ? translate("documentDetail.retryUpload") : translate("documentDetail.uploadReplacement")}</button>
                       <button class="btn sm" disabled={replacementBusy} onclick={cancelReplacement}>{translate("common.cancel")}</button>
                     </div>
@@ -2332,7 +2335,7 @@
                   {#each versionHistory.results as v (v.id)}
                     <a class="irow" href={filingHref(`#/doc/${v.id}`)} style="padding:8px 4px">
                       <span class="dot" class:accent={String(v.id) === String(id)}></span>
-                      <span class="title grow">#{v.id} {v.title || ''}</span>
+                      <span class="title grow">#{v.id} <bdi>{v.title || ''}</bdi></span>
                       {#if v.archive_serial_number != null}<span class="chip">{translate("common.asnValue", { value: String(v.archive_serial_number) })}</span>{/if}
                       {#if v.is_head}<span class="pill accent">{translate("documentDetail.latest")}</span>{/if}
                       {#if String(v.id) === String(id)}<span class="pill">{translate("documentDetail.viewing")}</span>{/if}
@@ -2356,7 +2359,7 @@
               <section class="notes-panel" aria-label={translate("documentDetail.documentNotes")}>
                 {#if !trashed}
                   <form class="note-composer" onsubmit={addNote}>
-                    <textarea class="input" rows="3" maxlength="16384" aria-label={translate("documentDetail.addANote")}
+                    <textarea class="input" dir="auto" rows="3" maxlength="16384" aria-label={translate("documentDetail.addANote")}
                               placeholder={translate("documentDetail.addANotePlaceholder")}
                               bind:value={noteDraft} disabled={noteBusy}></textarea>
                     <div class="note-composer-actions">
@@ -2373,7 +2376,7 @@
                   {#each doc.notes || [] as note (note.id)}
                     <article class="note-item">
                       <div class="note-meta">
-                        <strong>{note.author}</strong>
+                        <strong dir="auto">{note.author}</strong>
                         <span class="sub">
                           {fmtDate(note.updated_at || note.created_at)}
                           {#if note.updated_at > note.created_at} {translate("documentDetail.edited")}{/if}
@@ -2381,7 +2384,7 @@
                       </div>
                       {#if noteEditID === note.id}
                         <form class="note-edit" onsubmit={(event) => saveNoteEdit(event, note)}>
-                          <textarea class="input" rows="4" maxlength="16384" aria-label={translate("documentDetail.editNoteByValue", { "author": note.author })}
+                          <textarea class="input" dir="auto" rows="4" maxlength="16384" aria-label={translate("documentDetail.editNoteByValue", { "author": note.author })}
                                     bind:value={noteEditDraft} disabled={noteBusy}></textarea>
                           <div class="note-actions">
                             <button class="btn primary sm" disabled={noteBusy || !noteEditDraft.trim()}>
@@ -2392,7 +2395,7 @@
                           </div>
                         </form>
                       {:else}
-                        <p class="note-body">{note.note}</p>
+                        <p class="note-body" dir="auto">{note.note}</p>
                         {#if note.can_edit && !trashed}
                           <div class="note-actions">
                             <button class="btn sm" type="button" disabled={noteBusy} onclick={() => startNoteEdit(note)}>{translate("documentDetail.edit")}</button>
@@ -2423,12 +2426,13 @@
           </h3>
           {#if !blurred && textCopyStatus}<p class="sub" role="status">{textCopyStatus}</p>{/if}
           {#if !blurred && textCopyFallback}
-            <textarea class="input extracted-copy" aria-label={translate("documentDetail.fullExtractedTextForCopying")} readonly value={doc.content}
+            <textarea class="input extracted-copy" dir="auto" aria-label={translate("documentDetail.fullExtractedTextForCopying")} readonly value={doc.content}
                       onclick={(event) => event.currentTarget.select()} rows="12"></textarea>
           {:else}
-            <p class="sub extracted" class:blurred class:expanded={fullText}
-               aria-hidden={blurred}>{blurred ? translate("documentDetail.revealToReadExtractedText") : fullText ? doc.content : doc.content.slice(0, 2000)}{!blurred && !fullText && doc.content.length > 2000 ? '…' : ''}</p>
-            {#if !blurred && doc.content.length > 2000}
+            {@const preview = blurred ? '' : textPrefix(doc.content, 2000)}
+            <p class="sub extracted" dir="auto" class:blurred class:expanded={fullText}
+               aria-hidden={blurred}>{blurred ? translate("documentDetail.revealToReadExtractedText") : fullText || preview === doc.content ? doc.content : `${preview}…`}</p>
+            {#if !blurred && preview !== doc.content}
               <button class="btn sm" style="margin-top:10px" aria-expanded={fullText}
                       onclick={() => (fullText = !fullText)}>{fullText ? translate("documentDetail.showLess") : translate("documentDetail.readAll")}</button>
             {/if}
@@ -2451,7 +2455,7 @@
 
 {#if accessOpen && access}
   <div class="modal-veil" onclick={() => (accessOpen = false)} role="presentation">
-    <div class="modal" style="width:min(620px,94vw)" onclick={(e) => e.stopPropagation()} onkeydown={(e) => { if (e.key === 'Escape') accessOpen = false }} role="dialog" aria-label={translate("documentDetail.documentAccess")} tabindex="-1">
+    <div class="modal" style="width:min(620px,94vw)" onclick={(e) => e.stopPropagation()} onkeydown={(e) => { if (!e.isComposing && e.key === 'Escape') accessOpen = false }} role="dialog" aria-label={translate("documentDetail.documentAccess")} tabindex="-1">
       <div class="modal-head">
         <h3>{translate("documentDetail.accessToValue", { "id": doc?.title || `Document #${id}` })} <span class="pill">{access.results?.length || 0}</span></h3>
         <button class="btn sm" onclick={() => (accessOpen = false)} title={translate("common.close")} aria-label={translate("documentDetail.closeAccess")}><Icon name="x" size={13} /></button>
@@ -2541,7 +2545,7 @@
 
 {#if shareOpen}
   <div class="modal-veil" onclick={closeShare} role="presentation">
-    <div class="modal share-modal" onclick={(e) => e.stopPropagation()} onkeydown={(e) => { if (e.key === 'Escape') closeShare() }} role="dialog" aria-label={translate("documentDetail.shareDocument")} tabindex="-1">
+    <div class="modal share-modal" onclick={(e) => e.stopPropagation()} onkeydown={(e) => { if (!e.isComposing && e.key === 'Escape') closeShare() }} role="dialog" aria-label={translate("documentDetail.shareDocument")} tabindex="-1">
       <div class="modal-head">
         <h3>{translate("documentDetail.shareValue", { "id": doc?.title || `Document #${id}` })}</h3>
         <button class="btn sm" onclick={closeShare} title={translate("common.close")} aria-label={translate("documentDetail.closeSharing")}><Icon name="x" size={13} /></button>
@@ -2549,7 +2553,7 @@
       <p class="sub share-intro">{translate("documentDetail.chooseWhereTheLinkWorksRecipientsDo")}</p>
       <div class="share-preview">
         <span>{translate("documentDetail.recipientsWillSee")}</span>
-        <strong>{doc?.title || translate("documentDetail.documentValue", { "id": id })}</strong>
+        <strong dir="auto">{doc?.title || translate("documentDetail.documentValue", { "id": id })}</strong>
         <small>{shareIdentity}</small>
         <em>{translate("documentDetail.poweredBySuchi")}</em>
       </div>
@@ -2750,7 +2754,7 @@
   .archive-serial-help, .archive-serial-form .row-error { flex-basis:100%; white-space:normal; }
   .archive-serial-form .row-error { color:var(--danger); font-size:.72rem; }
   .tag-pills, .tag-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
-  .tag-pills .pill { max-width:100%; white-space:normal }
+  .metadata-value .pill { max-width:100%; white-space:normal; overflow-wrap:anywhere }
   .tag-remove { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; border:0; background:transparent; color:inherit; cursor:pointer }
   .tag-remove:disabled { cursor:default; opacity:.5 }
   .tag-actions { margin:8px 0 4px }
@@ -2818,6 +2822,7 @@
   .replacement-file .grow { min-width:120px; }
   .pager { justify-content:flex-end; margin-top:10px; }
   .extracted { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; font-size: .8rem; color: var(--muted); margin: 0; }
+  .extracted, .note-body { unicode-bidi: plaintext; }
   .extracted.expanded { max-height: 65vh; }
   .extraction-note pre { margin: 6px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-size: .8rem; }
   .extracted-copy { width: 100%; max-width: none; font-size: .8rem; }

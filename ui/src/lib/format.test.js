@@ -3,8 +3,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  SENSITIVITY_OPTIONS, customFieldLabel, formatLabel, isHighSensitivity, sensDot, sensitivityLabel,
+  SENSITIVITY_OPTIONS, customFieldLabel, formatLabel, isHighSensitivity, sensDot, sensitivityLabel, textPrefix,
 } from './format.js'
+
+test('initials and previews keep the whole character at a cut', () => {
+  assert.equal(textPrefix('e\u0301cole', 1), 'e\u0301')
+  assert.equal(textPrefix('कीमत', 1), 'की')
+  assert.equal(textPrefix('𠮷野', 1), '𠮷')
+  assert.equal(textPrefix('1234e\u0301cole', 5), '1234e\u0301')
+})
 
 test('names file formats for people and falls back to the raw MIME', () => {
   assert.equal(formatLabel('application/pdf'), 'PDF')

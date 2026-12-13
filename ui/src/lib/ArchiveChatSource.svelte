@@ -2,15 +2,15 @@
 <script>
   import { t as translate } from "./i18n.svelte.js";
   import { scopedHash as filingHref } from './systems.svelte.js'
-  import { sensitivityLabel, sensDot } from './format.js'
+  import { sensitivityLabel, sensDot, textPrefix } from './format.js'
   import Icon from './Icon.svelte'
 
   let { item, cited = false, onOpen } = $props()
   const snippetPreview = $derived.by(() => {
     // The response retains exact evidence; cards only need the two visible lines.
-    const characters = [...String(item.source.snippet || '')]
-    if (characters.length <= 420) return characters.join('')
-    return translate("archiveChatSource.value", { "trimEnd": characters.slice(0, 420).join('').trimEnd() })
+    const snippet = item.source.snippet || ''
+    const preview = textPrefix(snippet, 420)
+    return preview === snippet ? snippet : translate("archiveChatSource.value", { trimEnd: preview.trimEnd() })
   })
 </script>
 
@@ -19,8 +19,8 @@
    aria-label={translate("archiveChatSource.openDocumentValueValue", { "number": item.number, "id": item.source.title || `Document #${item.source.id}` })}>
   <span class="source-number">[{item.number}]</span>
   <span class="source-copy">
-    <strong>{item.source.title || translate("archiveChatSource.documentValue", { "id": item.source.id })}</strong>
-    <span>{snippetPreview}</span>
+    <strong dir="auto">{item.source.title || translate("archiveChatSource.documentValue", { "id": item.source.id })}</strong>
+    <span dir="auto">{snippetPreview}</span>
     <small><i class:danger={sensDot(item.source.sensitivity) === 'danger'}></i>{sensitivityLabel(item.source.sensitivity)}</small>
   </span>
   <Icon name="chev" size={13} />

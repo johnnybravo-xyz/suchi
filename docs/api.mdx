@@ -938,6 +938,9 @@ detail for that):
 `added_at` is when Suchi ingested the document and `created_at` its upstream
 date, such as an email's `Date:` header; a document stored before `added_at`
 was recorded reports its `created_at` for both.
+Document lists and detail responses keep tag slugs in `tags`. The optional
+`tag_names` object maps each assigned slug to its display name when the two
+differ. Use the slug when there is no entry.
 `thumb_sha` non-empty means the row has a thumbnail at
 `/api/documents/{id}/thumb` (client can render immediately without
 a HEAD probe).

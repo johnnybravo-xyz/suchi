@@ -8,7 +8,7 @@
   import { route, go } from '../lib/router.svelte.js'
   import { uploadBus } from '../lib/upload_bus.svelte.js'
   import { processingBus } from '../lib/processing_bus.svelte.js'
-  import { SENSITIVITY_OPTIONS, fmtDate, formatNumber, isHighSensitivity, plural, sensDot } from '../lib/format.js'
+  import { SENSITIVITY_OPTIONS, documentTagName, fmtDate, formatNumber, isHighSensitivity, plural, sensDot, textPrefix } from '../lib/format.js'
   import { session } from '../lib/session.svelte.js'
   import { hasCapability } from '../lib/capabilities.js'
   import Icon from '../lib/Icon.svelte'
@@ -30,7 +30,7 @@
     openResult(id, { ids: docs.map(d => d.id), selected: [...sel], entry: history.state?.scrollKey, facets })
   }
   function thumbnailInitial(doc) {
-    return doc.thumb_sha ? undefined : doc.title?.trim().match(/^./u)?.[0].toLocaleUpperCase() || '#'
+    return doc.thumb_sha ? undefined : textPrefix(doc.title?.trim() || '#', 1).toLocaleUpperCase()
   }
 
   function followResult(event, id) {
@@ -662,10 +662,11 @@
 
   // ---- keyboard: j/k move, x select, f file, Enter open ----
   function onKey(e) {
+    if (e.isComposing) return
     // Handle modal and popover Escape before ignoring focused inputs.
     if (bulkDecOpen && e.key === 'Escape') { bulkDecOpen = false; return }
     if (dateFilterOpen && e.key === 'Escape') { e.preventDefault(); closeDateFilter(); return }
-    if (loading || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing ||
+    if (loading || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey ||
         e.target.closest('input,select,textarea,button,a,[contenteditable]') ||
         document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return
     if (e.key === 'j' || e.key === 'k') {
@@ -824,11 +825,11 @@
 {#if !inboxMode}
   <div class="document-controls" onchangecapture={(e) => { if (e.target.matches('select')) e.target.blur() }}>
     <div class="toolbar document-search-toolbar" role="group" aria-label={translate("documents.documentSearch")}>
-      <input class="input" type="search" value={fQuery} placeholder={translate("documents.searchOrUseJdTagFrom")}
+      <input class="input" type="search" dir="auto" value={fQuery} placeholder={translate("documents.searchOrUseJdTagFrom")}
              list="documents-query-suggestions"
-             oninput={(event) => queryAssistant.update(event.currentTarget.value)}
+             oninput={queryAssistant.input} oncompositionend={queryAssistant.input}
              onchange={(e) => setRouteFilter('q', e.target.value)}
-             onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setRouteFilter('q', e.currentTarget.value) } }}
+             onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); setRouteFilter('q', e.currentTarget.value) } }}
              style="min-width:180px" />
       <datalist id="documents-query-suggestions">
         {#each suggestions as suggestion (suggestion.query)}
@@ -973,7 +974,7 @@
                aria-label={d.title || translate("documents.documentValue", { "id": d.id })}>
               <span class="grid-document-title">
                 {#if d.archive_serial_number != null}<span class="chip">{translate("common.asnValue", { value: String(d.archive_serial_number) })}</span>{/if}
-                <span class="title">{d.title || translate("documents.documentValue2", { "id": d.id })}</span>
+                <span class="title" dir="auto">{d.title || translate("documents.documentValue2", { "id": d.id })}</span>
                 <DocumentUnlockStatus state={d.encryption_state} />
               </span>
               <span class="document-meta">
@@ -1007,10 +1008,13 @@
           <span class="dot {sensDot(d.sensitivity)}" class:accent={!d.sensitivity}></span>
           {#if !singleCategory}<span class="filing-code filing-code-column" title={translate("documents.valueValue2", { "jd_category_name": d.jd_category_name, "jd_area_name": d.jd_area_name })}>{d.jd_address || d.jd_category_code || ''}</span>{/if}
           {#if d.archive_serial_number != null}<span class="chip">{translate("common.asnValue", { value: String(d.archive_serial_number) })}</span>{/if}
-          <span class="title grow">{d.title || translate("documents.documentValue2", { "id": d.id })}</span>
+          <span class="title grow" dir="auto">{d.title || translate("documents.documentValue2", { "id": d.id })}</span>
           <DocumentUnlockStatus state={d.encryption_state} />
           {#if d.tags?.length}
-            {#each d.tags.slice(0, 3) as t}<span class="pill">{t}</span>{/each}
+            {#each d.tags.slice(0, 3) as slug}
+              {@const name = documentTagName(d, slug)}
+              <span class="pill" dir="auto" title={name}>{name}</span>
+            {/each}
           {/if}
         </a>
         <span class="end">
@@ -1023,7 +1027,7 @@
                      placeholder={translate("documents.password")}
                      bind:value={unlockPw[d.id]}
                      disabled={unlockBusy.has(d.id)}
-                     onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); unlockOne(d) } }}
+                     onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); unlockOne(d) } }}
                      aria-label={translate("documents.passwordForValue", { "id": d.title || 'document ' + d.id })} />
               <button class="btn sm primary" disabled={unlockBusy.has(d.id) || !unlockPw[d.id]}
                       onclick={() => unlockOne(d)}>
@@ -1129,7 +1133,7 @@
         <label for="bulkdec-pw">{translate("documents.password2")}</label>
         <input id="bulkdec-pw" type="password" class="input" bind:value={bulkDecPw}
                bind:this={bulkDecInput} disabled={bulkDecBusy}
-               onkeydown={(e) => { if (e.key === 'Enter') runBulkDecrypt() }} />
+               onkeydown={(e) => { if (e.key === 'Enter' && !e.isComposing) runBulkDecrypt() }} />
       </div>
       <div class="toolbar" style="margin-top:8px">
         <button class="btn primary sm" disabled={bulkDecBusy || !bulkDecPw.trim()} onclick={runBulkDecrypt}>

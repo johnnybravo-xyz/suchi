@@ -346,7 +346,7 @@
         {#each previews as preview}
           <figure>
             <img src={preview.url} alt={translate("uploadBox.previewOfValue", { "name": preview.file.name })} />
-            <figcaption>{preview.file.name} · {fmtBytes(preview.file.size)}</figcaption>
+            <figcaption><bdi>{preview.file.name}</bdi> · {fmtBytes(preview.file.size)}</figcaption>
           </figure>
         {/each}
       </div>
@@ -367,7 +367,7 @@
                 class:danger={entry.state === 'upload_failed' || entry.state === 'processing_failed'}
                 aria-hidden="true"></span>
           <div class="file-copy">
-            <b title={entry.name}>{entry.name}</b>
+            <b dir="auto" title={entry.name}>{entry.name}</b>
             <div class="file-meta">
               <span class="row-status">{statusLabel(entry)}</span>
               <span>{fmtBytes(entry.size)}</span>
@@ -382,7 +382,7 @@
                     {#if child.archive_serial_number != null}
                       <span class="chip">{translate("common.asnValue", { value: String(child.archive_serial_number) })}</span>
                     {/if}
-                    <span>{child.title || translate("uploadBox.documentValue", { id: child.id })}</span>
+                    <span dir="auto">{child.title || translate("uploadBox.documentValue", { id: child.id })}</span>
                   </a>
                 {/each}
               </div>

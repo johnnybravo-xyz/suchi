@@ -1,8 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { localeState, t } from './i18n.svelte.js'
+import { localeRuntimeState, localeState, t } from './i18n.svelte.js'
 
 const formatterCache = new Map()
+
+// Keep a whole grapheme at the edge of a thumbnail initial or text preview.
+let graphemes
+export function textPrefix(text, limit) {
+  if (text.length <= limit) return text
+  graphemes ??= new Intl.Segmenter()
+  const { index, segment } = graphemes.segment(text).containing(limit - 1)
+  return text.slice(0, index + segment.length)
+}
+
+export function documentTagName(doc, slug) {
+  const label = doc.tag_names?.[slug]
+  return typeof label === 'string' ? label : slug
+}
 
 const managedFieldLabelKeys = Object.freeze({
   zugferd: Object.freeze({
@@ -25,7 +39,8 @@ export function customFieldLabel(field) {
 export function formatDate(value, options = { year: 'numeric', month: 'short', day: 'numeric' }) {
   const date = value instanceof Date ? value : new Date(value)
   if (Number.isNaN(date.getTime())) return t('common.invalidDate')
-  return formatter(`date:${JSON.stringify(options)}`, () => new Intl.DateTimeFormat(localeState.locale, options)).format(date)
+  // Regional ordering and digits, but the archive and calendar grid are Gregorian.
+  return formatter(`date:${JSON.stringify(options)}`, () => new Intl.DateTimeFormat(undefined, { ...options, calendar: 'gregory' })).format(date)
 }
 
 // "today", "tomorrow", "in 3 days", "in 2 weeks", "in 4 months" for a whole-day distance.
@@ -36,12 +51,13 @@ export function formatDaysAway(days) {
   return relative.format(Math.round(days / 30), 'month')
 }
 
-export function formatNumber(value, options = {}) {
-  return formatter(`number:${JSON.stringify(options)}`, () => new Intl.NumberFormat(localeState.locale, options)).format(value)
+export function formatNumber(value, options) {
+  if (!options) return localeRuntimeState.numberFormat.format(value)
+  return formatter(`number:${JSON.stringify(options)}`, () => new Intl.NumberFormat(undefined, options)).format(value)
 }
 
 export function compareLocalized(left, right) {
-  return formatter('collator', () => new Intl.Collator(localeState.locale, { numeric: true, sensitivity: 'base' })).compare(left, right)
+  return formatter('collator', () => new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })).compare(left, right)
 }
 
 export function plural(key, count, values = {}) {
