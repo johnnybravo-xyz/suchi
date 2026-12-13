@@ -21,6 +21,9 @@ Notable user-visible changes to Suchi are recorded here.
 - Archive configuration loads editors only when opened. Status badges and
   connected apps no longer wait for unrelated settings. Administrators can
   jump to a settings section by name from the top search box.
+- Document previews start sooner. History and links load as their tabs come
+  into view, and the access list loads only when opened. Documents and Inbox
+  skip image requests for files without thumbnails.
 - Find filing categories by name or code in Inbox and Documents. Refreshing
   a list keeps rows in place, and document previews start before related tabs.
 - Navigation starts loading screen code on hover or focus. Late search

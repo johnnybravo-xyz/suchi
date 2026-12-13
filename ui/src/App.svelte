@@ -6,7 +6,7 @@
   import { route, go, scrollMemory } from './lib/router.svelte.js'
   import { session, refreshSession, initTheme, setTheme, signOut } from './lib/session.svelte.js'
   import { refreshSystems, enterRoute } from './lib/system-routing.js'
-  import { listJDCategories, listDocuments, setupState, stats as fetchStats, getDemoMode, mintDemoSession, chatStatus } from './lib/api-core.js'
+  import { getDocument, listJDCategories, listDocuments, setupState, stats as fetchStats, getDemoMode, mintDemoSession, chatStatus } from './lib/api-core.js'
   import { hasCapability } from './lib/capabilities.js'
   import Icon from './lib/Icon.svelte'
   import Omnibox from './lib/Omnibox.svelte'
@@ -535,6 +535,18 @@
   })
   const page = $derived(route.parts[0] || 'dashboard')
   const documentID = $derived(/^\d+$/.test(route.parts[1] || '') && Number(route.parts[1]) > 0 ? route.parts[1] : '')
+  // Start the authorized read while Lazy downloads detail. This is tied to
+  // navigation, never to a hover, and is discarded when the route changes.
+  let opening = $state.raw(null)
+  $effect.pre(() => {
+    if (page !== 'doc' || !documentID || !scopeReady) return
+    const controller = new AbortController()
+    const request = getDocument(documentID, controller.signal)
+    // A rejection can precede the module. Detail awaits the original promise.
+    request.catch(() => {})
+    opening = { id: documentID, request }
+    return () => { controller.abort(); opening = null }
+  })
   const jdCategories = $derived(jdTree.flatMap((area) => area.categories))
   $effect(() => {
     if (session.user && scopeReady && page === 'dashboard') loadRecentDocuments()
@@ -798,7 +810,7 @@
               canAskArchive: chatEnabled && canUseArchiveChat, canReviewIntelligence, onAskDocuments: askSelectedDocuments, onScopeChange: publishChatScope }} />
           {/key}
         {:else if page === 'doc' && documentID}
-          <Lazy load={lazyRoutes.doc} props={{ id: documentID, results, openResult, notify: scopedNotify, jdCategories, canViewDates: canViewCalendar }} />
+          <Lazy load={lazyRoutes.doc} props={{ opening, results, openResult, notify: scopedNotify, jdCategories, canViewDates: canViewCalendar }} />
         {:else if page === 'search'}<Lazy load={lazyRoutes.search} props={{ onScopeChange: publishChatScope }} />
         {:else if page === 'tasks'}<Lazy load={lazyRoutes.tasks} props={{ notify: scopedNotify, onCount: pollStats, canReviewIntelligence, canManageJobs: session.user?.role === 'admin' }} />
         {:else if page === 'automations'}<Lazy load={lazyRoutes.automations} props={{ notify: scopedNotify, readOnly: session.user?.role !== 'admin', jdCategories }} />

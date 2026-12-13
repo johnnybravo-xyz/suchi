@@ -24,6 +24,9 @@ before issuing its list request. The shell clears a published context only when
 its route path no longer matches; same-path query updates replace it rather than
 briefly falling back to all documents.
 
+List and grid rows request a thumbnail only when the server returned `thumb_sha`.
+Otherwise, or on image failure, the frame shows the document's initial.
+
 Document result containers are noninteractive. Each has one title-labelled
 document link plus sibling selection and quick-action controls; per-row filing
 controls include the document title in their accessible names. A single native
@@ -57,8 +60,11 @@ access-management reads. Restore reloads
 that document; confirmed deletion returns to Trash. Actions move below the
 document details on mobile. Server authorization still governs blobs.
 
-Detail reloads only when its document ID changes or an explicit action requests
-refresh. Arrival of sidebar categories must not restart reads or discard edits.
+Once the filing system is ready, `App.svelte` starts the scoped document request
+alongside the dynamic import. Detail consumes that request and reloads only
+when its document ID changes or an explicit action requests refresh. Navigation
+aborts the opening request and the previous document's background reads, not
+writes. Arrival of sidebar categories must not restart reads or discard edits.
 Metadata/language saves capture the document ID before the request. The save
 and its eight-second Undo keep writing that captured document; local state
 follows only while detail shows that same document in the same filing scope,
@@ -114,9 +120,13 @@ Verify the ASN editor, projection chips, and split-upload receipt with
 
 `DocumentDetail.svelte` owns similar-document results, version history,
 replacement upload, attributed exact-revision notes, typed custom fields,
-outgoing references, and backlinks for one route generation. Those reads load
-concurrently after the preview mounts and every late response checks the document/account/system
-generation. Notes use optimistic screen-local create/update/delete state only
+outgoing references, and backlinks for one route generation. After the preview
+mounts, similarity, field definitions and dates load concurrently. Version,
+backlink and attachment reads start when the tab strip becomes visible so it
+can show counts. Owners and admins fetch grants and principals on opening
+**Access**; server permissions remain authoritative. The phone-link dialog
+loads on demand. Late reads check the document/account/system generation.
+Notes use screen-local create/update/delete state only
 after server success. Similar documents, links, versions, and notes share one
 screen-local tab card, with Notes last; Trash skips the first three reads and
 shows Notes read-only. Opening another live document resets selection to the

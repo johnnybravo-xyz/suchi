@@ -28,13 +28,15 @@ function syncRoute() {
 const offsets = new Map()
 let scroller = null
 let entries = 0
+let activeKey
 let restoring = 0
 
 function enterEntry() {
   const key = history.state?.scrollKey
+  activeKey = key || `${Date.now()}-${++entries}`
   restoring++
   if (!key) {
-    history.replaceState({ ...history.state, scrollKey: `${Date.now()}-${++entries}` }, '')
+    history.replaceState({ ...history.state, scrollKey: activeKey }, '')
     if (scroller) scroller.scrollTop = 0
     return
   }
@@ -52,12 +54,14 @@ function enterEntry() {
   requestAnimationFrame(apply)
 }
 
+function remember() {
+  // A delayed scroll event can land between Back and hashchange. Never
+  // attribute the outgoing screen's reset to the incoming history entry.
+  if (scroller && history.state?.scrollKey === activeKey) offsets.set(activeKey, scroller.scrollTop)
+}
+
 export function scrollMemory(node) {
   scroller = node
-  const remember = () => {
-    const key = history.state?.scrollKey
-    if (key) offsets.set(key, node.scrollTop)
-  }
   node.addEventListener('scroll', remember, { passive: true })
   return { destroy() { node.removeEventListener('scroll', remember); if (scroller === node) scroller = null } }
 }
@@ -73,6 +77,9 @@ export function go(hash, { replace = false } = {}) {
   // Update route now, not on the later hashchange, so a second change made
   // before that event builds on this one instead of the previous query.
   if (replace) history.replaceState(history.state, '', hash)
-  else location.hash = hash
+  else {
+    remember()
+    location.hash = hash
+  }
   syncRoute()
 }

@@ -111,6 +111,7 @@ test('shows explicit revision state and retries an uncertain replacement with on
   await expect(page.getByRole('tabpanel', { name: /^Similar documents/ })).toContainText(
     'No similar documents found.',
   )
+  await similarTab.scrollIntoViewIfNeeded()
   await expect(page.getByRole('tab', { name: 'Versions 1' })).toBeVisible()
   const history = await openVersions(page)
   await expect(history.locator('.version-notice')).toHaveCount(0)
@@ -387,6 +388,7 @@ test('keeps outgoing and incoming document links in one compact tab', async ({ p
   await expect(page.getByText('12.5', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Document references' })).toHaveCount(0)
   const linkedTab = page.getByRole('tab', { name: /^Linked documents/ })
+  await linkedTab.scrollIntoViewIfNeeded()
   await expect(linkedTab).toContainText('2')
   await linkedTab.click()
   const linkedDocuments = page.getByRole('tabpanel', { name: /^Linked documents/ })
@@ -569,14 +571,16 @@ test('ignores late history and backlink responses after exact-route navigation',
 
   await page.goto('/#/doc/42')
   await expect(page.getByText('First route', { exact: true }).first()).toBeVisible()
+  await page.getByRole('tab', { name: 'Versions' }).scrollIntoViewIfNeeded()
   await expect.poll(() => Boolean(oldVersions && oldBacklinks)).toBe(true)
   await page.evaluate(() => { location.hash = '#/doc/43' })
   await expect(page.getByText('Second route', { exact: true }).first()).toBeVisible()
   await oldVersions.fulfill({ json: { count: 1, head_id: 99, can_upload: false, results: [{ id: 99, title: 'Late private revision', created_at: 1, is_head: true }] } })
   await oldBacklinks.fulfill({ json: { count: 1, results: [{ id: 98, title: 'Late private backlink', field_id: 1, field_name: 'Secret', is_latest: true }] } })
-  await page.waitForTimeout(50)
-  await expect(page.getByText('Late private revision', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('Late private backlink', { exact: true })).toHaveCount(0)
+  await openVersions(page)
+  await expect(page.getByText(/Late private revision/)).toHaveCount(0)
+  await page.getByRole('tab', { name: /^Linked documents/ }).click()
+  await expect(page.getByText(/Late private backlink/)).toHaveCount(0)
 })
 
 test('groups original file facts and folds repeated sources', async ({ page }) => {

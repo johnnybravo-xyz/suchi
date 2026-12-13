@@ -25,10 +25,8 @@
         canAskArchive = false, canReviewIntelligence = false, onAskDocuments, onScopeChange } = $props()
 
   let returning = untrack(() => results)
-  function missingThumbnail(event, doc) {
-    const frame = event.target.parentElement
-    frame.dataset.initial = doc.title?.trim().match(/^./u)?.[0].toLocaleUpperCase() || '#'
-    frame.classList.add('none')
+  function thumbnailInitial(doc) {
+    return doc.thumb_sha ? undefined : doc.title?.trim().match(/^./u)?.[0].toLocaleUpperCase() || '#'
   }
 
   function followResult(event, id) {
@@ -946,9 +944,12 @@
         <article class="card gcard document-card filing-row" data-row={i} class:cursor={i === lastIdx} class:selected={sel.has(d.id)}>
           <!-- The thumbnail repeats the title link for pointers only; keyboard and screen readers use the title link. -->
           <a class="gthumb" class:blurred={isHighSensitivity(d.sensitivity)} href={filingHref(`#/doc/${d.id}`)}
+             class:none={!d.thumb_sha} data-initial={thumbnailInitial(d)}
              onclick={event => followResult(event, d.id)} tabindex="-1" aria-hidden="true">
-            <img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" decoding="async"
-                 onerror={e => missingThumbnail(e, d)} />
+            {#if d.thumb_sha}
+              <img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" decoding="async"
+                   onerror={() => (d.thumb_sha = '')} />
+            {/if}
           </a>
           <span class="gmeta">
             <input type="checkbox" class="rowcheck" checked={sel.has(d.id)} disabled={bulkBusy}
@@ -983,9 +984,12 @@
         <a class="document-row-link" href={filingHref(`#/doc/${d.id}`)}
            onclick={event => followResult(event, d.id)}
            aria-label={d.title || translate("documents.documentValue", { "id": d.id })}>
-          <span class="rthumb" class:blurred={isHighSensitivity(d.sensitivity)} aria-hidden="true">
-            <img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" decoding="async" fetchpriority="low"
-                 onerror={e => missingThumbnail(e, d)} />
+          <span class="rthumb" class:blurred={isHighSensitivity(d.sensitivity)} aria-hidden="true"
+                class:none={!d.thumb_sha} data-initial={thumbnailInitial(d)}>
+            {#if d.thumb_sha}
+              <img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" decoding="async" fetchpriority="low"
+                   onerror={() => (d.thumb_sha = '')} />
+            {/if}
           </span>
           <span class="dot {sensDot(d.sensitivity)}" class:accent={!d.sensitivity}></span>
           {#if !singleCategory}<span class="filing-code filing-code-column" title={translate("documents.valueValue2", { "jd_category_name": d.jd_category_name, "jd_area_name": d.jd_area_name })}>{d.jd_address || d.jd_category_code || ''}</span>{/if}

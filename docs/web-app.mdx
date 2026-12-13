@@ -63,7 +63,9 @@ reads and processes the original file again. It is hidden while the document
 is still waiting for its password; it disables while that document is already processing and reports completion
 through the existing processing status. Live documents show **Similar documents**, **Linked documents**,
 **Versions**, and **Notes** in one tabbed card; Notes is last and the first tab
-is selected whenever a document opens.
+is selected whenever a document opens. Counts for linked documents and other
+versions load when the tabs come into view. **Access** loads the current
+permissions when you open it.
 The metadata card always shows filing, sensitivity, dates, sources,
 an assigned archive serial number, the original, tags, correspondents, and
 languages. Custom fields and an unset archive serial number sit behind the
@@ -154,7 +156,7 @@ selectable field if copying fails. Confidential/Restricted text requires
 Use **Upload replacement** on a live document to add a newer version. The
 selected file and original file date remain in the form after a network or server
 failure so the same upload can be retried safely. The Versions tab badge counts
-other versions, so a document with no replacement history shows `0`. The
+other versions and is hidden when there are none. The
 history labels the newest visible version **Latest**, the open row **Viewing**,
 and other rows **Earlier**. Opening an earlier version never redirects to the
 newest one.

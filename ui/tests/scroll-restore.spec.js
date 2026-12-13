@@ -35,10 +35,17 @@ test('returning from a document restores the list scroll position', async ({ pag
   const content = page.locator('.content')
   const target = page.getByRole('link', { name: 'Document 45', exact: true })
   await target.scrollIntoViewIfNeeded()
-  const before = await content.evaluate(node => node.scrollTop)
+  // Keyboard navigation can scroll and open in one frame, before the
+  // browser dispatches the final scroll event for this history entry.
+  const before = await target.evaluate(link => {
+    const pane = link.closest('.content')
+    pane.scrollTop -= 80
+    const top = pane.scrollTop
+    link.click()
+    return top
+  })
   expect(before).toBeGreaterThan(200)
 
-  await target.click()
   await expect(page).toHaveURL(/#\/doc\/45$/)
   await expect(content).toHaveJSProperty('scrollTop', 0)
 

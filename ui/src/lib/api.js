@@ -23,13 +23,12 @@ export function login(email, password, twoFactorCode = '') {
   })
 }
 
-export const getDocument = (id) => api.get(`/api/documents/${id}`)
 export const patchDocument = (id, body) => api.patch(`/api/documents/${id}`, body)
 export const deleteDocument = (id) => api.del(`/api/documents/${id}`)
 export const restoreDocument = (id) => api.post(`/api/documents/${id}/restore`)
-export const documentVersions = (id, params) => api.get(`/api/documents/${id}/versions/${qs(params)}`)
-export const documentBacklinks = (id, params) => api.get(`/api/documents/${id}/referenced-by/${qs(params)}`)
-export const documentEmailAttachments = (id, params) => api.get(`/api/documents/${id}/email-attachments/${qs(params)}`)
+export const documentVersions = (id, params, signal) => api.get(`/api/documents/${id}/versions/${qs(params)}`, { signal })
+export const documentBacklinks = (id, params, signal) => api.get(`/api/documents/${id}/referenced-by/${qs(params)}`, { signal })
+export const documentEmailAttachments = (id, params, signal) => api.get(`/api/documents/${id}/email-attachments/${qs(params)}`, { signal })
 export const setDocumentCustomField = (id, field, value) => api.put(`/api/documents/${id}/custom_fields/${field}`, { value })
 export const clearDocumentCustomField = (id, field) => api.del(`/api/documents/${id}/custom_fields/${field}`)
 export const createDocumentNote = (id, note) => api.post(`/api/documents/${id}/notes/`, { note })
@@ -87,7 +86,7 @@ export const emptyTrash = () => api.del('/api/trash/')
 export const bulkEdit = (documents, method, parameters) =>
   api.post('/api/documents/bulk_edit', { documents, method, parameters })
 
-export const similarDocs = (id) => api.get(`/api/documents/${id}/similar`)
+export const similarDocs = (id, signal) => api.get(`/api/documents/${id}/similar`, { signal })
 
 export const decryptDocument = (id, b) => api.post(`/api/documents/${id}/decrypt`, b)
 export const decryptBatch = (b) => api.post('/api/documents/decrypt-batch', b)
@@ -105,12 +104,12 @@ export const groupMembers = (id) => api.get(`/api/groups/${id}/members`)
 export const addGroupMember = (id, user_id) => api.post(`/api/groups/${id}/members`, { user_id })
 export const removeGroupMember = (id, uid) => api.del(`/api/groups/${id}/members/${uid}`)
 
-export const listGrants = (kind, id) => api.get(`/api/acls/${kind}/${id}`)
+export const listGrants = (kind, id, signal) => api.get(`/api/acls/${kind}/${id}`, { signal })
 export const putGrant = (kind, id, body) => api.put(`/api/acls/${kind}/${id}`, body)
 export const deleteGrant = (kind, id, principal_kind, principal_id) =>
   api.del(`/api/acls/${kind}/${id}${qs({ principal_kind, principal_id })}`)
 
-export const listCustomFields = () => api.get('/api/custom_fields/')
+export const listCustomFields = (signal) => api.get('/api/custom_fields/', { signal })
 export const createCustomField = (b) => api.post('/api/custom_fields/', b)
 export const patchCustomField = (id, b) => api.patch(`/api/custom_fields/${id}`, b)
 export const deleteCustomField = (id) => api.del(`/api/custom_fields/${id}`)

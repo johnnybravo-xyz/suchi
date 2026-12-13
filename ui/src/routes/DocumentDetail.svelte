@@ -17,7 +17,7 @@
   import ConfirmDialog from '../lib/ConfirmDialog.svelte'
   import { copyText } from '../lib/clipboard.js'
   import LinkQR from '../lib/LinkQR.svelte'
-  import DocumentLinkDialog from '../lib/DocumentLinkDialog.svelte'
+  import Lazy from '../lib/Lazy.svelte'
   import ShareLinkForm from '../lib/ShareLinkForm.svelte'
   import { markUploaded } from '../lib/upload_bus.svelte.js'
   import { processingBus, requestStatusRefresh } from '../lib/processing_bus.svelte.js'
@@ -25,7 +25,9 @@
   import { canExportCalendarDate, downloadCalendarDate } from '../lib/calendarExport.js'
   import { parseDocumentReference } from '../lib/documentReferences.js'
 
-  let { id, results, openResult, notify, jdCategories = [], canViewDates = false } = $props()
+  const loadDocumentLink = () => import('../lib/DocumentLinkDialog.svelte')
+  let { opening, results, openResult, notify, jdCategories = [], canViewDates = false } = $props()
+  const id = $derived(opening.id)
   const position = $derived(results?.id === Number(id) ? results.ids.indexOf(Number(id)) : -1)
 
   let doc = $state(null)
@@ -94,7 +96,7 @@
   let similarError = $state('')
   let relatedTab = $state('similar')
   let access = $state(null)    // owner/admin-only {results, principals}
-  let canManageAccess = $state(false)
+  let accessLoading = $state(false)
   let accessDraft = $state({ principal: '', perm_bits: '1' })
   let accessOpen = $state(false)
   let trashOpen = $state(false)
@@ -110,9 +112,9 @@
   let notePendingDelete = $state(null)
   let loadVersion = 0
   let tagRefreshVersion = 0
-  let loadedID
+  let reads
   let disposed = false
-  onDestroy(() => { disposed = true; loadVersion++ })
+  onDestroy(() => { disposed = true; loadVersion++; reads?.abort() })
 
   const ACCESS_LEVELS = [
     ['1', translate("documentDetail.view")],
@@ -148,7 +150,9 @@
   const highSensitivity = $derived(isHighSensitivity(doc?.sensitivity))
   const blurred = $derived(highSensitivity && !revealed)
   const trashed = $derived(doc?.trashed_at != null)
-  const canManageTrash = $derived(trashed && (session.user?.role === 'admin' || doc?.owner_id === session.user?.user_id))
+  const ownerOrAdmin = $derived(session.user?.role === 'admin' ||
+    (session.user?.user_id > 0 && doc?.owner_id === session.user.user_id))
+  const canManageTrash = $derived(trashed && ownerOrAdmin)
   const canRestore = $derived(canManageTrash && doc?.deletes_at > Math.floor(Date.now() / 1000))
   const canReadFile = $derived(!trashed || canManageTrash)
   const canShareLinks = $derived(!trashed && hasCapability(session.user, 'share_links'))
@@ -263,7 +267,7 @@
     documentDates = []
     if (!canViewDates) return
     try {
-      const res = await listIntelligence({ status: 'accepted', type: 'date', document_ids: documentID, page_size: 100 })
+      const res = await listIntelligence({ status: 'accepted', type: 'date', document_ids: documentID, page_size: 100 }, reads.signal)
       if (!disposed && version === loadVersion && scopeCurrent(scope)) documentDates = res?.results || []
     } catch {}
   }
@@ -281,7 +285,7 @@
     const scope = captureScope()
     const documentID = id
     try {
-      const fresh = await getDocument(documentID)
+      const fresh = await getDocument(documentID, reads.signal)
       if (version !== loadVersion || !scopeCurrent(scope) || !doc) return
       doc = editingTitle ? { ...fresh, title: doc.title } : fresh
       if (!editingTitle) titleDraft = fresh.title
@@ -289,7 +293,9 @@
     } catch {}
   }
 
-  async function load(preserveRelatedTab = false) {
+  async function load(preserveRelatedTab = false, request) {
+    reads?.abort()
+    reads = new AbortController()
     const selectedRelatedTab = preserveRelatedTab ? relatedTab : 'similar'
     const version = ++loadVersion
     const scope = captureScope()
@@ -332,7 +338,8 @@
     similarError = ''
     relatedTab = selectedRelatedTab
     access = null
-    canManageAccess = false
+    accessLoading = false
+    accessOpen = false
     accessDraft = { principal: '', perm_bits: '1' }
     editingTitle = false
     titleOwnerBusy = false
@@ -377,7 +384,7 @@
     noteError = ''
     notePendingDelete = null
     try {
-      const loaded = await getDocument(documentID)
+      const loaded = await (request ?? getDocument(documentID, reads.signal))
       if (version !== loadVersion || !scopeCurrent(scope)) return
       doc = loaded
       titleDraft = loaded.title
@@ -393,12 +400,8 @@
       loading = false
       await tick()
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
-      void loadVersions(documentID, 1, version, scope)
-      void loadBacklinks(documentID, 1, version, scope)
-      void loadEmailAttachments(documentID, 1, version, scope)
       void loadCustomFieldDefinitions(version, scope)
       void loadSimilarDocuments(documentID, version, scope)
-      void loadAccess(documentID, version, scope)
       void loadDocumentDates(documentID, version, scope)
     } catch (ex) {
       if (version === loadVersion && scopeCurrent(scope)) err = ex.message || translate("documentDetail.couldNotLoadThisDocument")
@@ -407,11 +410,27 @@
     }
   }
 
+  // These three reads supply the tab badges. The card can be well below
+  // the fold, especially on phones. A new document mounts a new card.
+  function loadRelatedWhenVisible(node) {
+    if (trashed) return
+    const version = loadVersion
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting || version !== loadVersion) return
+      observer.disconnect()
+      void loadVersions()
+      void loadBacklinks()
+      void loadEmailAttachments()
+    })
+    observer.observe(node)
+    return { destroy: () => observer.disconnect() }
+  }
+
   async function loadSimilarDocuments(documentID = id, version = loadVersion, scope = captureScope()) {
     similarLoading = true
     similarError = ''
     try {
-      const result = await similarDocs(documentID)
+      const result = await similarDocs(documentID, reads.signal)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       similar = result
     } catch (ex) {
@@ -424,11 +443,13 @@
     }
   }
 
-  async function loadVersions(documentID = id, page = 1, version = loadVersion, scope = captureScope()) {
+  async function loadVersions(page = 1) {
+    const version = loadVersion
+    const scope = captureScope()
     versionsLoading = true
     versionsError = ''
     try {
-      const result = await documentVersions(documentID, { page, page_size: 50 })
+      const result = await documentVersions(id, { page, page_size: 50 }, reads.signal)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       versionHistory = {
         count: result?.count || 0,
@@ -448,11 +469,13 @@
     }
   }
 
-  async function loadBacklinks(documentID = id, page = 1, version = loadVersion, scope = captureScope()) {
+  async function loadBacklinks(page = 1) {
+    const version = loadVersion
+    const scope = captureScope()
     backlinksLoading = true
     backlinksError = ''
     try {
-      const result = await documentBacklinks(documentID, { page, page_size: 50 })
+      const result = await documentBacklinks(id, { page, page_size: 50 }, reads.signal)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       backlinks = {
         count: result?.count || 0,
@@ -470,11 +493,13 @@
     }
   }
 
-  async function loadEmailAttachments(documentID = id, page = 1, version = loadVersion, scope = captureScope()) {
+  async function loadEmailAttachments(page = 1) {
+    const version = loadVersion
+    const scope = captureScope()
     emailAttachmentsLoading = true
     emailAttachmentsError = ''
     try {
-      const result = await documentEmailAttachments(documentID, { page, page_size: 50 })
+      const result = await documentEmailAttachments(id, { page, page_size: 50 }, reads.signal)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       emailAttachments = {
         count: result?.count || 0,
@@ -497,7 +522,7 @@
     customFieldsLoading = true
     customFieldsError = ''
     try {
-      const result = await listCustomFields()
+      const result = await listCustomFields(reads.signal)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       customFieldDefinitions = result?.results || result || []
     } catch (ex) {
@@ -510,17 +535,21 @@
   }
 
 
-  async function loadAccess(documentID = id, version = loadVersion, scope = captureScope()) {
+  async function loadAccess() {
+    const version = loadVersion
+    const scope = captureScope()
+    accessLoading = true
     try {
-      const result = await listGrants('document', documentID)
+      const result = await listGrants('document', id, reads.signal)
       if (version !== loadVersion || !scopeCurrent(scope)) return
       access = result
-      canManageAccess = true
     } catch (ex) {
       if (version !== loadVersion || !scopeCurrent(scope)) return
+      accessOpen = false
       access = null
-      canManageAccess = false
-      if (ex.status !== 403) notify?.(ex.message || translate("documentDetail.couldNotLoadDocumentAccess"))
+      notify?.(ex.message || translate("documentDetail.couldNotLoadDocumentAccess"))
+    } finally {
+      if (version === loadVersion) accessLoading = false
     }
   }
 
@@ -1517,9 +1546,8 @@
 
   // Never render the next preview URL with the previous document's Reveal state.
   $effect.pre(() => {
-    if (id === loadedID) return
-    loadedID = id
-    untrack(() => { revealed = false; accessOpen = false; void load() })
+    id
+    untrack(() => { revealed = false; void load(false, opening.request) })
   })
 </script>
 
@@ -1587,8 +1615,11 @@
         <Icon name="refresh" size={13} /> {rescanBusy ? translate("common.working") : translate("documentDetail.rescan")}
       </button>
     {/if}
-    {#if canManageAccess}
-      <button class="btn sm" onclick={() => (accessOpen = true)}><Icon name="shield" size={13} /> {translate("documentDetail.access")}</button>
+    {#if !trashed && ownerOrAdmin}
+      <button class="btn sm" disabled={accessLoading} aria-busy={accessLoading}
+              onclick={() => { access = null; accessOpen = true; void loadAccess() }}>
+        <Icon name="shield" size={13} /> {translate(accessLoading ? "common.working" : "documentDetail.access")}
+      </button>
     {/if}
     {#if canShareLinks}
       <button class="btn sm" onclick={openShare}><Icon name="link" size={13} /> {translate("documentDetail.share")}</button>
@@ -1986,7 +2017,7 @@
       </div>
 
       <section class="card related-card" aria-label={translate("documentDetail.documentContext")}>
-        <div class="related-tabs" role="tablist" aria-label={translate("documentDetail.documentContext")}>
+        <div class="related-tabs" role="tablist" use:loadRelatedWhenVisible aria-label={translate("documentDetail.documentContext")}>
             {#each visibleRelatedTabs as tab}
               {@const count = tab.id === 'similar' ? 0 : relatedTabCount(tab.id)}
               <button id={`related-tab-${tab.id}`} type="button" role="tab"
@@ -2060,7 +2091,7 @@
                     {:else if emailAttachmentsError}
                       <div class="inline-state err" role="alert">
                         <span>{emailAttachmentsError}</span>
-                        <button class="btn sm" onclick={() => loadEmailAttachments(id, emailAttachmentsPage)}>{translate("common.retry")}</button>
+                        <button class="btn sm" onclick={() => loadEmailAttachments(emailAttachmentsPage)}>{translate("common.retry")}</button>
                       </div>
                     {:else}
                       <div class="index" style="border:0">
@@ -2091,9 +2122,9 @@
                       </div>
                       {#if emailAttachments.previous || emailAttachments.next}
                         <div class="pager">
-                          <button class="btn sm" disabled={!emailAttachments.previous || emailAttachmentsLoading} onclick={() => loadEmailAttachments(id, emailAttachmentsPage - 1)}>{translate("documentDetail.previous")}</button>
+                          <button class="btn sm" disabled={!emailAttachments.previous || emailAttachmentsLoading} onclick={() => loadEmailAttachments(emailAttachmentsPage - 1)}>{translate("documentDetail.previous")}</button>
                           <span class="sub">{translate("documentDetail.pageValue4", { "emailAttachmentsPage": emailAttachmentsPage })}</span>
-                          <button class="btn sm" disabled={!emailAttachments.next || emailAttachmentsLoading} onclick={() => loadEmailAttachments(id, emailAttachmentsPage + 1)}>{translate("documentDetail.next")}</button>
+                          <button class="btn sm" disabled={!emailAttachments.next || emailAttachmentsLoading} onclick={() => loadEmailAttachments(emailAttachmentsPage + 1)}>{translate("documentDetail.next")}</button>
                         </div>
                       {/if}
                     {/if}
@@ -2189,7 +2220,7 @@
                   {:else if backlinksError}
                     <div class="inline-state err" role="alert">
                       <span>{backlinksError}</span>
-                      <button class="btn sm" onclick={() => loadBacklinks(id, backlinksPage)}>{translate("common.retry")}</button>
+                      <button class="btn sm" onclick={() => loadBacklinks(backlinksPage)}>{translate("common.retry")}</button>
                     </div>
                   {:else if backlinks.results.length}
                     <div class="index" style="border:0">
@@ -2207,9 +2238,9 @@
                     </div>
                     {#if backlinks.previous || backlinks.next}
                       <div class="pager">
-                        <button class="btn sm" disabled={!backlinks.previous || backlinksLoading} onclick={() => loadBacklinks(id, backlinksPage - 1)}>{translate("documentDetail.previous")}</button>
+                        <button class="btn sm" disabled={!backlinks.previous || backlinksLoading} onclick={() => loadBacklinks(backlinksPage - 1)}>{translate("documentDetail.previous")}</button>
                         <span class="sub">{translate("documentDetail.pageValue", { "backlinksPage": backlinksPage })}</span>
-                        <button class="btn sm" disabled={!backlinks.next || backlinksLoading} onclick={() => loadBacklinks(id, backlinksPage + 1)}>{translate("documentDetail.next")}</button>
+                        <button class="btn sm" disabled={!backlinks.next || backlinksLoading} onclick={() => loadBacklinks(backlinksPage + 1)}>{translate("documentDetail.next")}</button>
                       </div>
                     {/if}
                   {:else}
@@ -2247,7 +2278,7 @@
               {:else if versionsError}
                 <div class="inline-state err" role="alert">
                   <span>{versionsError}</span>
-                  <button class="btn sm" onclick={() => loadVersions(id, versionsPage)}>{translate("common.retry")}</button>
+                  <button class="btn sm" onclick={() => loadVersions(versionsPage)}>{translate("common.retry")}</button>
                 </div>
               {:else}
                 <div class="index" style="border:0">
@@ -2265,9 +2296,9 @@
                 </div>
                 {#if versionHistory.previous || versionHistory.next}
                   <div class="pager">
-                    <button class="btn sm" disabled={!versionHistory.previous || versionsLoading} onclick={() => loadVersions(id, versionsPage - 1)}>{translate("documentDetail.previous")}</button>
+                    <button class="btn sm" disabled={!versionHistory.previous || versionsLoading} onclick={() => loadVersions(versionsPage - 1)}>{translate("documentDetail.previous")}</button>
                     <span class="sub">{translate("documentDetail.pageValue2", { "versionsPage": versionsPage })}</span>
-                    <button class="btn sm" disabled={!versionHistory.next || versionsLoading} onclick={() => loadVersions(id, versionsPage + 1)}>{translate("documentDetail.next")}</button>
+                    <button class="btn sm" disabled={!versionHistory.next || versionsLoading} onclick={() => loadVersions(versionsPage + 1)}>{translate("documentDetail.next")}</button>
                   </div>
                 {/if}
               {/if}
@@ -2458,7 +2489,7 @@
 {/if}
 
 {#if documentLinkOpen && doc && !trashed}
-  <DocumentLinkDialog {id} onClose={() => (documentLinkOpen = false)} />
+  <Lazy load={loadDocumentLink} props={{ id, onClose: () => (documentLinkOpen = false) }} />
 {/if}
 
 {#if shareOpen}

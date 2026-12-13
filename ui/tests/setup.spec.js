@@ -4814,7 +4814,7 @@ test('keeps list rows stable when a thumbnail is missing', async ({ page }) => {
     jd_category_code: 49, jd_category_name: 'Inbox', jd_area_name: 'System', tags: [],
   }
   await mockAPI(page, {
-    documents: [{ ...document, id: 2 }],
+    documents: [{ ...document, id: 2, thumb_sha: 'unavailable' }],
     thumbnailFailures: [2], thumbnailDelay: 1000,
   })
   await page.goto('/#/documents')
@@ -4828,6 +4828,16 @@ test('keeps list rows stable when a thumbnail is missing', async ({ page }) => {
   const [rowAfter, thumbAfter] = await Promise.all([row.boundingBox(), thumb.boundingBox()])
   expect(rowAfter).toEqual(rowBefore)
   expect(thumbAfter).toEqual(thumbBefore)
+})
+
+test('shows an initial without a thumbnail request when no thumbnail exists', async ({ page }) => {
+  const apiRequests = []
+  await mockAPI(page, { apiRequests, documents: [{ id: 53, title: 'Receipt.txt' }] })
+  await page.goto('/#/documents')
+  await expect(page.locator('.rthumb')).toHaveAttribute('data-initial', 'R')
+  await page.getByRole('button', { name: 'Grid', exact: true }).click()
+  await expect(page.locator('.gthumb')).toHaveAttribute('data-initial', 'R')
+  expect(apiRequests.filter(request => request.path.includes('/thumb'))).toEqual([])
 })
 
 test('previews archived email bodies inline', async ({ page }) => {
@@ -7564,6 +7574,10 @@ test('opens a readable Trash document without overlapping actions and restores i
   await expect(trashNotice).toHaveCount(0)
   await expect(page).toHaveURL(/#\/doc\/31$/)
   expect(restoreRequests).toEqual([31])
+  expect(apiRequests.some(request => request.path === '/api/acls/document/31')).toBe(false)
+  await page.getByRole('tab', { name: /^Versions/ }).click()
+  await page.getByRole('button', { name: 'Access', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Document access' })).toBeVisible()
   await expect.poll(() => apiRequests.map(request => request.path)).toEqual(expect.arrayContaining(liveOnlyPaths))
 })
 
