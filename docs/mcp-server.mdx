@@ -107,6 +107,9 @@ Requires `documents:write` for API-token callers.
 - `task_id`: required task ID
 - `choice`: required declared choice
 
+Returns `{"status":"resolved"}` once the API accepts the decision. The workflow
+can still be advancing; this confirms the task, not completion of the run.
+
 ### `create_share_link`
 
 Creates a link for 1 to 200 live documents in the token's bound system through

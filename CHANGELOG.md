@@ -50,6 +50,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 - PDF previews no longer appear blank in Safari on macOS because of the
   preview sandbox ([#12](https://github.com/johnnybravo-xyz/suchi/issues/12)).
+- The MCP approval tool now confirms a recorded decision instead of reporting
+  an error when the API returns `204 No Content`
+  ([#13](https://github.com/johnnybravo-xyz/suchi/pull/13)).
 
 ## [0.6.0] - 2026-11-27
 

@@ -231,6 +231,38 @@ func mcpResultText(t *testing.T, result *mcp.CallToolResult) string {
 	return text.Text
 }
 
+func TestMCPResolveApprovalTask(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{
+		{http.StatusNoContent, `{"status":"resolved"}`},
+		{http.StatusConflict, "409 (already_resolved)"},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			session, requests := connectMCPTestSession(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				if tc.status == http.StatusConflict {
+					_, _ = io.WriteString(w, `{"code":"already_resolved"}`)
+				}
+			})
+			got, err := session.CallTool(context.Background(), &mcp.CallToolParams{
+				Name: "resolve_approval_task", Arguments: map[string]any{"task_id": 17, "choice": "reject"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.IsError != (tc.status == http.StatusConflict) || !strings.Contains(mcpResultText(t, got), tc.want) {
+				t.Fatalf("unexpected tool result: %+v", got)
+			}
+			want := recordedMCPRequest{method: "POST", path: "/api/approvals/tasks/17/resolve", body: `{"choice":"reject"}`}
+			if len(*requests) != 1 || (*requests)[0] != want {
+				t.Fatalf("expected one decision: got %+v", *requests)
+			}
+		})
+	}
+}
+
 func TestMCPCustomFieldTools(t *testing.T) {
 	session, requests := connectMCPTestSession(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
