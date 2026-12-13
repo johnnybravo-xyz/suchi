@@ -74,6 +74,8 @@
   let archiveSerialNumberDraft = $state('')
   let archiveSerialNumberBusy = $state(false)
   let archiveSerialNumberError = $state('')
+  let pendingCategory = $state(null)
+  let pendingTags = $state.raw(null)
   let editingTags = $state(false)
   let tagOptions = $state([])
   let tagsBusy = $state(false)
@@ -348,6 +350,8 @@
     archiveSerialNumberDraft = ''
     archiveSerialNumberBusy = false
     archiveSerialNumberError = ''
+    pendingCategory = null
+    pendingTags = null
     editingTags = false
     tagOptions = []
     tagsBusy = false
@@ -944,11 +948,20 @@
     return !disposed && scopeCurrent(scope) && doc?.id === documentID
   }
 
-  // `undoable` offers Undo that restores the patched fields' previous values.
-  async function save(patch, label, { undoable = false } = {}) {
+  async function refile(category) {
+    const version = loadVersion
+    pendingCategory = category
+    try {
+      await save({ jd_category_id: category }, translate("documentDetail.refiled"))
+    } finally {
+      if (version === loadVersion) pendingCategory = null
+    }
+  }
+
+  async function save(patch, label) {
     const documentID = Number(id)
     const scope = captureScope()
-    const previous = undoable ? Object.fromEntries(Object.keys(patch).map(key => [key, doc[key]])) : null
+    const previous = 'jd_category_id' in patch ? { jd_category_id: doc.jd_category_id } : null
     try {
       await patchDocument(documentID, patch)
     } catch (ex) {
@@ -959,14 +972,14 @@
     doc = { ...doc, ...patch }
     if ('title' in patch && !('title_owner' in patch)) doc.title_owner = 'human'
     if ('languages' in patch) doc.languages_locked = patch.languages !== ''
-    if ('jd_category_id' in patch) await refreshFiling(documentID, scope)
+    if (previous) await refreshFiling(documentID, scope)
     await refreshReviewTags(loadVersion, documentID, scope)
     if (!showsDocument(documentID, scope)) return
     notify?.(label || translate("documentDetail.saved"), previous ? { undo: async () => {
       await patchDocument(documentID, previous)
       if (!showsDocument(documentID, scope)) return
       doc = { ...doc, ...previous }
-      if ('jd_category_id' in previous) await refreshFiling(documentID, scope)
+      await refreshFiling(documentID, scope)
     } } : undefined)
   }
 
@@ -1061,7 +1074,7 @@
     tagLoadError = ''
     tagsError = ''
     try {
-      const options = await listAllTags()
+      const options = await listAllTags(results?.facets?.tags)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       tagOptions = options
     } catch (ex) {
@@ -1078,6 +1091,9 @@
     const documentID = Number(id)
     tagsBusy = true
     tagsError = ''
+    pendingTags = method === 'add_tag'
+      ? [...(doc.tags || []), tag.slug].sort()
+      : (doc.tags || []).filter(slug => slug !== tag.slug)
     try {
       const result = await bulkEdit([documentID], method, { tag_id: tag.id })
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return false
@@ -1085,15 +1101,17 @@
       if (!outcome?.ok) {
         throw new Error(outcome?.code === 'forbidden' ? translate("documentDetail.youDoNotHavePermissionToEditThis") : translate("documentDetail.couldNotUpdateTags"))
       }
-      doc = { ...doc, tags: method === 'add_tag'
-        ? [...new Set([...(doc.tags || []), tag.slug])].sort()
-        : (doc.tags || []).filter(slug => slug !== tag.slug) }
+      doc.tags = pendingTags
+      pendingTags = null
       await refreshReviewTags(version, documentID, scope)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return false
       notify?.(method === 'add_tag' ? translate("documentDetail.tagAdded") : translate("documentDetail.tagRemoved"))
       return true
     } catch (ex) {
-      if (!disposed && version === loadVersion && scopeCurrent(scope)) tagsError = ex.message || translate("documentDetail.couldNotUpdateTags")
+      if (!disposed && version === loadVersion && scopeCurrent(scope)) {
+        pendingTags = null
+        tagsError = ex.message || translate("documentDetail.couldNotUpdateTags")
+      }
       return false
     } finally {
       if (!disposed && version === loadVersion && scopeCurrent(scope)) tagsBusy = false
@@ -1111,7 +1129,7 @@
     correspondentBusy = true
     correspondentError = ''
     try {
-      const response = await listCorrespondents()
+      const response = results?.facets?.correspondents ?? await listCorrespondents()
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       correspondentOptions = [...(response.results || [])]
       for (const current of currentOptions) {
@@ -1726,14 +1744,16 @@
           <dd>
             {#if !trashed && jdCategories.length}
               <select class="input" style="padding:4px 8px;font-size:.8rem"
-                      value={doc.jd_category_id}
-                      onchange={(e) => save({ jd_category_id: Number(e.target.value) }, translate("documentDetail.refiled"), { undoable: true })}>
+                      aria-label={translate("documentDetail.filedUnder")}
+                      value={pendingCategory ?? doc.jd_category_id} disabled={pendingCategory != null}
+                      onchange={(e) => refile(Number(e.target.value))}>
                 {#each areaGroups as g}
                   <optgroup label={translate("documentDetail.valueValueValue", { "lo": g.lo, "lo2": g.lo + 9, "name": g.name })}>
                     {#each g.categories as c}<option value={c.id}>{c.code} {c.name}</option>{/each}
                   </optgroup>
                 {/each}
               </select>
+              {#if pendingCategory != null}<span class="sub" role="status">{translate("common.saving")}</span>{/if}
             {:else if doc.jd_category_code}
               <span class="chip">{doc.jd_category_code} {doc.jd_category_name}</span>
               <span class="sub" style="margin-left:6px">{doc.jd_area_name}</span>
@@ -1806,7 +1826,7 @@
           <dd class="document-tags">
             <div class="metadata-display">
               <div class="metadata-value tag-pills">
-                {#each doc.tags || [] as slug}
+                {#each pendingTags ?? doc.tags ?? [] as slug}
                   <span class="pill">{slug}
                     {#if editingTags}
                       <button class="tag-remove" type="button" aria-label={translate("documentDetail.removeTagValue", { "slug": slug })}
@@ -1815,6 +1835,7 @@
                     {/if}
                   </span>
                 {:else}<span class="sub">{translate("documentDetail.noTags")}</span>{/each}
+                {#if pendingTags}<span class="sub" role="status">{translate("common.saving")}</span>{/if}
               </div>
               {#if !trashed && !editingTags}
                 <div class="metadata-actions"><button class="btn sm" aria-label={translate("documentDetail.editTags")} type="button" onclick={startEditTags}>{translate("documentDetail.edit")}</button></div>

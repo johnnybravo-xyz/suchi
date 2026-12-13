@@ -183,7 +183,7 @@
 
   {#if err}<div class="err">{err}</div>{/if}
 
-  {#if loading}
+  {#if loading && !hits.length}
     <div class="index">{#each Array(4) as _}<div class="irow"><div class="skel" style="width:70%"></div></div>{/each}</div>
   {:else if searched && hits.length === 0}
     <div class="empty"><Icon name="search" size={56} /><b>{translate("search.nothingMatched")}</b><span>{translate("search.tryFewerWords")}</span></div>
@@ -197,8 +197,8 @@
       {/each}
     </div>
   {:else if hits.length}
-    <p class="sub" style="color:var(--muted);margin:0 0 10px">{plural("search.resultCount", count)}</p>
-    <div class="index">
+    <p class="sub" role="status" style="color:var(--muted);margin:0 0 10px">{loading ? translate("common.loading") : plural("search.resultCount", count)}</p>
+    <div class="index" inert={loading} aria-busy={loading}>
       {#each hits as h (h.id)}
         <a class="irow filing-row" href={filingHref(`#/doc/${h.id}`)} style="align-items:flex-start">
           <span class="dot accent" style="margin-top:7px"></span>
@@ -213,7 +213,7 @@
       {/each}
     </div>
     {#if pages > 1}
-      <div class="pager">
+      <div class="pager" inert={loading}>
         <button class="btn sm" disabled={page <= 1} onclick={() => { page--; run() }}>{translate("search.prev")}</button>
         <span>{translate("search.pageValueOfValue", { "page": page, "pages": pages })}</span>
         <button class="btn sm" disabled={page >= pages} onclick={() => { page++; run() }}>{translate("search.next")}</button>

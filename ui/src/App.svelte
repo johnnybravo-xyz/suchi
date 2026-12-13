@@ -53,13 +53,9 @@
 
   // Only the page that opened detail, never document records or titles.
   let results = $state.raw(null)
-  function openResult(id, docs, selection) {
-    if (docs) {
-      results = { id, ids: docs.map(d => d.id), selected: [...selection], entry: history.state?.scrollKey }
-    } else {
-      results = { ...results, id }
-    }
-    go(`#/doc/${id}`, { replace: !docs })
+  function openResult(id, list) {
+    results = { ...(list ?? results), id }
+    go(`#/doc/${id}`, { replace: !list })
   }
 
   let mobileNavOpen = $state(false)
@@ -784,7 +780,7 @@
         </div>
       {/if}
 
-      <div class="content" use:scrollMemory>
+      <div class="content" class:opening-document={page === 'doc'} use:scrollMemory>
         {#if !scopeReady}
           <div class="empty" role="status">
             {#if systems.error}

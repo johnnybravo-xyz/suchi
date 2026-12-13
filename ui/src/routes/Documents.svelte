@@ -2,7 +2,7 @@
 <script>
   import { t as translate } from "../lib/i18n.svelte.js";
   import { scopedHash as filingHref, captureScope, scopeCurrent } from '../lib/systems.svelte.js'
-  import { onDestroy, untrack } from 'svelte'
+  import { onDestroy, onMount, untrack } from 'svelte'
   import { filingSuggestions } from '../lib/suggestions.js'
   import { listDocuments, listTags, listAllTags, listCorrespondents, patchDocument, deleteDocument, restoreDocument, bulkEdit, listTasks, resolveApprovalTask, createShareLink, thumbPath, decryptDocument, decryptBatch, extractIntelligence } from '../lib/api.js'
   import { route, go } from '../lib/router.svelte.js'
@@ -24,7 +24,11 @@
   let { notify, results, openResult, inbox = null, inboxMode = false, taxonomyLoaded = true, jdCategories = [],
         canAskArchive = false, canReviewIntelligence = false, onAskDocuments, onScopeChange } = $props()
 
-  let returning = untrack(() => results)
+  let returning = untrack(() => results?.entry === history.state?.scrollKey ? results : null)
+
+  function openDocument(id) {
+    openResult(id, { ids: docs.map(d => d.id), selected: [...sel], entry: history.state?.scrollKey, facets })
+  }
   function thumbnailInitial(doc) {
     return doc.thumb_sha ? undefined : doc.title?.trim().match(/^./u)?.[0].toLocaleUpperCase() || '#'
   }
@@ -32,7 +36,7 @@
   function followResult(event, id) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
     event.preventDefault()
-    openResult(id, docs, sel)
+    openDocument(id)
   }
 
   let docs = $state([])
@@ -42,7 +46,10 @@
   let loading = $state(true)
   let refreshing = $state(false)
   let err = $state('')
-  let tags = $state([]), correspondents = $state([])
+  let facets = $state.raw(returning?.facets)
+  const tags = $derived(facets?.tags.results ?? [])
+  const correspondents = $derived(facets?.correspondents.results ?? [])
+  let loadingFacets = false
   let facetError = $state('')
   const fQuery = $derived(route.query.get('q') || '')
   // The processing marker's list (is:processing) refreshes as documents
@@ -209,11 +216,16 @@
   }
 
   async function loadFacets() {
+    if (loadingFacets) return
+    loadingFacets = true
     facetError = ''
     try {
-      const [t, c] = await Promise.all([listTags(), listCorrespondents()])
-      tags = t?.results || []; correspondents = c?.results || []
-    } catch (ex) { facetError = ex.message || translate("documents.someDocumentFiltersCouldNotBeLoaded") }
+      const [tags, correspondents] = await Promise.all([listTags(), listCorrespondents()])
+      facets = { tags, correspondents }
+    } catch (ex) {
+      if (ex.status === 401 || ex.status === 403) facets = null
+      facetError = ex.message || translate("documents.someDocumentFiltersCouldNotBeLoaded")
+    } finally { loadingFacets = false }
   }
 
   async function load({ reset = false } = {}) {
@@ -225,8 +237,6 @@
     if (reset) {
       clearSel()
       loading = true
-      docs = []
-      count = 0
       filingDoc = null
     }
     err = ''
@@ -295,8 +305,9 @@
     } catch (ex) {
       if (version === loadVersion) {
         err = ex.message || translate("documents.couldNotLoadDocuments")
-        if (ex.status === 401 || ex.status === 403) {
+        if (loading || ex.status === 401 || ex.status === 403) {
           docs = []
+          count = 0
           clearSel()
           filingDoc = null
         }
@@ -433,7 +444,7 @@
     const version = ++bulkTagVersion
     const scope = captureScope(), path = route.path, query = route.query.toString(), user = session.user
     try {
-      const available = await listAllTags()
+      const available = await listAllTags(facets?.tags)
       if (bulkTagCurrent(version, scope, path, query, user)) bulkTags = available
     } catch (ex) {
       if (bulkTagCurrent(version, scope, path, query, user))
@@ -654,7 +665,7 @@
     // Handle modal and popover Escape before ignoring focused inputs.
     if (bulkDecOpen && e.key === 'Escape') { bulkDecOpen = false; return }
     if (dateFilterOpen && e.key === 'Escape') { e.preventDefault(); closeDateFilter(); return }
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing ||
+    if (loading || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing ||
         e.target.closest('input,select,textarea,button,a,[contenteditable]') ||
         document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return
     if (e.key === 'j' || e.key === 'k') {
@@ -671,15 +682,17 @@
       }
     } else if (e.key === 'Enter' && docs[lastIdx]) {
       e.preventDefault()
-      openResult(docs[lastIdx].id, docs, sel)
+      openDocument(docs[lastIdx].id)
     }
   }
 
-  $effect(() => { if (!inboxMode) void loadFacets() })
+  onMount(() => { if (!inboxMode && !facets) void loadFacets() })
+  // Lazy forwards a new props object when the sidebar or capabilities arrive.
+  // Only a new query or a change to Inbox availability should reset this list.
+  const inboxID = $derived(inbox?.id ?? (taxonomyLoaded ? null : undefined))
   $effect(() => {
     route.query
-    inbox?.id
-    taxonomyLoaded
+    inboxID
     untrack(() => void load({ reset: true }))
   })
   let seenUpload = uploadBus.revision
@@ -887,7 +900,7 @@
           <button class:on={view === 'list'} onclick={() => setView('list')}>{translate("documents.list")}</button>
           <button class:on={view === 'grid'} onclick={() => setView('grid')}>{translate("documents.grid")}</button>
         </span>
-        <button class="btn sm document-refresh" onclick={() => load()} disabled={refreshing} aria-busy={refreshing}
+        <button class="btn sm document-refresh" onclick={() => { load(); loadFacets() }} disabled={loading || refreshing} aria-busy={loading || refreshing}
                 title={translate("documents.refresh")} aria-label={translate("documents.refreshDocuments")}><Icon name="refresh" size={13} /></button>
         <select class="input" aria-label={translate("documents.sortDocuments")} value={ordering} onchange={(e) => setRouteFilter('ordering', e.target.value === '-created_at' ? '' : e.target.value)}>
           <option value="-created_at">{translate("documents.newestFirst")}</option>
@@ -916,7 +929,7 @@
   {/if}
 {/if}
 
-{#if loading}
+{#if loading && !docs.length}
   <div class="index">{#each Array(6) as _}<div class="irow"><div class="skel" style="width:60%"></div></div>{/each}</div>
 {:else if docs.length === 0 && !err}
   <div class="empty">
@@ -939,7 +952,7 @@
   </div>
 {:else if docs.length}
   {#if view === 'grid' && !inboxMode}
-    <div class="dgrid">
+    <div class="dgrid" inert={loading} aria-busy={loading}>
       {#each docs as d, i (d.id)}
         <article class="card gcard document-card filing-row" data-row={i} class:cursor={i === lastIdx} class:selected={sel.has(d.id)}>
           <!-- The thumbnail repeats the title link for pointers only; keyboard and screen readers use the title link. -->
@@ -975,7 +988,7 @@
       {/each}
     </div>
   {:else}
-  <div class="index">
+  <div class="index" inert={loading} aria-busy={loading}>
     {#each docs as d, i (d.id)}
       <div class="irow hoverable document-row filing-row" data-row={i} class:cursor={i === lastIdx} class:selected={sel.has(d.id)}>
         <input type="checkbox" class="rowcheck" checked={sel.has(d.id)} disabled={bulkBusy}
@@ -1047,7 +1060,7 @@
   </div>
   {/if}
   {#if pages > 1}
-    <nav class="pager document-pagination" aria-label={translate("documents.documentPages")}>
+    <nav class="pager document-pagination" inert={loading} aria-label={translate("documents.documentPages")}>
       <span>{translate("documents.pageSummary", { page, pages, documents: plural("documents.documentCount", count) })}</span>
       <div class="page-links">
         <button class="btn sm page-direction" disabled={page <= 1} onclick={() => go(pageHash(page - 1))} aria-label={translate("documents.previousPage")}>

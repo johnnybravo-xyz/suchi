@@ -24,6 +24,9 @@ Notable user-visible changes to Suchi are recorded here.
 - Document previews start sooner. History and links load as their tabs come
   into view, and the access list loads only when opened. Documents and Inbox
   skip image requests for files without thumbnails.
+- Documents and Search keep the previous rows visible but inactive when you
+  change filters. Back reuses filter choices. Tag and filing changes appear
+  while saving and revert if refused.
 - Find filing categories by name or code in Inbox and Documents. Refreshing
   a list keeps rows in place, and document previews start before related tabs.
 - Navigation starts loading screen code on hover or focus. Late search

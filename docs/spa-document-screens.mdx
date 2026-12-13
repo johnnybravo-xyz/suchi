@@ -30,14 +30,18 @@ Otherwise, or on image failure, the frame shows the document's initial.
 Document result containers are noninteractive. Each has one title-labelled
 document link plus sibling selection and quick-action controls; per-row filing
 controls include the document title in their accessible names. A single native
-dialog mounts the searchable category picker on demand. Refresh retains the
-current rows until their replacement arrives; new filters, pages and filing
-scopes start with an empty list. The shell retains only the originating
-history key, visible IDs, cursor and selected IDs for an open result. Previous
-and Next replace the detail entry, so Back returns to the original list.
-Restoration intersects selection with fresh list results. Changing account or
-filing scope discards this context. A bounded footer
-fits mobile. Invalid/out-of-range pages use `go(hash, { replace: true })` to sync
+dialog mounts the searchable category picker on demand. Refresh retains rows
+and selection. A new query or page clears selection and makes prior rows inert
+until replaced; on failure those rows disappear. Search uses the same rule.
+Only the query and Inbox availability trigger list reads on route updates.
+The shell retains the originating history key, visible IDs, cursor, selection
+and the first page of tag and correspondent options for an open result. Detail
+and bulk pickers reuse those options and fetch subsequent tag pages as needed.
+Previous and Next replace the detail entry. Back reuses the filters, but
+intersects selection with freshly authorized rows. Explicit Refresh reloads
+the options too. Changing account or filing scope discards this context.
+A bounded footer fits mobile. Invalid/out-of-range pages use
+`go(hash, { replace: true })` to sync
 route state without creating Back-button loops. Verify with:
 `cd ui && bun run e2e --grep 'document pagination|document controls|mobile document filters|active share links'`.
 
@@ -79,7 +83,9 @@ and an **Unpin** button. Rename completion updates local ownership to `human`;
 unpinning sends only `title_owner: auto` and removes the line without changing
 the title. Both paths use the same route-generation guard
 as other detail metadata writes.
-The Correspondents editor loads the existing system catalog on demand and uses
+The tag and filing controls display pending changes separately from the saved
+document until the server confirms them. A refusal restores the saved values.
+The Correspondents editor uses the list catalog or loads it on demand, then uses
 the shared type-to-select picker before sending one
 `bulk_edit set_correspondent` operation for the open document. It promotes a
 selected primary sender or clears sender roles with ID `0`, preserves other role

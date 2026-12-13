@@ -491,6 +491,7 @@ textarea.input { resize: vertical; font-family: ui-monospace, monospace; font-si
   background: var(--danger-soft); color: var(--danger);
   border-radius: var(--r-sm); padding: 10px 14px; font-size: .86rem; margin-bottom: 12px;
 }
+.index[inert], .dgrid[inert], .pager[inert] { opacity: .55; }
 .skel {
   animation: wait-for-load 100ms step-end backwards, pulse 1.4s 100ms ease-in-out infinite;
   background: var(--surface-2); border-radius: 6px; height: 14px;

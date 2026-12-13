@@ -35,4 +35,10 @@
   .route-loading .skel:nth-child(1) { width:34%;height:16px; }
   .route-loading .skel:nth-child(2) { width:100%; }
   .route-loading .skel:nth-child(3) { width:72%; }
+  :global(.opening-document) > .route-loading { width:100%;padding:44px 0 0;gap:18px; }
+  :global(.opening-document) > .route-loading .skel:first-child { width:100%;height:70vh; }
+  @media (min-width:1001px) {
+    :global(.opening-document) > .route-loading { grid-template-columns:minmax(0,7fr) minmax(300px,5fr);grid-template-rows:auto 1fr; }
+    :global(.opening-document) > .route-loading .skel:first-child { grid-row:span 2; }
+  }
 </style>

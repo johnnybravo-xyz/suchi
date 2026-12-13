@@ -51,15 +51,16 @@ export const exportTaxonomy = (format = 'toml') =>
 
 
 export const listTags = (params) => api.get(`/api/tags/${qs({ page_size: 500, ...params })}`)
-export async function listAllTags() {
-  const tags = []
+export async function listAllTags(firstPage) {
+  let result = firstPage ?? await listTags({ page: 1 })
+  if (!result.next) return result.results ?? []
+  const tags = [...result.results]
   let page = 1
-  while (true) {
-    const result = await listTags({ page })
-    tags.push(...(result.results || []))
-    if (!result.next) return tags
-    page++
+  while (result.next) {
+    result = await listTags({ page: ++page })
+    tags.push(...result.results)
   }
+  return tags
 }
 export const listCorrespondents = () => api.get(`/api/correspondents/${qs({ page_size: 500 })}`)
 

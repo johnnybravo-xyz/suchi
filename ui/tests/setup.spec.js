@@ -2519,6 +2519,30 @@ test('loads the filing tree once for every archive screen', async ({ page }) => 
   expect(taxonomyRequests).toBe(1)
 })
 
+for (const screen of ['documents', 'search']) {
+  test(`${screen} keeps prior results visible but inactive while replacing a query`, async ({ page }) => {
+    const documents = [{ id: 42, title: 'Old receipt', created_at: 1780000000 }]
+    await mockAPI(page, { documents, searchByQuery: { receipt: { results: documents } } })
+    await page.goto(`/#/${screen}?q=receipt`)
+    const previous = page.getByText('Old receipt', { exact: true })
+    await expect(previous).toBeVisible()
+    let pending
+    await page.route(`**/api/${screen}/?*`, route => { pending = route })
+    await page.evaluate(screen => { location.hash = `#/${screen}?q=invoice` }, screen)
+    await expect.poll(() => !!pending).toBe(true)
+    await expect(previous).toBeVisible()
+    expect(await previous.evaluate(node => !!node.closest('[inert]'))).toBe(true)
+    if (screen === 'documents') {
+      await page.keyboard.press('j')
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(/documents\?q=invoice$/)
+    }
+    await pending.fulfill({ status: 403, json: { error: 'Cannot read these results' } })
+    await expect(page.getByText('Cannot read these results')).toBeVisible()
+    await expect(previous).toHaveCount(0)
+  })
+}
+
 test('keeps the newest document filter response', async ({ page }) => {
   await mockAPI(page, {
     documentsByQuery: {
@@ -3924,6 +3948,7 @@ test('edits document tags inline and preserves tags when a change is refused', a
   await expect(row.getByRole('button', { name: 'Remove tag payment' })).toBeEnabled()
   await row.getByRole('button', { name: 'Remove tag receipt' }).click()
   await expect(row.getByRole('button', { name: 'Remove tag receipt' })).toHaveCount(0)
+  await expect(picker).toBeEnabled()
   expect(writes).toEqual([
     { documents: [42], method: 'add_tag', parameters: { tag_id: 3 } },
     { documents: [42], method: 'remove_tag', parameters: { tag_id: 2 } },
@@ -4110,6 +4135,31 @@ test('shows the original category after undoing a refile on a revisited document
   await expect(filing).toHaveValue('101')
 })
 
+test('a refused detail refile restores the original category', async ({ page }) => {
+  await mockAPI(page, {
+    jdCategories: [
+      { id: 1, code: 11, name: 'Receipts', area_code: 10, area_name: 'Money' },
+      { id: 2, code: 12, name: 'Statements', area_code: 10, area_name: 'Money' },
+    ],
+  })
+  let pending
+  await page.route('**/api/documents/42', route => {
+    if (route.request().method() === 'PATCH') pending = route
+    else return route.fallback()
+  })
+  await page.goto('/#/doc/42')
+  const filing = page.getByRole('combobox', { name: 'Filed under' })
+  await expect(filing).toHaveValue('1')
+  await filing.selectOption('2')
+  await expect.poll(() => !!pending).toBe(true)
+  await expect(filing).toBeDisabled()
+  await expect(filing).toHaveValue('2')
+  await pending.fulfill({ status: 403, json: { error: 'Cannot refile here' } })
+  await expect(page.locator('.notice')).toContainText('Cannot refile here')
+  await expect(filing).toBeEnabled()
+  await expect(filing).toHaveValue('1')
+})
+
 test('reports a refile as saved and undoable when the filing refresh fails', async ({ page }) => {
   await mockAPI(page, {
     filingTreeChosen: true,
@@ -4202,6 +4252,7 @@ test('adds the first document tag and recovers from a tag-list error', async ({ 
   await picker.fill('payment')
   await row.getByRole('option', { name: /Payment/ }).click()
   await expect(row.locator('.pill')).toHaveText(['payment'])
+  await expect(picker).toBeEnabled()
   await expect(row.getByText('No tags', { exact: true })).toHaveCount(0)
   expect(writes).toEqual([{ documents: [42], method: 'add_tag', parameters: { tag_id: 3 } }])
 })
@@ -4239,10 +4290,11 @@ test('document tag picker preserves a refused add for retry and closes without a
     results: [{ id: 3, name: 'Payment', slug: 'payment' }], next: null,
   } }))
   const writes = []
-  let refuse = true
+  let pending
   await page.route('**/api/documents/bulk_edit', route => {
     writes.push(route.request().postDataJSON())
-    return route.fulfill({ json: { results: [{ id: 42, ok: !refuse, code: refuse ? 'forbidden' : '' }] } })
+    if (writes.length === 1) { pending = route; return }
+    return route.fulfill({ json: { results: [{ id: 42, ok: true }] } })
   })
   await page.goto('/#/doc/42')
   const row = page.locator('.document-tags')
@@ -4255,13 +4307,17 @@ test('document tag picker preserves a refused add for retry and closes without a
   await picker.click()
   await picker.press('ArrowDown')
   await picker.press('Enter')
+  await expect.poll(() => !!pending).toBe(true)
+  await expect(row.locator('.pill')).toHaveText(['payment'])
+  await expect(row.getByRole('status')).toHaveText('Saving…')
+  await pending.fulfill({ json: { results: [{ id: 42, ok: false, code: 'forbidden' }] } })
   await expect(row.getByRole('alert')).toContainText('permission')
   await expect(picker).toHaveValue('pay')
   await expect(row.locator('.pill')).toHaveCount(0)
-  refuse = false
   await picker.press('ArrowDown')
   await picker.press('Enter')
   await expect(row.locator('.pill')).toHaveText(['payment'])
+  await expect(picker).toBeEnabled()
   expect(writes).toHaveLength(2)
 })
 
@@ -7910,6 +7966,34 @@ test('filing systems does not reload document detail when the sidebar tree arriv
   await paintSettled(page)
   expect(requests.filter(item => item.path === '/api/documents/148')).toHaveLength(1)
   await expect(page.getByRole('combobox', { name: 'Tag to add', exact: true })).toBeVisible()
+})
+
+test('filing systems reuses document filters through detail and Back but not across systems', async ({ page }) => {
+  const { options, requests } = await mockFilingSystems(page, {
+    tags: [{ id: 1, name: 'First tag', slug: 'first' }],
+    correspondents: [{ id: 1, name: 'First sender' }],
+  })
+  await page.goto('/#/documents?system=S01')
+  const tag = page.locator('#document-filter-panel option').filter({ hasText: 'First tag' })
+  await expect(tag).toHaveCount(1)
+  await page.getByRole('link', { name: 'First private record', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit tags' }).click()
+  await page.getByRole('combobox', { name: 'Tag to add' }).fill('first')
+  await expect(page.getByRole('option', { name: /First tag/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Edit correspondent' }).click()
+  await page.getByRole('combobox', { name: 'Primary correspondent' }).fill('first')
+  await expect(page.getByRole('option', { name: /First sender/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Back to results' }).click()
+  await expect(tag).toHaveCount(1)
+  await page.getByLabel('Sort documents').selectOption('title')
+  await expect(page.getByRole('link', { name: 'First private record', exact: true })).toBeVisible()
+  for (const path of ['/api/tags/', '/api/correspondents/']) {
+    expect(requests.filter(r => r.path === path).map(r => r.system)).toEqual(['S01'])
+  }
+  options.tags = [{ id: 2, name: 'Second tag', slug: 'second' }]
+  await page.evaluate(() => { location.hash = '#/documents?system=S02' })
+  await expect(page.locator('#document-filter-panel option').filter({ hasText: 'Second tag' })).toHaveCount(1)
+  await expect(tag).toHaveCount(0)
 })
 
 test('filing systems preserves cabinet history and resets selected documents', async ({ page }) => {
