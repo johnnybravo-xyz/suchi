@@ -19,6 +19,15 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- Disabling an account now ends its sessions and revokes API tokens, mobile
+  pairings and share links across filing systems. Re-enabling does not restore
+  them. Role, status, membership and document access changes now require an
+  audit record.
+- Hosted model endpoints require HTTPS as well as consent. Startup and
+  `suchi doctor` distinguish configured destinations from on-demand sign-in
+  and catalog requests.
+- The example Compose deployment limits memory, processes and temporary
+  storage. See [Docker Compose](docs/getting-started.mdx#docker-compose) for sizing.
 - Choose document languages by name or code. Search can now show all documents
   in a language without search terms, including older records with equivalent
   codes such as `hi` and `hin`.
@@ -48,6 +57,10 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Fixed
 
+- Failed sign-out hides the archive and offers a retry instead of showing the
+  sign-in form while a session may still be active.
+- Startup no longer generates a replacement key when sealed credentials exist.
+  `suchi doctor` checks key permissions and warns when audit pruning is paused.
 - PDF previews no longer appear blank in Safari on macOS because of the
   preview sandbox ([#12](https://github.com/johnnybravo-xyz/suchi/issues/12)).
 - The MCP approval tool now confirms a recorded decision instead of reporting

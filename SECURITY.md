@@ -2,8 +2,9 @@
 
 ## Report a vulnerability
 
-Do not open a public issue for a suspected security problem. Use GitHub's
-**Security > Advisories > Report a vulnerability** form for this repository.
+Do not open a public issue for a suspected security problem. Email
+[security@suchi.page](mailto:security@suchi.page) or use GitHub's
+**Security > Advisories > Report a vulnerability** form when available.
 
 Include the affected version, impact, reproduction steps, and any known
 mitigation. Sample documents and credentials should contain no real personal
