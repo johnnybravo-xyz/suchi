@@ -8,11 +8,20 @@ const serverProxy = Object.fromEntries(
     .map(path => [path, 'http://127.0.0.1:8000'])
 )
 
-// Run after Vite has rewritten imports to their final hashed paths.
-const compressAssets = {
-  name: 'suchi-compress-assets',
+const browserAssets = {
+  name: 'suchi-browser-assets',
   apply: 'build',
   enforce: 'post',
+  // Both are required before mount. Discover them with the shell, not
+  // sequentially as the shell and then the fallback catalog execute.
+  transformIndexHtml(_, { bundle }) {
+    return Object.values(bundle)
+      .filter(chunk => chunk.type === 'chunk' && (chunk.name === 'en' || chunk.name === 'locale-runtime'))
+      .map(({ fileName }) => ({
+        tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `./${fileName}` },
+      }))
+  },
+  // Compress final bytes, after Vite has rewritten import paths.
   generateBundle: {
     order: 'post',
     handler(_, bundle) {
@@ -26,7 +35,7 @@ const compressAssets = {
 }
 
 export default defineConfig({
-  plugins: [svelte({ configFile: false }), compressAssets],
+  plugins: [svelte({ configFile: false }), browserAssets],
   base: './',                       // embeddable at any path
   // Dev: run `make run` (suchi on :8000) alongside `make ui-dev`.
   server: { proxy: serverProxy },

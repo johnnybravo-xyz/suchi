@@ -16,6 +16,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- Opening the web app or following a bookmark takes fewer round trips before
+  the first screen appears.
 - Archive configuration loads editors only when opened. Status badges and
   connected apps no longer wait for unrelated settings. Administrators can
   jump to a settings section by name from the top search box.

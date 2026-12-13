@@ -35,22 +35,20 @@
     shortcutHelp: () => import('./lib/ShortcutHelp.svelte'),
   }
 
-  // Warm code only, never records. Ignore swipes and passing over a row.
+  // Warm code only, never records. Lazy owns any visible import errors.
+  function warmRoute(hash) {
+    const key = hash.slice(2).split(/[/?]/, 1)[0] || 'dashboard'
+    const target = key === 'inbox' ? 'documents' : key
+    if (Object.hasOwn(lazyRoutes, target)) lazyRoutes[target]().catch(() => {})
+    if (key === 'settings' && hash.includes('tab=archive')) lazyRoutes.archive().catch(() => {})
+  }
+
   function preload(event) {
     if (navigator.connection?.saveData || (event.pointerType && event.pointerType !== 'mouse')) return
     const link = event.target.closest('a[href^="#/"]')
     if (!link || link.contains(event.relatedTarget)) return
-    const key = link.hash.slice(2).split(/[/?]/, 1)[0]
-    const target = key === 'inbox' ? 'documents'
-      : key === 'settings' && link.hash.includes('tab=archive') ? 'archive' : key
-    if (!Object.hasOwn(lazyRoutes, target)) return
-    const load = lazyRoutes[target]
-    function warm() {
-      // Lazy owns the visible error and reload link if the import fails.
-      load().catch(() => {})
-    }
-    if (event.type === 'focusin') warm()
-    else setTimeout(() => { if (link.matches(':hover')) warm() }, 80)
+    if (event.type === 'focusin') warmRoute(link.hash)
+    else setTimeout(() => { if (link.matches(':hover')) warmRoute(link.hash) }, 80)
   }
 
   // Only the page that opened detail, never document records or titles.
@@ -501,7 +499,9 @@
     untrack(() => {
       resetSystems(user)
       clearScopedState()
-      if (user) refreshSystems().catch(ex => {
+      if (!user) return
+      if (!navigator.connection?.saveData) warmRoute(location.hash)
+      refreshSystems().catch(ex => {
         if (systems.user === user) systems.error = ex.message || translate("app.couldNotLoadFilingSystems")
       })
     })

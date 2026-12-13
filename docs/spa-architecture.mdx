@@ -143,6 +143,11 @@ Before first prefixed import, the empty list preserves unprefixed UI and URLs;
 introduction is not a browser preference. [Filing systems](/jd) owns import and
 storage semantics; [Permissions](/permissions) owns authorization.
 
+The production entry preloads the English fallback, locale runtime and public
+demo flag with the shell. Demo cookie creation still precedes `whoami`. After
+sign-in, the requested screen's code can load alongside the filing-system list;
+this does not start collection requests or bypass the data-saving preference.
+
 `App.svelte` waits for identity and the catalog before mounting collection screens
 or requesting tree/counters. An unqualified route selects the accessible original
 system, otherwise the first enterable system, and writes `system=CODE` before
