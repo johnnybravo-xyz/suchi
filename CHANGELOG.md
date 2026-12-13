@@ -65,8 +65,9 @@ Notable user-visible changes to Suchi are recorded here.
 - Opening the web app or following a bookmark takes fewer round trips before
   the first screen appears.
 - Archive configuration loads editors only when opened. Status badges and
-  connected apps no longer wait for unrelated settings. Administrators can
-  jump to a settings section by name from the top search box.
+  connected apps no longer wait for unrelated settings. Applying a first
+  filing tree leaves the confirmation in view when the setup reminder clears.
+  Administrators can jump to a settings section by name from the top search box.
 - Document previews start sooner. History and links load as their tabs come
   into view, and the access list loads only when opened. Documents and Inbox
   skip image requests for files without thumbnails.

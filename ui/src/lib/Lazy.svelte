@@ -4,13 +4,15 @@
   // Awaits a dynamic import and mounts it; keyed on `load` so route
   // switches swap components. Failed fetch (stale deploy) -> reload link.
   let { load, props = {} } = $props()
+  // A parent can spread new props without changing the loader. Keep the editor mounted.
+  const loader = $derived(load)
   let C = $state(null)
   let failed = $state(false)
   $effect(() => {
     let live = true
     C = null; failed = false
-    load().then(m => { if (live) C = m.default })
-          .catch(() => { if (live) failed = true })
+    loader().then(m => { if (live) C = m.default })
+            .catch(() => { if (live) failed = true })
     return () => { live = false }
   })
 </script>

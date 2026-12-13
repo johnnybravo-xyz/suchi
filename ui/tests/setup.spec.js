@@ -2513,8 +2513,11 @@ test('requires review and a successful apply before Blank satisfies archive setu
 
   options.failPaths.length = 0
   await (await openBlankReview()).click()
+  await expect(page.locator('.setup-reminder-settings')).toHaveCount(0)
+  await expect(page.getByText('Current · blank', { exact: true })).toBeVisible()
   await expect(page.getByText('Filing tree updated.', { exact: false })).toBeVisible()
   await page.goto('/#/dashboard')
+  await expect(page.getByRole('heading', { name: 'Add your first document' })).toBeVisible()
   await expect(page.getByText('Choose your filing tree', { exact: true })).toHaveCount(0)
 })
 
@@ -2548,13 +2551,14 @@ test('keeps the filing index neutral until a preset is applied', async ({ page }
   })
   await page.goto('/#/dashboard')
 
-  const indexHeading = page.locator('.side-head').filter({ hasText: /^Index$/ })
-  await expect(indexHeading).toHaveCount(0)
+  const indexHeading = page.locator('.sidebar').getByText('Index', { exact: true })
   await expect(page.locator('.nav a[href="#/inbox"]')).toHaveCount(1)
+  await expect(indexHeading).toHaveCount(0)
 
   await page.goto('/#/settings?tab=archive&section=filing-tree')
   await page.getByRole('button', { name: 'Review change' }).click()
   await page.getByRole('button', { name: 'Apply reviewed change' }).click()
+  await expect(page.getByText('Current · solo', { exact: true })).toBeVisible()
 
   await page.goto('/#/dashboard')
   await expect(page.locator('.setup-reminder')).toHaveCount(0)
