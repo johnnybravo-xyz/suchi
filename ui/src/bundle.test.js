@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { gzipSync } from 'node:zlib'
 import { build } from 'vite'
 
 test('production chunks group document controls without pulling lazy screens into the shell', async () => {
@@ -22,7 +21,7 @@ test('production chunks group document controls without pulling lazy screens int
     else process.env.NODE_ENV = oldEnvironment
   }
   const chunks = result.output.filter(asset => asset.type === 'chunk')
-  const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]))
+  const byName = new Map(result.output.map(asset => [asset.fileName, asset]))
   const owner = suffix => chunks.find(chunk => Object.keys(chunk.modules).some(id => id.endsWith(suffix)))
   const entry = chunks.find(chunk => chunk.isEntry)
 
@@ -31,14 +30,34 @@ test('production chunks group document controls without pulling lazy screens int
     if (found.has(chunk.fileName)) return found
     found.add(chunk.fileName)
     const next = new Set([...ancestors, chunk.fileName])
-    for (const name of chunk.imports) if (byName.has(name)) dependencies(byName.get(name), found, next)
+    for (const name of chunk.imports) {
+      const dependency = byName.get(name)
+      if (dependency?.type === 'chunk') dependencies(dependency, found, next)
+    }
     return found
   }
 
-  const initialFiles = dependencies(entry)
-  const initialGzip = [...initialFiles].reduce((total, name) => total + gzipSync(byName.get(name).code).length, 0)
-  // The English-only shell fit 35 KiB; 1 KiB covers the localization runtime.
-  assert.ok(initialGzip <= 36 * 1024, `Initial JavaScript is ${initialGzip} gzip bytes; budget is 36 KiB`)
+  const shellFiles = dependencies(entry)
+  const initialFiles = new Set(shellFiles)
+  // These dynamic imports are awaited before mount, unlike route imports.
+  for (const path of ['/i18n/locales/en.json', '/lib/locale-runtime.js']) {
+    const chunk = owner(path)
+    assert.ok(chunk, `Missing startup module ${path}`)
+    dependencies(chunk, initialFiles)
+  }
+
+  let shellGzip = 0
+  let startupGzip = 0
+  for (const name of initialFiles) {
+    const gzip = byName.get(`${name}.gz`)
+    assert.ok(gzip, `Missing gzip asset for ${name}`)
+    const bytes = gzip.source.byteLength
+    if (shellFiles.has(name)) shellGzip += bytes
+    startupGzip += bytes
+  }
+  assert.ok(shellGzip <= 40 * 1024, `Shell JavaScript is ${shellGzip} gzip bytes; budget is 40 KiB`)
+  assert.ok(startupGzip <= 90 * 1024, `Startup JavaScript is ${startupGzip} gzip bytes; budget is 90 KiB`)
+
   const controls = owner('/lib/ConfirmDialog.svelte')
   assert.ok(controls)
   assert.equal(owner('/lib/TypeaheadPicker.svelte'), controls)

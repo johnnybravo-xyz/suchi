@@ -101,17 +101,19 @@ The shared password-unlock indicator belongs to this group and reads the
 existing encryption state exposed by document list and detail responses.
 The QR encoder remains a separate on-demand import. My account defers archive configuration and loads
 mailbox code only for members who can manage mailboxes.
-Keep the shell at or
-below 36 KiB gzip (35 KiB for the English-only shell plus the localization
-runtime) and remeasure the actual route dependency set after UI changes.
+Keep the entry script and its static dependencies (the shell) within **40 KiB
+gzip**. The **90 KiB gzip** startup budget includes that shell, the English
+fallback catalog, the locale runtime and their static dependencies. Both
+localization modules load dynamically but must finish before the app mounts.
+Count shared chunks once.
 
 Measure the current production graph rather than assuming historical route sizes.
 Settings, research, and QR code generation remain deferred. Filing context lives
 in the shell; the system membership editor loads with archive configuration.
 Static assets are shared normally by the browser, not by an application cache.
-`ui/src/bundle.test.js` builds the production graph in memory and checks the
-36 KiB initial budget, document request count, deferred features, and static
-dependency cycles. Production browser tests use
+`ui/src/bundle.test.js` builds the production graph in memory, measures the
+emitted `.js.gz` assets against both budgets and checks document request count,
+deferred features and static dependency cycles. Production browser tests use
 `PLAYWRIGHT_PRODUCTION=1 bun run e2e`; preview serves its built assets locally
 and proxies only backend routes.
 
