@@ -58,8 +58,8 @@ v0.1.0 embeds frozen compatibility SQL in
 `0001_baseline.sql`, `user_version = 1`, lineage `stable-v1`. v0.2.0 added
 active migrations 0002–0003 and targets schema 3; v0.3.0 added 0004 and targets
 schema 4; v0.4.0 added 0005 and targets schema 5; v0.5.0 added 0006 and targets
-schema 6. v0.6.0 adds no core migration. The next release adds 0007 and targets
-schema 7.
+schema 6. v0.6.0 added no core migration. The next release, v0.7.0, adds
+0007 and targets schema 7.
 
 | Schema | First release | Exact fingerprint |
 | ---: | --- | --- |
@@ -69,7 +69,7 @@ schema 7.
 | 4 | v0.3.0 | `360611dcca51a4ce23d0114e58c82b5208ce72e7575afa25e0c350be7d3100b4` |
 | 5 | v0.4.0 | `8f13f6a89fc56a04e027b0cdb19156a405445b8ee6bf6a80629f32e54c1e3d04` |
 | 6 | v0.5.0 | `22fd1d01a3725950eff0dd4f33317d21588c241dd2722e577506a94992fadb9b` |
-| 7 | Unreleased (current schema) | `507dcb075f4ba2ee7d59569b5922e9c061c12b29e6fe744fceb1e6e4098494a4` |
+| 7 | v0.7.0, unreleased (current schema) | `507dcb075f4ba2ee7d59569b5922e9c061c12b29e6fe744fceb1e6e4098494a4` |
 
 The separately admitted pre-identity schema-4 fingerprint is
 `5d6ac98308eb644b030092178792a46f36e6f8f5041411f020ed2dcf216f46c2`.
@@ -104,20 +104,21 @@ preserving numeric IDs and logical owner references. Active migration 0002 adds
 version-family storage and validates predecessor graphs; 0004 adds title
 ownership and its revision guard; 0005 adds sealed local-auth TOTP seeds and
 digested recovery codes; 0006 adds watched-folder blocked state, rendered-path
-claim keys and extraction diagnostics. All accepted paths reach the fresh
-schema-6 fingerprint.
+claim keys and extraction diagnostics. Migration 0007 adds folders reported
+by paired apps and a persistent queue pause setting for each filing system.
+All accepted paths reach the fresh schema-7 fingerprint.
 
 Every admitted pre-stable database passes integrity and foreign-key checks,
 gets an exclusive mode-0600 SQLite snapshot beside the live database, and
-applies the remaining compatibility steps, active migrations 0002–0006, stable
-lineage and schema version 6 in one immediate writer transaction. Startup then
-requires the fresh schema-6 manifest. Failure rolls back the transaction and
+applies the remaining compatibility steps, active migrations 0002–0007, stable
+lineage and schema version 7 in one immediate writer transaction. Startup then
+requires the fresh schema-7 manifest. Failure rolls back the transaction and
 retains the snapshot. Fresh and already-current databases do not create
 adoption snapshots. Stable-lineage forward upgrades also do not create one;
 keep the operator's complete backup before upgrading.
 
 Before release, verify fresh initialization and restart, all five pre-stable
-paths, stable schema 1–5 forward upgrades, data and ID preservation, snapshot
+paths, stable schema 1–6 forward upgrades, data and ID preservation, snapshot
 creation and failure, fault-injected rollback, foreign-key restoration, cycle
 rejection without a version bump, invalid-state rejection without writes, and
 final manifest equality. Keep the operator's complete backup containing
@@ -171,7 +172,7 @@ Use only the reviewed manual path:
    fingerprint, integrity, foreign keys, stable user IDs, and expected counts
    before starting any writer.
 5. Start the current binary. It admits that exact schema-1 state, applies active
-   migrations 0002–0006, and requires the schema-6 manifest. From the preserved
+   migrations 0002–0007, and requires the schema-7 manifest. From the preserved
    session, use **Sync from identity provider** and verify the same user ID gains
    issuer/subject, a retained `user.oidc_bound` row, a replacement cookie, and
    unchanged ownership.
