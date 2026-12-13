@@ -867,6 +867,15 @@ server logs a warning. Admins change it through
 caller's own active app tokens in this system that reported at least one
 folder.
 
+### `GET /api/documents/coverage`
+
+Check a [query](/query-language) once without creating a View. Requires
+`documents:read`, a nonempty `q`, `year`, and `basis`. For example,
+`/api/documents/coverage?q=sender%3ANorthwind&year=2026&basis=service`.
+The same month counts, unknown dates and optional `month` drill-down apply
+as for saved View coverage. A saved View supplies its own filters; don't
+send `q` with its coverage URL.
+
 ### `GET /api/documents/folders`
 
 Requires `documents:read`, system access and an explicit `browse_folders`

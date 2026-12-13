@@ -5,6 +5,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"testing"
 )
 
@@ -88,6 +89,22 @@ func TestSavedViewCoverage(t *testing.T) {
 	get("1/coverage?year=2026&basis=added", http.StatusBadRequest, nil)
 	get("1/coverage?year=2026&basis=any&month=13", http.StatusBadRequest, nil)
 	get("1/coverage?year=0&basis=any", http.StatusBadRequest, nil)
+	get("1/coverage?year=2026&basis=any&q=invoice", http.StatusBadRequest, nil)
+
+	// Check the same archive without a View. Hidden, trashed and foreign
+	// invoices must stay out of the counts and of the unknown-date bucket.
+	path := "/api/documents/coverage?year=2026&basis=service&q="
+	w := systemsBoundaryRequest(mux, "GET", path+"invoice", "", memberPrincipal(5))
+	var summary viewCoverage
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &summary) != nil || summary != (viewCoverage{Months: [12]int{2: 1}, Unknown: 1}) {
+		t.Fatalf("one-time coverage: %d %s", w.Code, w.Body)
+	}
+	for _, query := range []string{"+", "corr:foo"} {
+		w := systemsBoundaryRequest(mux, "GET", path+query, "", memberPrincipal(5))
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("invalid query %q: %d %s", query, w.Code, w.Body)
+		}
+	}
 }
 
 func TestCoverageBySenderAndDocumentType(t *testing.T) {
@@ -112,14 +129,19 @@ func TestCoverageBySenderAndDocumentType(t *testing.T) {
 		{`from:Northwind`, 1},
 		{`-sender:Northwind`, 1},
 	} {
-		if _, err := s.DB.Write.Exec(`UPDATE saved_views SET filter_json=json_object('q',?) WHERE id=?`, `tag:"type:invoice" `+test.query, id); err != nil {
+		query := `tag:"type:invoice" ` + test.query
+		if _, err := s.DB.Write.Exec(`UPDATE saved_views SET filter_json=json_object('q',?) WHERE id=?`, query, id); err != nil {
 			t.Fatal(err)
 		}
-		path := "/api/saved_views/" + itoa(id) + "/coverage?year=2026&basis=any"
-		w := systemsBoundaryRequest(mux, "GET", path, "", memberPrincipal(5))
-		var summary viewCoverage
-		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &summary) != nil || summary.Months[0] != test.want {
-			t.Fatalf("%s: %d %s, want January count %d", test.query, w.Code, w.Body, test.want)
+		for _, path := range []string{
+			"/api/saved_views/" + itoa(id) + "/coverage?year=2026&basis=any",
+			"/api/documents/coverage?year=2026&basis=any&q=" + url.QueryEscape(query),
+		} {
+			w := systemsBoundaryRequest(mux, "GET", path, "", memberPrincipal(5))
+			var summary viewCoverage
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &summary) != nil || summary.Months[0] != test.want {
+				t.Fatalf("%s: %d %s, want January count %d", path, w.Code, w.Body, test.want)
+			}
 		}
 	}
 }

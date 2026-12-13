@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 	"github.com/johnnybravo-xyz/suchi/core/intelligence"
@@ -25,17 +26,12 @@ func validCoverageBasis(basis string) bool {
 	return basis == "document" || basis == "any" || intelligence.ValidRole(intelligence.TypeDate, basis)
 }
 
-func (s *Server) savedViewCoverage(w http.ResponseWriter, r *http.Request) {
+func (s *Server) documentCoverage(w http.ResponseWriter, r *http.Request) {
 	if !auth.RequireScope(w, r, auth.ScopeDocumentsRead) {
 		return
 	}
 	p := auth.FromContext(r.Context())
 	if _, ok := s.requireSystem(w, r, p); !ok {
-		return
-	}
-	id, err := parseIDPath(r)
-	if err != nil || id <= 0 {
-		s.writeError(w, http.StatusBadRequest, "bad_view_id", "view id must be a positive integer")
 		return
 	}
 	q := r.URL.Query()
@@ -58,13 +54,28 @@ func (s *Server) savedViewCoverage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	scope, err := s.loadSavedViewScope(r.Context(), p, id)
-	if errors.Is(err, errNotFound) {
-		s.writeError(w, http.StatusNotFound, "view_not_found", "saved view not found")
-		return
-	}
-	if err != nil {
-		s.serverErr(w, "coverage.load_view", err)
+	scope := documentScope{Query: strings.TrimSpace(q.Get("q"))}
+	if r.PathValue("id") != "" {
+		id, err := parseIDPath(r)
+		if err != nil || id <= 0 {
+			s.writeError(w, http.StatusBadRequest, "bad_view_id", "view id must be a positive integer")
+			return
+		}
+		if q.Has("q") {
+			s.writeError(w, http.StatusBadRequest, "bad_query", "a saved view already defines the query")
+			return
+		}
+		scope, err = s.loadSavedViewScope(r.Context(), p, id)
+		if errors.Is(err, errNotFound) {
+			s.writeError(w, http.StatusNotFound, "view_not_found", "saved view not found")
+			return
+		}
+		if err != nil {
+			s.serverErr(w, "coverage.load_view", err)
+			return
+		}
+	} else if scope.Query == "" {
+		s.writeError(w, http.StatusBadRequest, "bad_query", "q is required for a one-time coverage check")
 		return
 	}
 	where, args, ok := s.documentListWhere(w, r, scope, false)

@@ -283,6 +283,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// filter surface + ACL splicing.
 	mux.HandleFunc("GET /api/documents/", s.ListDocuments)
 	mux.HandleFunc("GET /api/documents/folders", s.listDocumentFolders)
+	mux.HandleFunc("GET /api/documents/coverage", s.documentCoverage)
 	mux.HandleFunc("GET /api/documents/{id}", s.GetDocument)
 	mux.HandleFunc("PATCH /api/documents/{id}", s.PatchDocument)
 	mux.HandleFunc("DELETE /api/documents/{id}", s.SoftDeleteDocument)
@@ -367,7 +368,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 
 	// Saved views (per-user filter+display presets).
 	mux.HandleFunc("GET /api/saved_views/", s.ListSavedViews)
-	mux.HandleFunc("GET /api/saved_views/{id}/coverage", s.savedViewCoverage)
+	mux.HandleFunc("GET /api/saved_views/{id}/coverage", s.documentCoverage)
 	mux.HandleFunc("POST /api/saved_views/", s.CreateSavedView)
 	mux.HandleFunc("PATCH /api/saved_views/{id}", s.UpdateSavedView)
 	mux.HandleFunc("DELETE /api/saved_views/{id}", s.DeleteSavedView)
