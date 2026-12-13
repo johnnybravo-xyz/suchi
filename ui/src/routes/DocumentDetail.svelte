@@ -23,7 +23,8 @@
   import { markUploaded } from '../lib/upload_bus.svelte.js'
   import { processingBus, requestStatusRefresh } from '../lib/processing_bus.svelte.js'
   import { daysUntil, formatIntelligenceDate, intelligenceRoleLabel } from '../lib/intelligence.js'
-  import { canExportCalendarDate, downloadCalendarDate } from '../lib/calendarExport.js'
+  import { canExportCalendarDate } from '../lib/calendarExport.js'
+  import CalendarExport from '../lib/CalendarExport.svelte'
   import { parseDocumentReference } from '../lib/documentReferences.js'
 
   const loadDocumentLink = () => import('../lib/DocumentLinkDialog.svelte')
@@ -283,14 +284,6 @@
       const res = await listIntelligence({ status: 'accepted', type: 'date', document_ids: documentID, page_size: 100 }, reads.signal)
       if (!disposed && version === loadVersion && scopeCurrent(scope)) documentDates = res?.results || []
     } catch {}
-  }
-
-  function addToCalendar(event) {
-    try {
-      downloadCalendarDate(event)
-    } catch (ex) {
-      notify?.(ex.message || translate("documentDetail.couldNotAddToCalendar"))
-    }
   }
 
   async function refreshProcessed() {
@@ -2654,7 +2647,7 @@
     <span><b>{intelligenceRoleLabel(event.role)}</b> · {formatIntelligenceDate(event)}</span>
     {#if days !== null && days >= 0}<span class="date-distance">{formatDaysAway(days)}</span>{/if}
     {#if days !== null && days >= 0 && canExportCalendarDate(event)}
-      <button class="btn sm" type="button" onclick={() => addToCalendar(event)}>{translate("documentDetail.addToCalendar")}</button>
+      <CalendarExport {event} />
     {/if}
   </span>
 {/snippet}
@@ -2731,7 +2724,6 @@
   .document-date { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
   .document-date b { font-weight:600; }
   .date-distance { color:var(--muted); }
-  .document-date .btn.sm { padding:1px 8px; font-size:.72rem; }
   .processing-note { display:flex; align-items:center; gap:7px; margin:0; color:var(--muted); font-size:.75rem; }
   .title-pin { display:flex; flex-wrap:wrap; align-items:center; gap:6px; color:var(--muted); font-size:.75rem; }
   .title-pin .btn.sm { padding:1px 8px; font-size:.7rem; }

@@ -6,6 +6,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- In **Add to calendar**, choose a reminder on the day, up to 90 days
+  beforehand, or none. Calendar and document details use the same options.
 - **OCR and backups** lists local language packs, flags missing selections and
   lets administrators choose languages by name. It also accepts model codes
   such as `chi_sim` and shows which preferences the server controls.

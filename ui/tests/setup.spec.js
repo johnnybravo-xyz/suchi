@@ -7332,6 +7332,9 @@ test('downloads a reviewed exact-day calendar event only after disclosing its co
   await expect(entry.getByText(/synced calendar shares those details with your calendar provider/)).toBeVisible()
   expect(downloads).toHaveLength(0)
   const requestCount = apiRequests.length
+  const reminder = entry.getByRole('combobox', { name: 'Remind me' })
+  await expect(reminder).toHaveValue('7')
+  await reminder.selectOption({ label: '30 days before' })
   const pendingDownload = page.waitForEvent('download')
   await entry.getByRole('button', { name: 'Download .ics' }).click()
   const download = await pendingDownload
@@ -7342,6 +7345,7 @@ test('downloads a reviewed exact-day calendar event only after disclosing its co
   const contents = Buffer.concat(chunks).toString('utf8').replace(/\r\n[ \t]/g, '')
   expect(contents).toContain('DTSTART;VALUE=DATE:20280229\r\nDTEND;VALUE=DATE:20280301\r\n')
   expect(contents).toContain('SUMMARY:Renewal: Home insurance renewal\r\n')
+  expect(contents).toContain('TRIGGER:-P30D\r\n')
   expect(contents).toContain(`URL:${new URL(page.url()).origin}/#/doc/28\r\n`)
   expect(contents).not.toContain('Private policy quote')
   expect(apiRequests.slice(requestCount)).toEqual([])
@@ -9121,9 +9125,15 @@ test('shows coming-up dates on the Dashboard and a document date with a calendar
   const dates = page.locator('.document-dates')
   await expect(dates).toContainText('Renewal')
   await expect(dates).toContainText('in 4 weeks')
-  const download = page.waitForEvent('download')
   await dates.getByRole('button', { name: 'Add to calendar', exact: true }).click()
-  expect((await download).suggestedFilename()).toBe('suchi-date-9-2026-11-20.ics')
+  await dates.getByRole('combobox', { name: 'Remind me' }).selectOption({ label: 'On the day' })
+  const download = page.waitForEvent('download')
+  await dates.getByRole('button', { name: 'Download .ics' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toBe('suchi-date-9-2026-11-20.ics')
+  const chunks = []
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk)
+  expect(Buffer.concat(chunks).toString()).toContain('TRIGGER:PT0S\r\n')
 })
 
 test('moves the rest of a long document date schedule behind More', async ({ page }) => {

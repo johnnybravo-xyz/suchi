@@ -200,8 +200,9 @@ cells. [Document dates](/document-dates) owns review/display behavior.
 
 Calendar exports use `lib/calendarExport.js` for explicitly requested, reviewed
 exact-day `.ics` files: escape text, fold UTF-8 lines, preserve stable event IDs,
-add a role-based reminder alarm and disclose the exported contents. Calendar and
-Document Detail share its download. This adds no subscription or authority.
+and add the selected reminder alarm. Calendar and Document Detail share
+`CalendarExport.svelte`, which discloses the contents and offers a per-event
+choice with a role-based default. No preference or subscription is stored.
 
 Demo eligibility comes from `whoami.kind` (`demo-anon`/`demo-scratch`). Calendar
 remains visible without mutation/research access; default demo Calendar opens

@@ -18,9 +18,12 @@ function dayBounds(event) {
   return { start: value.replaceAll('-', ''), end: date.toISOString().slice(0, 10).replaceAll('-', '') }
 }
 
-// How far ahead the calendar app reminds about a date, by role. Other roles
-// carry no alarm.
-const ALARM_LEAD = Object.freeze({ due: 'P1D', expiry: 'P7D', renewal: 'P7D' })
+export const REMINDER_DAYS = Object.freeze([0, 1, 7, 30, 60, 90])
+
+export function defaultReminder(role) {
+  if (role === 'due') return 1
+  return role === 'expiry' || role === 'renewal' ? 7 : null
+}
 
 export function canExportCalendarDate(event) {
   return dayBounds(event) !== null
@@ -48,9 +51,10 @@ function foldLine(value) {
   return folded
 }
 
-export function calendarDateFile(event, appURL, now = new Date()) {
+export function calendarDateFile(event, appURL, now = new Date(), days = defaultReminder(event?.role)) {
   const bounds = dayBounds(event)
   if (!bounds) throw new Error(t('calendarExport.exactDayOnly'))
+  if (days !== null && !REMINDER_DAYS.includes(days)) throw new Error(t('calendarExport.invalidReminder'))
   const documentURL = new URL(appURL)
   if (!['http:', 'https:'].includes(documentURL.protocol)) throw new Error(t('calendarExport.httpURLRequired'))
   documentURL.username = ''
@@ -74,10 +78,10 @@ export function calendarDateFile(event, appURL, now = new Date()) {
     `URL:${documentURL.href}`,
     'CLASS:PRIVATE',
     'TRANSP:TRANSPARENT',
-    ...(ALARM_LEAD[event.role] ? [
+    ...(days !== null ? [
       'BEGIN:VALARM',
       'ACTION:DISPLAY',
-      `TRIGGER:-${ALARM_LEAD[event.role]}`,
+      days === 0 ? 'TRIGGER:PT0S' : `TRIGGER:-P${days}D`,
       `DESCRIPTION:${escapeText(`${intelligenceRoleLabel(event.role)}: ${title}`)}`,
       'END:VALARM',
     ] : []),
@@ -91,8 +95,8 @@ export function calendarDateFile(event, appURL, now = new Date()) {
 }
 
 // Saves the event as an .ics file; throws when the date cannot be exported.
-export function downloadCalendarDate(event) {
-  const file = calendarDateFile(event, window.location.href)
+export function downloadCalendarDate(event, days) {
+  const file = calendarDateFile(event, window.location.href, new Date(), days)
   const link = document.createElement('a')
   const url = URL.createObjectURL(new Blob([file.contents], { type: 'text/calendar;charset=utf-8' }))
   link.href = url

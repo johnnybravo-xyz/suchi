@@ -6,7 +6,8 @@
   import { onDestroy, tick } from 'svelte'
   import { listIntelligence, listSavedViews } from '../lib/api.js'
   import { DATE_ROLES, intelligenceRoleLabel, intelligenceDateValue, formatArchiveDate, formatIntelligenceDate, groupCalendarEvents } from '../lib/intelligence.js'
-  import { canExportCalendarDate, downloadCalendarDate } from '../lib/calendarExport.js'
+  import { canExportCalendarDate } from '../lib/calendarExport.js'
+  import CalendarExport from '../lib/CalendarExport.svelte'
   import { go } from '../lib/router.svelte.js'
   import Icon from '../lib/Icon.svelte'
   import RuleWorkspace from '../lib/RuleWorkspace.svelte'
@@ -17,7 +18,6 @@
   let views = $state([])
   let loading = $state(true)
   let error = $state('')
-  let exportError = $state('')
   let eventTotal = $state(0)
   let pageNumber = $state(1)
   let focusedDay = $state('')
@@ -189,15 +189,6 @@
     return translate('calendar.previouslyAccepted')
   }
 
-  function downloadDate(event) {
-    exportError = ''
-    try {
-      downloadCalendarDate(event)
-    } catch (ex) {
-      exportError = ex.message || translate("calendar.couldNotDownloadTheCalendarEvent")
-    }
-  }
-
   async function load() {
     const version = ++loadVersion
     activeController?.abort()
@@ -205,7 +196,6 @@
     activeController = controller
     loading = true
     error = ''
-    exportError = ''
     events = []
     try {
       const response = await listIntelligence({
@@ -355,7 +345,6 @@
       {#if error}
         <div class="err calendar-error"><span>{error}</span><button class="btn sm" onclick={load}>{translate("common.retry")}</button></div>
       {/if}
-      {#if exportError}<p class="err" role="alert">{exportError}</p>{/if}
 
       <div class="calendar-layout" class:agenda-only={agendaOnly}>
     {#if !agendaOnly}
@@ -435,11 +424,7 @@
                     </div>
                     {#if agendaOnly}<small>{formatIntelligenceDate(event, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small>{/if}
                     {#if canExportCalendarDate(event)}
-                      <details class="calendar-export">
-                        <summary>{translate("calendar.addToCalendar")}</summary>
-                        <p>{translate("calendar.theIcsFileIncludesTheDocumentTitle")}</p>
-                        <button class="btn sm" onclick={() => downloadDate(event)}><Icon name="download" size={13} />{translate("calendar.downloadIcs")}</button>
-                      </details>
+                      <CalendarExport {event} />
                     {/if}
                   </div>
                 </article>
@@ -530,9 +515,6 @@
   .date-details { min-width: 0; }
   .date-details summary { width: fit-content; cursor: pointer; }
   .date-details p { max-width: 38ch; margin: 6px 0; color: var(--muted); font-size: .65rem; line-height: 1.5; }
-  .calendar-export { margin-top: 5px; }
-  .calendar-export summary { width: fit-content; color: var(--accent); font-size: .7rem; cursor: pointer; }
-  .calendar-export p { margin: 7px 0; color: var(--muted); font-size: .68rem; line-height: 1.5; }
   .agenda-copy > small { color: var(--faint); font-size: .59rem; }
   .agenda-document { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .76rem; text-decoration: none; }
   .agenda-document b { overflow-wrap: anywhere; }

@@ -51,6 +51,18 @@ test('reminds a day before a due date and not at all for an issue date', () => {
   assert.equal(issued.includes('BEGIN:VALARM'), false)
 })
 
+test('a per-export reminder can replace or remove the default without changing the reviewed date', () => {
+  const exportWith = days => unfold(calendarDateFile(reviewedDate, archiveURL, now, days).contents)
+  for (const days of [0, 1, 7, 30, 60, 90]) {
+    const file = exportWith(days)
+    assert.ok(file.includes(`\r\nTRIGGER:${days === 0 ? 'PT0S' : `-P${days}D`}\r\n`))
+    assert.ok(file.includes('DTSTART;VALUE=DATE:20280229'))
+  }
+  assert.equal(exportWith(null).includes('VALARM'), false)
+  assert.throws(() => exportWith('7\r\nEND:VEVENT'), /reminder/i)
+  assert.ok(exportWith(undefined).includes('TRIGGER:-P7D'))
+})
+
 test('exports every known role but never automatic, unresolved, malformed or partial dates', () => {
   for (const role of DATE_ROLES) assert.equal(canExportCalendarDate({ ...reviewedDate, role }), true)
   for (const changes of [
