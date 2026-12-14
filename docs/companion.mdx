@@ -4,9 +4,9 @@ description: "Pair the mobile app, capture documents, and work with your archive
 ---
 
 **Suchi Companion** is the Android and iOS client for a Suchi archive.
-**Capture on your phone. Keep it in your archive.** Its v0.1.0 release supports
-document capture, foreground uploads, Inbox filing, browsing, search,
-privacy-gated previews, offline saves, sharing, and Trash recovery.
+Use it to capture documents, file them from Inbox, search, save offline copies
+and share files. Folder import and monthly coverage require Suchi **v0.7.0**
+or later and a Companion build that supports those features.
 
 ## Pair one filing system
 
@@ -87,16 +87,14 @@ transfer, and server processing. **View** opens **Scan > Uploads** without start
 the camera. Accepted rows open their document; split uploads list the remaining
 child documents rather than the superseded parent.
 
-Uploads make progress while Companion is in the foreground and the archive is
-reachable. Closing or backgrounding the app does not guarantee progress. Failed
-items and files awaiting account assignment stay visible until you retry, assign,
-or explicitly discard them. A retry cannot silently move a file to another
-pairing. Current-format queue recovery preserves staged files and resumes safely
-after restart.
+Uploads tied to an account can continue in the background when the device
+allows it. Otherwise they stay queued until the app can run and reach the
+archive. Failed items and files awaiting account assignment stay visible until
+you retry, assign or discard them. A retry cannot move a file to another
+pairing. The queue preserves staged files across restarts.
 
-Companion v0.1.0 uses its v1 local storage format. A build that encounters an
-unsupported format shows an explicit reset/reinstall message and leaves the
-stored data untouched; Companion never erases it automatically.
+If Companion cannot read the local storage format, it asks you to reset or
+reinstall the app. It never erases the stored data automatically.
 
 ## Inbox, documents, and search
 
@@ -109,6 +107,10 @@ editing, restoration, or Trash actions refresh the affected lists.
 view. Saved searches, when available in the build, stay in device secure storage
 for the current server, user, and filing system; they are not sent to a purchase
 service. See [Search](/search) and [query syntax](/query-language).
+
+In **Search > Monthly coverage**, open a saved tracker or choose **Compare all**.
+For a one-time check, tap the calendar beside **Language** in Search. Review
+undated documents before deciding that a month is missing.
 
 ## Offline copies
 

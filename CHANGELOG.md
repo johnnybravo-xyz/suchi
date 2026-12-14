@@ -4,6 +4,13 @@ Notable user-visible changes to Suchi are recorded here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-14
+
+**Before upgrading:** Back up the complete data directory. On first startup,
+Suchi migrates the database to schema 7 for paired folders and processing
+pauses. To roll back, restore the pre-upgrade data directory before starting
+the previous version. See [Backup and restore](https://docs.suchi.page/backup-restore).
+
 ### Added
 
 - MCP clients can check for missing months without saving anything, look
@@ -1121,7 +1128,8 @@ version. Installations keep using the v0.2.0 artifacts.
   and saved document passwords are sealed at rest.
 - Setup, demo isolation, error responses, and capability removal fail closed.
 
-[Unreleased]: https://github.com/johnnybravo-xyz/suchi/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/johnnybravo-xyz/suchi/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/johnnybravo-xyz/suchi/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/johnnybravo-xyz/suchi/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/johnnybravo-xyz/suchi/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/johnnybravo-xyz/suchi/compare/v0.4.0...v0.4.1

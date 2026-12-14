@@ -58,8 +58,8 @@ v0.1.0 embeds frozen compatibility SQL in
 `0001_baseline.sql`, `user_version = 1`, lineage `stable-v1`. v0.2.0 added
 active migrations 0002–0003 and targets schema 3; v0.3.0 added 0004 and targets
 schema 4; v0.4.0 added 0005 and targets schema 5; v0.5.0 added 0006 and targets
-schema 6. v0.6.0 added no core migration. The next release, v0.7.0, adds
-0007 and targets schema 7.
+schema 6. v0.6.0 added no core migration. v0.7.0 adds 0007 and targets
+schema 7.
 
 | Schema | First release | Exact fingerprint |
 | ---: | --- | --- |
@@ -69,7 +69,7 @@ schema 6. v0.6.0 added no core migration. The next release, v0.7.0, adds
 | 4 | v0.3.0 | `360611dcca51a4ce23d0114e58c82b5208ce72e7575afa25e0c350be7d3100b4` |
 | 5 | v0.4.0 | `8f13f6a89fc56a04e027b0cdb19156a405445b8ee6bf6a80629f32e54c1e3d04` |
 | 6 | v0.5.0 | `22fd1d01a3725950eff0dd4f33317d21588c241dd2722e577506a94992fadb9b` |
-| 7 | v0.7.0, unreleased (current schema) | `507dcb075f4ba2ee7d59569b5922e9c061c12b29e6fe744fceb1e6e4098494a4` |
+| 7 | v0.7.0 (current schema) | `507dcb075f4ba2ee7d59569b5922e9c061c12b29e6fe744fceb1e6e4098494a4` |
 
 The separately admitted pre-identity schema-4 fingerprint is
 `5d6ac98308eb644b030092178792a46f36e6f8f5041411f020ed2dcf216f46c2`.
@@ -242,7 +242,7 @@ do not duplicate them here.
    the exact commit and tag to GitHub:
 
    ```sh
-   export VERSION=v0.6.0
+   export VERSION=v0.7.0
    git tag -s "$VERSION" -m "suchi ${VERSION#v}"
    ./hack/verify-release-tag.sh "$VERSION"
    git push gh main
@@ -260,7 +260,7 @@ do not duplicate them here.
    race suite starts alongside the reusable quality jobs. Publication waits for
    both it and preflight; preflight runs the tag, binary smoke,
    benchmark, container, and documentation checks after the reusable jobs pass.
-   Do not set `PUBLISH=true` for v0.6.0. The checked-in proposal policy is
+   Do not set `PUBLISH=true` for v0.7.0. The checked-in proposal policy is
    identical across every published binary and image; zero thresholds preserve
    existing reminders, and explicit rescans remain available.
 10. Build the cross-platform binaries, standalone AnyDoc archives, standard and
@@ -295,7 +295,7 @@ the release artifacts to verify and deploy.
 Set the release coordinates on every build machine:
 
 ```sh
-export VERSION=v0.6.0
+export VERSION=v0.7.0
 export IMAGE=ghcr.io/johnnybravo-xyz/suchi
 export CACHE_AMD64="$IMAGE:buildcache-amd64"
 export CACHE_ARM64="$IMAGE:buildcache-arm64"
@@ -320,10 +320,9 @@ unset CR_PAT
 
 ### Build all release assets on devlab
 
-The v0.6.0 release uses the Debian 13 x86-64 `devlab` host, not GitHub Actions.
-The host needs Go 1.27.4 for that tag (1.27.5 for current development),
-Bun 1.4.4, Docker Buildx with QEMU support, and Syft
-1.51.0. It holds no release signing key.
+The v0.7.0 release uses the Debian 13 x86-64 `devlab` host, not GitHub Actions.
+The host needs Go 1.27.5, Bun 1.4.4, Docker Buildx with QEMU support, and
+Syft 1.57.1. It holds no release signing key.
 
 From the detached signed tag, bind every output to that exact revision:
 
@@ -551,7 +550,7 @@ package; make it public and connect it to this repository.
   existing signed annotated tag. Its preflight repeats the complete reusable
   validation graph, race tests, security scans, local smoke and benchmark
   gates, Docker checks and documentation validation. `publish=true` retains
-  the legacy Actions publication graph but is not used for v0.6.0.
+  the legacy Actions publication graph but is not used for v0.7.0.
 
 The release workflow verifies the tag with the public key pinned at
 `.github/release-signing-key.asc` and the expected full fingerprint in
