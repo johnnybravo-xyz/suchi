@@ -310,15 +310,16 @@ ACLs whenever opened or shared.
 
 ### Monthly coverage
 
-Choose **Create a missing-document view** to save a date basis and an
+Choose **Create a recurring document view** to save a date basis and an
 inclusive range of months alongside the filters. For example, choose a tag
 for invoices and pick **Northwind** under **Sender**. This uses
 `sender:Northwind` rather than `from:Northwind`: invoices sent *to*
 Northwind do not fill a gap. The tag is stored by ID. The month range
 controls the grid, not which documents are eligible for **Unknown month**.
 
-In **Views**, open **Monthly coverage** and choose a saved View, year, and
-date basis. For a March statement issued in April, choose **Service** or
+In **Views > Recurring Documents**, select a view or **Compare all**. The
+calendar icon beside an ordinary saved view checks it without saving a range.
+Choose a year and date basis. For a March statement issued in April, choose **Service** or
 **Start** if that date is on Calendar. **Issued** counts it in April. **Any
 accepted date** counts each document once per month, even if several dates
 fall in that month. No date range is inferred between start and end dates.
@@ -328,9 +329,10 @@ a recorded import timestamp. Other choices use accepted Calendar dates with a
 known month, never the upload date. **Unknown month** includes matches across
 the View with no usable date for that basis, not dates in other years.
 
-Open a count to check the documents. A zero suggests a possible gap, not proof
-of a missing document: check the View's filters, the date basis and unknown
-months. Shared Views count only documents you can read.
+Open **Matched months** or a count in the comparison to check the documents.
+A **?** means a finished month in range had no matches, not that a document
+is definitely missing. Check the filters, date basis and unknown months.
+Shared Views count only documents you can read.
 
 ## Views saved from Ask your documents
 

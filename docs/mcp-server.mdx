@@ -122,8 +122,8 @@ instead of counts. Follow `has_more` with `page` starting at 1.
 ### `create_saved_view`
 
 Only for an explicit request to **save** a View. Pass `name` and `query`.
-Omit `coverage` for an ordinary search, or provide inclusive months and a
-date basis for a missing-document View:
+Omit `coverage` for an ordinary search. For a recurring document view,
+provide the first and last months (both inclusive) and the date basis:
 
 ```json
 {

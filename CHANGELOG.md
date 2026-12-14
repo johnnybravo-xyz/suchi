@@ -4,6 +4,13 @@ Notable user-visible changes to Suchi are recorded here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Views** groups recurring documents separately from ordinary saved filters.
+  Open one checklist to see finished months without a match, or **Compare all**
+  to check several views side by side. The calendar beside a saved filter still
+  checks it without changing the view.
+
 ## [0.7.0] - 2026-12-14
 
 **Before upgrading:** Back up the complete data directory. On first startup,
