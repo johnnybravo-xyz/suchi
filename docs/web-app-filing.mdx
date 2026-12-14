@@ -1,0 +1,127 @@
+---
+title: "Upload and filing"
+description: "Add files, check the document queue, review suggestions and file documents from Inbox."
+---
+
+## Upload documents
+
+**Upload** opens one full-page queue from the top bar, command menu or a file
+drop anywhere in the archive. Every selected file appears immediately, in order,
+as **Waiting**, **Uploading**, **Processing**, **Ready** or a clear failure.
+The summary and progress bar count completed transfers. An ordinary accepted
+row links to its document; a feeder scan split by ASN labels changes to
+**Created _n_ documents** with an ordered link and ASN chip for every child.
+
+Network and server failures retain the file for **Retry**. An oversized file
+instead asks for a smaller file or a changed server limit. Each accepted row is
+checked once, then again only when the top bar's status refresh reports finished
+work, so the page runs no timer of its own. A check made while the server is
+unavailable says so instead of claiming completion; **Check again** retries it
+or a failed one. Focus the drop area to paste a screenshot, then choose
+**Upload image** or **Discard**. Accepted batches keep their original filing
+system and continue while the same account remains signed in; closing the browser
+can interrupt them.
+
+## Document queue
+
+Choose the stacked layers beside **Upload** to open the
+**Document queue**, or type **Document queue** in the
+search box and choose the command.
+
+**Processing** shows how many documents are left. **Paused** shows how many
+are waiting. Open the queue to see reading and classification counts, then
+choose **View queued documents** for the live list.
+
+The stacked layers stay in the toolbar when the queue is idle. Open the
+queue to review suggestions, locked documents and stopped jobs. If a mailbox
+fails, **Mail error** appears in amber alongside any progress or pause status.
+Choose the highlighted mailbox row to see what went wrong.
+
+Administrators and members who manage mailboxes can see the full provider
+error in the mailbox list. The warning disappears after recovery.
+
+The queue groups all visible versions by first source,
+not just the last upload. A filed document can still be processing.
+**Review changes** opens Approvals grouped by suggestion.
+
+Administrators can choose **Pause queue** for everyone in the selected filing
+system. The current job finishes. New uploads still save, and approvals and
+other filing systems keep working. Reading and classification wait until an
+administrator chooses **Resume queue**, even after a restart.
+
+## Index and Browse
+
+Once you choose a filing tree, **Index** lists its areas and categories.
+**Inbox** has its own entry in the sidebar for documents waiting to be filed.
+
+**Browse** beside **Index** opens the same numbered filing tree as folders.
+Choose an area, then a category. Only folders with documents you can read
+appear in the list. Filter folders by name or number, or search titles
+inside a category. **Back to results** returns to that folder. On a phone,
+tap **Browse** on Dashboard. Administrators enable it for each account under
+**People > Users > Additional access > Browse**. It starts off even for
+administrators and never exposes server paths or grants document access.
+
+## File a document
+
+Choose **File under…** in Inbox or **Refile…** on a Documents row. The picker
+opens beside the row, or at the bottom of a phone screen. Type a category,
+area or code. Choose a result or press Enter for a single match. Escape
+closes the picker without filing. **Undo** restores the previous category.
+
+Press **J** or **K** to move through Documents or Inbox, **X** to select,
+**F** to file, or **Enter** to open. In detail, use the arrows to move
+through the current page. **Back to results** restores the filters, scroll
+position and any selected documents still on the page.
+
+Success notices appear beside status markers rather than over
+the page. Filing or refiling a document, and moving documents
+to Trash, offer **Undo** for eight seconds, or while the pointer or focus rests
+on the notice; **⌘ Z** or **Ctrl Z** does the same when no text field has focus.
+Bulk refiling offers undo when every selected document is on the current page.
+
+Use [Search and filters](/web-app-search) to narrow the list or
+[save a view](/web-app-views) to return to the same documents.
+
+## Approvals
+
+Open **Approvals** to review proposed changes and rescans. Administrators
+can also see **Processing issues** here.
+
+The default **By document** queue shows every metadata change once as struck
+current value → bold proposed value, or **+ _tag_** for an added tag. Aligned
+columns keep the action, change, reason chip, **_n_ similar** disclosure, and row
+decisions in predictable positions. Each document is one block with no internal
+dividers; documents with several decisions add **Approve all** and **Dismiss
+all** beside the title.
+**Show suggestion groups** opens the synchronized grouped queue beside it on
+wide screens and below it on narrow screens.
+
+An Inbox row with an applicable filing suggestion also shows it as a one-click
+button, such as **✓ 21 Banking**, before **File under…**. Choosing it applies the
+same suggestion as Approvals, and the notice offers **Undo**, which files the
+document back to the Inbox. Other rows keep the plain **File under…** choice.
+
+Date suggestions show the exact document text; **How this was suggested**
+expands **Model confidence** and **Suggested by**. A model-backed automation
+card names the automation and suggested fixed metadata effect without exposing
+or retaining the raw question/answer conversation. Rescan document links are
+under **Affected documents**. Internal workflow identifiers and repetitive
+review boilerplate are omitted. See [Approvals](/approvals) for workflow
+behavior and [Document dates](/document-dates) for date review.
+
+## Trash
+
+Open a Trash row to use its normal document URL in read-only recovery mode.
+Within an enterable system, owners/admins can preview/download, read metadata/text,
+restore within 30 days or confirm permanent deletion. Sensitive content still
+requires **Reveal**; public shares cannot serve trashed documents.
+
+**Document in Trash** shows the deletion deadline and hides editing, filing,
+sharing, access, versions and similarity until restoration. A trashed link target
+also disappears from outgoing fields, **Linked documents**, and field-presence
+matches; restoration makes the stored link visible again. Permanent deletion
+removes incoming links to that exact row. Restore keeps the document open;
+**Back to Trash** returns to the list. An empty Trash shows only **Trash is
+empty.** On phones, row titles/deadlines sit above **Restore** and **Delete
+permanently**.

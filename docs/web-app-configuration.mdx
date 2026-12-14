@@ -1,0 +1,205 @@
+---
+title: "Archive configuration"
+description: "Choose a filing tree, manage access and configure how the archive receives and processes documents."
+---
+
+Administrators can open **Settings > Archive configuration** or type a section
+name, such as **Scan processing**, in the top search box. You can open any
+section while the status badges are still loading.
+
+| Group                    | Sections                                           |
+| ------------------------ | -------------------------------------------------- |
+| **Structure and access** | **Filing tree**, **People**, **Metadata**           |
+| **Document intake**      | **Watched folder**, **Email intake**                |
+| **Processing**           | **Classification**, **Automations**                |
+| **Advanced**             | **Folder layouts**, **Scan processing**, **OCR and backups** |
+
+The configuration frame fills the available screen height. Long sections scroll
+inside the right pane without moving section navigation or the version footer.
+On narrow screens, section navigation becomes a horizontally scrolling rail.
+
+Filing trees, metadata, rules, Views, mailboxes/password records, and
+memberships use the current system. Accounts/groups, global capabilities,
+profiles, watched folders, OCR/models, and backups are server-wide.
+
+## Archive setup
+
+A fresh archive has only System/Inbox, without an implicit preset or filing Index.
+Administrators complete archive setup in **Settings > Archive configuration**,
+whose shared sidebar exposes Filing tree, People, Metadata, Watched folder, Email
+intake, Classification, Automations, OCR and backups, plus every other enabled
+option. Every section is usable before a tree is chosen.
+
+Filing tree is the only setup requirement. Choose a preset, or select **Blank**
+and confirm that documents will stay in Inbox until you add categories.
+Choose **Review change**, then **Apply reviewed change**. The review shows
+**Filing tree updated** when the change is saved. Importing a tree also completes
+setup. All other configuration remains optional.
+
+**Import a file** sits beside preset cards and shares Settings' importer. Choose
+TOML (the default) or HuML, or paste content, then Preview and Apply.
+Preview separates your tree from generated System/49, explains 00.00 and shows
+additions and collision choices. A blank tree needs confirmation;
+stale previews preserve input and require re-preview. Success refreshes archive state and
+the sidebar. Later applications merge, without resetting existing filing.
+Validation checks supported structure, not domain correctness or rule trust.
+See [Filing trees](/jd) for destination, collision and export rules.
+
+Incomplete setup shows **Choose your filing tree** on Dashboard and in the
+sidebar on other screens, with **Continue setup**. The action opens **Archive
+configuration > Filing tree**. The reminder has no dismissal control and remains
+visible across navigation and browser reloads until an administrator chooses a
+preset, confirms Blank, or imports a tree. If setup status cannot be verified,
+Dashboard keeps the step visible and offers **Retry setup status**.
+
+While setup is incomplete, Settings shows the same reminder and **Continue setup**
+above the ordinary content. It never replaces or locks Archive Configuration
+sections.
+
+After the filing tree is chosen, an empty archive advances to **Add your first
+document**. One document still awaiting review, filing, or processing advances
+to the final step. The guide disappears once that first document is ready; the
+normal Dashboard counters and lists remain visible throughout.
+
+## Structure and access
+
+### Filing tree
+
+**Filing tree** owns presets, custom tree construction, and taxonomy
+import/export. Preview precedes taxonomy Apply; export contains the tree only.
+**What is included?** explains why it does not replace a [full
+backup](/backup-restore).
+
+After introduction, **Filing system · CODE** edits a nonblank name of at most 80
+characters and the complete direct membership set, including off-page people.
+Codes are permanent; admin entry is implicit/read-only. New systems initially
+admit admins only. Membership and document ACLs remain separate.
+
+### People
+
+**People** contains Users and Groups. Groups expands its members beside the
+selected group. User capabilities are under **Additional access**; hidden member
+choices are not saved when creating an admin. Archive Configuration reuses the
+same user-creation form.
+
+Open **Share documents with family or a team** for a walkthrough. Give each
+person a Member account and access to the appropriate filing system. For a
+household or team, create a group and add members. Then open a document,
+choose **Access**, select the person or group, and choose **View > Add**.
+They can sign in to read it without a public link. Sharing a saved View
+does not grant access to its documents.
+
+When OIDC is configured, People cannot create password accounts: users
+self-provision through browser sign-in only when their verified provider email
+is unused. `ADMIN_EMAIL` can grant the first matching provisioned identity the
+administrator role; it does not find or merge a returning account.
+
+### Additional access
+
+Admins have all capabilities except **Browse** by default. Manage individual
+choices in **People > Users > Additional access**:
+
+| Interface label             | Stored key             |
+| --------------------------- | ---------------------- |
+| **Ask your documents**      | `archive_chat`         |
+| **Manage document dates**   | `archive_intelligence` |
+| **Browse**                  | `browse_folders`       |
+| **Manage mailboxes**        | `mailboxes`            |
+| **Create share links**      | `share_links`          |
+| **Share saved views**       | `share_views`          |
+
+[Permissions](/permissions) owns revocation and object-access rules.
+
+Sensitivity choices are Public, Internal, Confidential and Restricted; absent
+values show **Unset**. Confidential/Restricted thumbnails blur and previews/text
+require **Reveal**. **Create share links** controls share actions without bypassing
+document access.
+
+### Metadata
+
+**Metadata** manages tags, correspondents, and custom fields through one type
+selector. Metadata types have navigable URLs, so reload and Back/Forward restore
+the selected catalog. Metadata is scoped to the current filing system; People is
+server-wide. Custom fields marked **Managed** are required by document extraction:
+their definitions are read-only and cannot be deleted, while their per-document
+values remain editable.
+
+## Document intake
+
+### Watched folder
+
+**Watched folder** names its read-only contract and shows whether server
+configuration includes subfolders. The source directory must already exist and
+be readable by the Suchi process; a failed live reload reports permission
+failures and restores the previous settings. Invalid sidecars remain atomic and
+blocked, retried hourly rather than every five minutes, and never partially
+applied. Editing the sidecar, or correcting its custom-field definition under
+**Metadata**, retries it at once. Suchi does not move, rename, delete or write files and sidecars.
+
+### Email intake
+
+Admins manage system mailboxes and owners in **Email intake**; capable members
+manage only their own under **My account > Mailboxes**.
+
+## Processing
+
+### Classification
+
+**Classification** keeps its controls in separate cards. Under **Suggestions**,
+choose **Review first** or **Apply when confident**, then use **Save application
+mode**. **Similar documents** and its review/automatic thresholds expand under
+**Adjust** and use **Save matching options**.
+
+Similar documents uses model-free matching against already-filed documents; it
+does not send text outside the archive. **Document model** opens its own setup
+dialog. The default model/date **Model confidence** threshold is `0.70`; local
+automatic and review-suggestion thresholds default to `0.90` and `0.50`.
+Explicit rules remain independent, and changing these settings does not accept
+existing pending suggestions.
+
+### Automations
+
+Both **Automations** entry points open the
+same list-first workspace. Compact rows summarize each rule as a sentence, expose its
+enabled state, and run from top to bottom; drag the handle or focus it and use
+the arrow keys to reorder custom rules. An empty list offers starter patterns,
+while **New automation** or **Edit** replaces the list with a focused builder.
+The builder adds trigger filters progressively, keeps the optional document-model
+question separate, and retains **Edit as JSON** for full contract access.
+Folder-layout, eligible-owner, and custom-field actions use named selectors
+rather than asking for numeric IDs; custom-field values use the chosen field's
+real type. A document-model question can use one bounded Yes/No or
+multiple-choice answer and a branch selector on each supported action. It uses
+the existing classifier call and automatic/review-first setting. Custom rules
+appear first and filing-tree rules stay in the collapsed **Built-in
+automations** section below them.
+
+## Advanced
+
+### Folder layouts
+
+**Advanced > Folder layouts** controls paths in the local rendered filesystem.
+The editor shows supported variables and a server-rendered sample before save.
+Leave the file extension out: preview and save reject it because Suchi appends
+each linked file's own extension. `jd.address` is a category address and can
+repeat; include `doc_pk` for a collision-safe custom layout, or `asn` only when
+that layout requires a unique archive serial number. Default layouts always keep
+the independent document-ID suffix. Saved rows can be edited or deleted; deleting
+returns assigned documents to the default filing-tree projection. Suchi refuses
+the delete while an automation still assigns the layout and names those rules,
+so remove the action from them first.
+
+### Scan processing
+
+**Advanced > Scan processing** controls retained ASN QR handling for future PDF
+processing jobs. Administrators choose off, one-ASN assignment, or feeder-PDF
+splitting, plus the case-sensitive QR prefix and detection DPI. Saves apply
+without a restart. Deployment environment or config-file values appear
+read-only; removing an override reveals the previously stored value.
+
+### OCR and backups
+
+**OCR and backups** shows which language packs are installed on the server
+and which selected packs are missing. Search by name or code and check the
+languages in the order you want OCR to use them. See [Installing OCR language
+packs](/formats#additional-ocr-languages) for server setup and rescanning.

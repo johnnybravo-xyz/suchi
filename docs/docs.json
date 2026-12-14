@@ -24,7 +24,22 @@
           },
           {
             "group": "Getting started",
-            "pages": ["getting-started", "web-app", "companion"]
+            "pages": [
+              "getting-started",
+              {
+                "group": "Web app",
+                "pages": [
+                  "web-app",
+                  "web-app-filing",
+                  "web-app-documents",
+                  "web-app-search",
+                  "web-app-views",
+                  "web-app-account",
+                  "web-app-configuration"
+                ]
+              },
+              "companion"
+            ]
           },
           {
             "group": "Reference",

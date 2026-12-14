@@ -1,0 +1,102 @@
+---
+title: "My account"
+description: "Change your profile, secure your sign-in and pair Suchi Companion with a filing system."
+---
+
+**Settings > My account** contains Profile, Security, Mobile app, Watched
+folders, API tokens, Saved decryption passwords, and Mailboxes for capable
+members. **Watched folders** lists the server's watched folder when it files
+documents for you in this filing system, and every folder your paired apps
+import from. It is read-only; disconnecting an app removes its folders. **Profile** saves
+the display name/photo and shows the canonical sign-in email and method.
+
+Demo visitors and the fixed development account have a read-only email with no
+mutation control. Profile fields sit side by side on wide screens and stack on
+phones. The account pane scrolls with clearance between its content and
+scrollbar, while the Settings tabs and version footer stay visible.
+
+## Language and regional formats
+
+**Language** defaults to the browser preference. Choosing a supported language
+saves it to the account and applies it across signed-in browsers; choosing
+**Automatic** resumes browser negotiation. Unsupported languages and missing
+messages fall back to English. The selection covers the SPA plus bootstrap,
+sign-in, setup, and public share pages.
+
+The web app uses your browser's regional formats for dates and numbers, even
+when the menus are in another language. Date fields still take `YYYY-MM-DD`.
+Fields that also capture a time append `Thh:mm`.
+Document titles, filenames, notes and search excerpts can read right to left
+in a left-to-right interface, or vice versa.
+
+## Change your email address
+
+For a local-password account, **Change email** opens a focused dialog for the
+new address, exact confirmation, and current password. The change is immediate:
+Suchi sends no confirmation, recovery, or old-address notification email. It is
+the same numeric account, so documents, memberships, permissions, API tokens,
+and connected mobile apps stay attached. Every old browser session is revoked
+and the current browser receives a replacement session.
+
+For an OIDC-managed account, Suchi accepts no typed address or local password.
+**Sync from identity provider** submits a same-origin request and forces a fresh
+provider login. It can bind an eligible unbound account, adopt a changed
+provider email for an already bound issuer/subject, or confirm that nothing
+changed. A successful binding or email change rotates browser sessions just
+like the local flow. Identity/email conflicts fail closed instead of merging
+accounts.
+
+## Two-factor authentication
+
+Local-password accounts use **Security > Set up authenticator** to scan an
+`otpauth` QR code or enter its setup secret manually, then confirm one current
+six-digit code. Suchi shows ten recovery codes once. Copy or download them and
+confirm they are saved before closing; each code replaces the authenticator for
+one sign-in and is consumed on use. Regenerating recovery codes invalidates every
+older unused code.
+
+After two-factor authentication is enabled, browser sign-in, direct
+password-to-API-token exchange, and changing the sign-in email require either a
+current authenticator code or one recovery code. A six-digit code signs in as
+soon as it is typed or pasted. After repeated wrong codes, sign-in shows how
+long to wait; after 100 in a row it stays locked until an administrator resets
+it. **Security** warns when two or fewer recovery codes remain. Enable, regenerate, and disable sign out every other browser
+session and replace the current session. Existing API tokens and paired mobile
+apps remain valid, and the recovery-code screen says how many there are so you
+can review them under **API tokens**. OIDC accounts use their provider's authentication policy and
+do not show local two-factor controls.
+
+An administrator sees a **2FA** badge in **Archive configuration > People >
+Users** and can reset another user's factor after entering the administrator's
+own password and, when enabled, second factor. The reset signs out the target's
+browsers but preserves API/mobile tokens. If no administrator can sign in, stop
+the server and use the [offline reset command](/cli#suchi-auth-reset-two-factor-email).
+
+## Pair a mobile app
+
+**Pair mobile app** generates a private, single-use QR code that expires in five
+minutes. Scan it in Suchi and confirm the server address. A new code replaces the
+old one; closing cancels unused codes. If scanning/copying fails, manually select
+the link and use **Paste pairing link** in the app. Manual server/password/API-token
+sign-in remains available. Pairing is part of the v0.1.0 Companion contract.
+
+Each successful exchange adds a separate **Mobile app** entry showing device
+name, read/write access, connection and last-use dates. Updated apps let you name
+the device during confirmation, replacing the browser label. Existing entries
+keep their name until paired again. Matching names do not merge connections. The
+list refreshes during/after pairing and on window focus. **Revoke**, or signing
+out in the app, removes the connection; generating, cancelling or expiring a
+code creates no device entry.
+
+Pairing/token rows retain their system binding; changing systems requires a new
+pairing. Membership removal revokes system credentials/shares permanently. Manual
+connections stay under **API tokens**.
+
+See [Suchi Companion](/companion) for scanning, folder imports and offline access.
+
+## Saved decryption passwords
+
+Saved decryption passwords show a user-editable label separately from the last
+use date and the most recent document unlocked with that password. Select the
+pencil to rename only the saved-password label; document titles and encrypted
+password contents are unchanged.

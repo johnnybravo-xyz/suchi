@@ -1,0 +1,175 @@
+---
+title: "Document details"
+description: "Read a document, correct its metadata, upload a replacement or share a copy."
+---
+
+Open a document from **Documents**, **Inbox** or a search result. Direct links
+show **All documents** on the left. Download, **Rescan**, access, sharing,
+phone and Trash actions are on the right.
+
+PDFs open in your browser's built-in viewer, including in Safari on macOS.
+If a reverse proxy adds `Content-Security-Policy: sandbox` to PDF responses,
+Safari may show a blank preview. Preserve Suchi's own preview headers instead.
+
+On wide screens the preview and detail column keep one viewport-filling height;
+longer metadata, notes, and extracted text scroll inside the detail column
+instead of resizing the document view.
+
+Password-unlocked
+documents show an open-padlock icon in lists and **Password unlocked** in detail.
+This includes manual and saved-password unlocks without identifying a password;
+Suchi uses an unlocked working copy while preserving the protected original.
+
+## Rescan
+
+**Rescan** reads and processes the original file again. With one OCR language
+it starts immediately. If several languages are configured and available,
+select **Choose languages** and then **Start rescan** on one document or a
+selection. This affects OCR for that run only, not the archive defaults
+or your language labels. It does not force OCR on pages with usable text.
+
+Unlock password-protected documents before rescanning. While a document is
+processing, **Rescan** is disabled. Check the [document queue](/web-app-filing#document-queue)
+for progress.
+
+## Extracted text
+
+Open a matching passage from Search to read it in context. **Find in extracted
+text** also works when you open a document directly. Press **Enter** for the
+next match or **Shift+Enter** for the previous one. Choose **Document preview**
+to return to the original layout. Sensitive text stays hidden until you reveal it.
+
+Detail previews 2,000 characters. **Read all** expands the complete text; **Show
+less** collapses it. **Copy text** copies the whole extraction and offers a
+selectable field if copying fails. Confidential/Restricted text requires
+**Reveal**. These controls do not change saved document text.
+
+## Notes and metadata
+
+Live documents show **Similar documents**, **Linked documents**,
+**Versions**, and **Notes** in one tabbed card; Notes is last and the first tab
+is selected whenever a document opens. Counts for linked documents and other
+versions load when the tabs come into view. **Access** loads the current
+permissions when you open it.
+
+The **Notes** tab adds attributed working context to this exact version.
+Authors can edit/delete their own notes and administrators can moderate any
+note; Trash shows Notes read-only. A note is visible to everyone who can open the
+document. Notes and typed custom fields do not copy to a
+replacement version.
+
+The metadata card always shows filing, sensitivity, dates, sources,
+an assigned archive serial number, the original, tags, correspondents, and
+languages. Custom fields and an unset archive serial number sit behind the
+card's last row, **More**, which counts custom fields that have values. Opening
+it reveals those rows, scrolls them into view, and focuses the first control.
+The **Correspondents** row lists every attached role. **Edit** chooses an
+existing catalog entry as the primary sender; **No sender** removes sender roles
+without removing recipient, cc, or other relations.
+
+In **Languages → Edit**, type a language name, its native spelling or a code
+such as `hi` or `kok`. Select one or more matches and save. This protects your
+choices from automatic detection. Remove all the languages and save to let
+Suchi detect them again. These labels do not change which OCR packs are used.
+
+The metadata card shows an assigned archive serial number
+as **ASN _n_**. **Edit** accepts one positive integer or an empty value to clear
+it; a conflict explains that the number remains held by a live, trashed, or
+historical document in this filing system. Replacement upload moves the ASN to
+the new head. Folder-layout assignment is intentionally absent from Document
+Detail; administrators manage definitions under **Advanced > Folder layouts**,
+while controlled bulk/API and automation workflows assign them.
+
+## Document tags and correspondents
+
+Select **Edit** beside **Tags**, type a name or slug to narrow existing tags,
+then click a suggestion or use Arrow Down and Enter to add it immediately. Remove
+a tag with ×; **Done** closes the editor. Tags and **Filed under** show the
+change while saving. If a save fails, the previous value returns and the tag
+picker keeps your search for retry. Trash remains read-only.
+In **Documents**, select rows and choose **Add tags** to apply an existing tag
+to the selection; a partial failure keeps the selection for retry. Inbox has no
+bulk tag action.
+
+In **Documents**, selected rows also offer **Correspondent…**. Choosing an
+existing entry promotes it to primary sender for every selected document;
+**Clear sender** removes their sender roles. The correspondent filter includes
+**No correspondent**, which matches documents with no correspondent relation of
+any role. That URL scope also remains in effect for **Ask your documents**.
+
+After a successful document metadata or tag edit, Suchi removes a
+classifier-created **needs-review** tag automatically. A tag added by a person,
+rule, import or older version stays until explicitly removed; Trash, restore and
+rescan do not count as review.
+
+Admins can open **Manage tags** beside **Tags** on a document. This links directly
+to **Settings > Archive configuration > Metadata > Tags**, the only catalog
+editor. There, search names or slugs,
+select matching tags (at most 500), and confirm **Delete selected**. A row's
+Delete action uses the same confirmation. Deleting removes document-tag links,
+re-roots surviving child tags, and cannot be undone. Creating and renaming tags
+also happen there; document screens only assign existing tags.
+
+## Document custom fields
+
+Document Detail keeps custom fields under **More**, using controls that match
+each field's declared type. Opening it shows fields that have values and a final
+**Custom fields** row whose **Edit** reveals **Add custom field** with
+ordinary user-created definitions. Extraction-managed e-invoice definitions are
+not offered there: they appear when extraction wrote a value and remain editable
+for corrections. Their readable labels, such as **Invoice seller** and **Seller
+VAT number**, are also used in Settings, Views, and Automations, while the stable
+`invoice_*` names remain in API requests, saved-view queries, and storage.
+
+## Versions and document links
+
+Use **Upload replacement** on a live document to add a newer version. The
+selected file and original file date remain in the form after a network or server
+failure so the same upload can be retried safely. The Versions tab badge counts
+other versions and is hidden when there are none. The
+history labels the newest visible version **Latest**, the open row **Viewing**,
+and other rows **Earlier**. Opening an earlier version never redirects to the
+newest one.
+
+Replacement preserves filing/access continuity while extraction results,
+classifier metadata, dates, and custom-field values start fresh. A concise note
+beside the upload control lists this ownership boundary.
+
+**Linked documents** starts with built-in retained-email lineage when present,
+then keeps editable links and documents linking to the open version in separate
+plain-language sections. Link types remain visible on both editable sides, and
+a titled document omits its raw numeric ID. See [Document versions and
+links](/document-versions-and-links) for email-family and exact-link semantics,
+relationship limits, permissions, and Trash/purge behavior.
+
+## Share links
+
+Users with **Create share links** can share one document from Document Detail or
+one selected bundle from Documents. New links default to **Private network**:
+they use the normal Suchi address and are private only when that address is
+private. When the operator enables [public sharing](/public-sharing), **Public
+internet** creates an internet-facing link with a required expiry; seven days is
+the default and the available choices are 1, 7, 30, 90 and 365 days.
+
+Passwords are optional. Suchi recommends one for Confidential or Restricted
+documents but does not silently change access policy from sensitivity metadata.
+The link and password should travel separately.
+
+Document Detail lists active links with their surface, expiry, password state,
+and **Copy**, **Show** and **Revoke** actions. **History** expands expired and
+revoked links five at a time. Revocation stops later access immediately but
+cannot retract a file the recipient already downloaded. The recipient landing
+page shows the expiry and always offers the real download; Suchi does not claim
+that browser-delivered files can be made non-downloadable.
+
+Document/selection sharing displays the created link. **Copy link** retries without
+creating another; blocked clipboard access leaves the URL selectable. **Show QR
+code** locally encodes that same link, retaining expiry/password/revocation.
+Document sharing's **Show link** reopens an existing active link.
+
+## Open on a phone
+
+**Open on my phone** displays a live document's private browser URL/QR without
+publishing it or issuing credentials. The phone needs network access and an
+account authorized for the document. A `localhost` link works only on the original
+computer; open Suchi through its network address first.
