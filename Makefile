@@ -10,10 +10,10 @@ RELEASE_API_TEST_FLAGS ?= -race -count=1 -timeout 2400s
 GO_FILES = find . \( -name .git -o -name node_modules -o -name vendor \) -prune -o -type f -name '*.go' -print0
 UI_SRC_FILES = find ui/src -type f \( -name '*.js' -o -name '*.svelte' -o -name '*.css' \) -print0
 STATICCHECK_VERSION := v0.8.2
-STATICCHECK_TOOLS_VERSION := v0.52.0
-GOVULNCHECK_VERSION := v1.8.0
+STATICCHECK_TOOLS_VERSION := v0.53.0
+GOVULNCHECK_VERSION := v1.10.0
 GITLEAKS_VERSION := v8.30.1
-MINT_VERSION := 4.2.994
+MINT_VERSION := 4.3.165
 GITHUB_REMOTE ?= gh
 GITHUB_REPO ?= johnnybravo-xyz/suchi
 

@@ -1,6 +1,6 @@
 # mbsync + fan-to-ingest image. Debian slim + isync + gettext (for
 # envsubst on the mbsyncrc template). Small (~50 MB).
-FROM debian:bookworm-20260803-slim@sha256:abd67ffcfa541b485a3dff59865ab629aa048a6c613e639d36e7456b0b229241
+FROM debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
