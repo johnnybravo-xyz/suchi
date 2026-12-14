@@ -37,8 +37,9 @@ new system. [Permissions](/permissions) explains the server-enforced boundary.
 | **Automations** | Filing/metadata rules; admins can edit, members have read-only access.                           |
 | **Trash**       | Deleted documents, restoration and confirmed permanent deletion.                                |
 
-Open **Processing** beside the search box to see the [document queue](#dashboard-behavior).
-You can also type **Document queue** in the search box and choose the command.
+Choose the stacked layers beside **Upload** to open the
+[document queue](#dashboard-behavior), or type **Document queue** in the
+search box and choose the command.
 
 **Browse** beside **Index** opens the same numbered filing tree as folders.
 Choose an area, then a category. Only folders with documents you can read
@@ -213,11 +214,15 @@ relationship limits, permissions, and Trash/purge behavior.
 **Total documents**, **Inbox**, **Approvals** and **Failed jobs** share one status
 request. Loading or unavailable counts show `—`, not zero or a healthy status.
 
-**Processing** shows how many documents are left. Open it to see reading and
-classification counts, then **View queued documents** for the live list.
-**Needs attention** appears when processing finishes but a mailbox failure,
-locked document, stopped job or approval needs review. A mail icon flags a
-mailbox failure even while processing is active or paused.
+**Processing** shows how many documents are left. **Paused** shows how many
+are waiting. Open the queue to see reading and classification counts, then
+choose **View queued documents** for the live list.
+
+The stacked layers stay in the toolbar when the queue is idle. Open the
+queue to review suggestions, locked documents and stopped jobs. If a mailbox
+fails, **Mail error** appears in amber alongside any progress or pause status.
+Choose the highlighted mailbox row to see what went wrong.
+
 The queue groups all visible versions by first source,
 not just the last upload. A filed document can still be processing.
 **Review changes** opens Approvals grouped by suggestion.

@@ -55,7 +55,8 @@ test('intake opens grouped review for an imported archive and keeps it on reload
   })
   await page.goto(dashboard)
   const status = processing(page)
-  await expect(ribbon(page)).toHaveAccessibleName('Needs attention')
+  await expect(ribbon(page)).toHaveAccessibleName('Document queue')
+  await expect(ribbon(page)).toHaveText('')
   expect(requests).toEqual([])
   await ribbon(page).click()
   await expect(status.getByRole('row').filter({ hasText: 'Bulk import' }).getByRole('cell')).toHaveText(['697', '103', '0'])
@@ -90,8 +91,9 @@ test('intake keeps mailbox failures and document issues in one menu', async ({ p
   await archive(page, state)
   await page.clock.install()
   await page.goto(dashboard)
-  const attention = page.getByRole('button', { name: 'Needs attention', exact: true })
-  await expect(attention).toBeVisible()
+  const attention = ribbon(page)
+  await expect(attention).toHaveAccessibleName('Mail error')
+  await expect(attention).toHaveText('Mail error', { useInnerText: true })
   await expect(page.getByRole('link', { name: /mailboxes need attention/ })).toHaveCount(0)
   await attention.click()
   const mail = processing(page).getByRole('link', { name: '2 mailboxes need attention' })
@@ -99,14 +101,21 @@ test('intake keeps mailbox failures and document issues in one menu', async ({ p
   await expect(processing(page).getByRole('link', { name: 'View locked documents' })).toBeVisible()
   state.stats.processing_reading = 1
   await page.clock.runFor(15_000)
-  await expect(ribbon(page)).toHaveAccessibleName('Processing · 1 left')
-  await expect(ribbon(page)).toHaveAccessibleDescription('Needs attention')
+  await expect(attention).toHaveAccessibleName('Processing · 1 left · Mail error')
   await expect(mail).toBeVisible()
-  state.stats.mailbox_errors = state.stats.processing_reading = 0
+  await page.setViewportSize({ width: 890, height: 800 })
+  await expect(attention).toHaveText(/1 left\s*Mail error/, { useInnerText: true })
+  await expect(page.locator('.topbar-upload')).toBeInViewport({ ratio: 1 })
+  state.stats.processing_paused = true
   await page.clock.runFor(5_000)
+  await expect(attention).toHaveAccessibleName('Paused · 1 waiting · Mail error')
+  state.stats.processing_paused = false
+  state.stats.mailbox_errors = state.stats.processing_reading = 0
+  await page.clock.runFor(15_000)
   await expect(mail).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await expect(attention).toBeVisible()
+  await expect(attention).toHaveAccessibleName('Document queue')
+  await expect(attention).toHaveText('')
 })
 
 test('intake follows job stages across sources and stops fetching on idle stats', async ({ page }) => {
@@ -221,7 +230,8 @@ test('intake pauses only the selected system, keeps failures actionable and resu
   await panel.getByRole('button', { name: 'Resume queue' }).click()
   await expect(pause).toBeVisible()
   await panel.getByRole('button', { name: 'Close' }).click()
-  await expect(ribbon(page)).toHaveCount(0)
+  await expect(ribbon(page)).toHaveAccessibleName('Document queue')
+  await expect(ribbon(page)).toHaveText('')
   await page.getByRole('searchbox', { name: 'Search or run a command' }).fill('document queue')
   await page.getByRole('option', { name: 'Document queue' }).click()
   await expect(panel).toContainText('Web upload')

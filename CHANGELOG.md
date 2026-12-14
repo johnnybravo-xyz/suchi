@@ -14,6 +14,10 @@ Notable user-visible changes to Suchi are recorded here.
   to check several views side by side. The calendar beside a saved filter still
   checks it without changing the view.
 
+- Open the stacked layers beside **Upload** to see the document queue, even
+  when it's idle. The button shows **Processing** in blue and **Paused** or
+  **Mail error** in amber. Mailbox failures are highlighted inside the queue.
+
 ## [0.7.0] - 2026-12-14
 
 **Before upgrading:** Back up the complete data directory. On first startup,

@@ -54,8 +54,8 @@
   }
 </script>
 
-{#snippet action(hash, label)}
-  <a href={scopedHash(hash)} onclick={onClose}>{label}<Icon name="chev" size={15} /></a>
+{#snippet action(hash, label, warning = false)}
+  <a href={scopedHash(hash)} class:warning onclick={onClose}>{label}<Icon name="chev" size={15} /></a>
 {/snippet}
 
 <CompactDialog {anchor} label={t('app.documentQueue')} {onClose}>
@@ -112,7 +112,7 @@
   {/if}
   {#if stopped && !admin}<p class="message">{t('dashboard.askAdmin')}</p>{/if}
   {#if st?.mailbox_errors > 0}
-    {@render action(admin ? '#/settings?tab=archive&section=mail' : '#/settings', plural('app.mailboxNeedsAttention', st.mailbox_errors))}
+    {@render action(admin ? '#/settings?tab=archive&section=mail' : '#/settings', plural('app.mailboxNeedsAttention', st.mailbox_errors), true)}
   {/if}
   {#if processing}
     {@render action(documentListHash({ q: 'is:processing version:all' }), t('dashboard.viewProcessing'))}
@@ -151,6 +151,11 @@
   .problem, .err { color: var(--danger); }
   a { padding: 12px 16px; border-top: 1px solid var(--line); text-decoration: none; font-weight: 550; justify-content: space-between; }
   a :global(svg) { color: var(--muted); flex: none; }
-  @media (hover: hover) { a:hover, .close:hover { background: var(--tint); color: var(--accent); } }
+  a.warning { background: var(--warn-soft); color: var(--warn); outline-offset: -3px; outline-color: var(--warn); }
+  a.warning :global(svg) { color: inherit; }
+  @media (hover: hover) {
+    a:not(.warning):hover, .close:hover { background: var(--tint); color: var(--accent); }
+    a.warning:hover { background: color-mix(in srgb, var(--warn) 9%, var(--warn-soft)); }
+  }
   @media (pointer: coarse) { button, a { min-height: 44px; } .close { width: 40px; } }
 </style>

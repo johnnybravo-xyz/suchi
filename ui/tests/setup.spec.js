@@ -3897,8 +3897,7 @@ test('surfaces mailbox failures globally and clears them after a successful test
   })
 
   await page.goto('/#/dashboard')
-  const attention = page.getByRole('button', { name: 'Needs attention', exact: true })
-  await expect(attention).toBeVisible()
+  const attention = page.getByRole('button', { name: 'Mail error', exact: true })
   await attention.click()
   const queue = page.getByRole('dialog', { name: 'Document queue' })
   const mailboxStatus = queue.getByRole('link', { name: '1 mailbox needs attention' })
@@ -3921,6 +3920,7 @@ test('surfaces mailbox failures globally and clears them after a successful test
   await expect(page.getByText(`Mailbox error: ${failure}`, { exact: true })).toHaveCount(0)
   await expect(page.locator('.mailbox-dot.ok')).toHaveCount(1)
   await expect(attention).toHaveCount(0, { timeout: 7_000 })
+  await expect(page.getByRole('button', { name: 'Document queue', exact: true })).toBeVisible()
 
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Email intake' })).toBeVisible()
@@ -9218,7 +9218,7 @@ test('refreshes a processing document once archive status reports finished work'
   options.documentDetails[42].document = { processing: false, title: 'Electricity bill March 2026', content: 'Electricity bill' }
   await page.clock.runFor(5_000)
   await expect(note).toHaveCount(0)
-  await expect(page.locator('.processing-ribbon')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Document queue', exact: true })).toBeVisible()
   await expect(page.locator('.title-rename')).toHaveText('Electricity bill March 2026')
 })
 

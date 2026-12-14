@@ -95,11 +95,10 @@
   let statsError = $state('')
   const processing = $derived((st?.processing_reading ?? 0) + (st?.processing_classifying ?? 0))
   const paused = $derived(!!st?.processing_paused)
-  const mailboxIssue = $derived(st?.mailbox_errors > 0)
-  const needsAttention = $derived(mailboxIssue || st?.processing_attention || st?.pending_approvals > 0)
-  const queueLabel = $derived(paused ? translate("app.processingPaused", { count: processing })
-    : processing ? translate("app.processingProgress", { count: processing })
-    : translate(needsAttention ? "app.processingAttention" : "app.documentQueue"))
+  const mailError = $derived(st?.mailbox_errors > 0 ? translate('app.mailboxError') : '')
+  const queueActivity = $derived(paused ? translate("app.processingPaused", { count: processing })
+    : processing ? translate("app.processingProgress", { count: processing }) : '')
+  const queueStatus = $derived(queueActivity && mailError ? `${queueActivity} · ${mailError}` : queueActivity || mailError)
   let queueOpen = $state(false)
   let queueButton = $state()
   function openQueue() {
@@ -608,7 +607,7 @@
   })
   const COMMANDS = $derived([
     { label: translate("app.uploadDocuments"),       ico: 'upload', run: openUpload },
-    { label: translate("app.documentQueue"), ico: 'zap', run: openQueue },
+    { label: translate("app.documentQueue"), ico: 'layers', run: openQueue },
     { label: session.theme === 'dark' ? translate("app.switchToLightTheme") : translate("app.switchToDarkTheme"),
       ico: session.theme === 'dark' ? 'sun' : 'moon',
       run: () => setTheme(session.theme === 'dark' ? 'light' : 'dark') },
@@ -784,20 +783,21 @@
             <span class="research-ribbon-label">{translate("app.questionOpen")}</span>
           </button>
         {/if}
-        {#if scopeReady && (processing || paused || needsAttention || queueOpen)}
-          <button bind:this={queueButton} class="processing-ribbon" class:paused class:mailboxIssue
-                  aria-describedby={mailboxIssue && (paused || processing) ? 'queue-attention' : undefined}
-                  aria-haspopup="dialog" aria-expanded={queueOpen} aria-label={queueLabel} onclick={openQueue}>
-            {#if mailboxIssue}<Icon name="mail" size={14} />
-            {:else if processingActive}<span class="processing-ribbon-dot"></span>
-            {:else}<Icon name={paused ? 'pause' : 'zap'} size={14} />{/if}
-            <span class="processing-ribbon-label">{queueLabel}</span>
-            {#if processing}<span class="processing-ribbon-count">{processing}</span>{/if}
-            <Icon name="chev" size={12} />
+        {#if scopeReady}
+          <button bind:this={queueButton} class="processing-ribbon" class:idle={!queueStatus} class:warning={paused || mailError}
+                  aria-haspopup="dialog" aria-expanded={queueOpen} onclick={openQueue}
+                  aria-label={queueStatus || translate('app.documentQueue')} title={translate('app.documentQueue')}>
+            <Icon name={paused ? 'pause' : 'layers'} size={17} />
+            {#if queueActivity}
+              <span class="queue-activity">{queueStatus}</span>
+              <span class="queue-compact">
+                {#if processing}<span>{mailError ? translate('app.processingLeft', { count: processing }) : processing}</span>{/if}
+                {#if mailError}<span>{mailError}</span>{/if}
+              </span>
+            {:else if mailError}
+              {mailError}
+            {/if}
           </button>
-          {#if mailboxIssue && (paused || processing)}
-            <span id="queue-attention" hidden>{translate("app.processingAttention")}</span>
-          {/if}
         {/if}
         <button class="btn primary topbar-upload" disabled={!scopeReady} onclick={openUpload} aria-label={translate("app.uploadDocuments")}>
           <Icon name="upload" size={15} /><span>{translate("app.upload")}</span>
