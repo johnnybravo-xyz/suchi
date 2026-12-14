@@ -367,6 +367,7 @@ read-only fields are not user profile settings.
   "system_id": 1,
   "system_name": "Archive",
   "system_code": "",
+  "filing_tree_name": "Household",
   "capabilities": ["mailboxes"],
   "scopes": ["documents:read", "documents:write"]
 }
@@ -393,6 +394,10 @@ role or capabilities. Token responses also include the credential's
 filing-system `system_id`, `system_name`, and `system_code`. These fields are
 omitted for cookie/OIDC sessions. `system_code` remains present but may be empty
 before the original archive is assigned a permanent code.
+When available, `filing_tree_name` gives the display name of the last tree
+applied to the token's filing system (for example, `Household`). It is not
+the system name or an identifier. It is omitted for sessions and when there
+is no recorded tree name.
 
 ### `POST /api/mobile/pairing`
 

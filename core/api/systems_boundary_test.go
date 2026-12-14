@@ -179,6 +179,16 @@ func TestSystemsBuiltinPresetAppliesOnlyToSelectedSystem(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("preset apply: %d %s", w.Code, w.Body.String())
 	}
+	token := adminPrincipal(1)
+	token.Kind = "token"
+	token.TokenSystemID = 2
+	if code, self := doWhoami(t, s, token); code != http.StatusOK || self.FilingTreeName != "Household" {
+		t.Fatalf("selected system: whoami status=%d tree=%q", code, self.FilingTreeName)
+	}
+	token.TokenSystemID = 1
+	if code, self := doWhoami(t, s, token); code != http.StatusOK || self.FilingTreeName != "" {
+		t.Fatalf("unnamed tree: whoami status=%d tree=%q", code, self.FilingTreeName)
+	}
 	for code, preset := range map[string]string{"S01": "first", "S02": "household"} {
 		w = systemsBoundaryRequest(mux, "GET", "/api/admin/setup/state?system="+code, "", adminPrincipal(1))
 		var state struct {

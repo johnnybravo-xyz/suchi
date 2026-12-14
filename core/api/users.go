@@ -74,6 +74,7 @@ type UserSelf struct {
 	SystemID             *int64   `json:"system_id,omitempty"`
 	SystemName           *string  `json:"system_name,omitempty"`
 	SystemCode           *string  `json:"system_code,omitempty"`
+	FilingTreeName       string   `json:"filing_tree_name,omitempty"`
 	Capabilities         []string `json:"capabilities"`
 	Scopes               []string `json:"scopes"`
 }
@@ -682,6 +683,13 @@ func (s *Server) loadSelf(ctx context.Context, p *pluginapi.Principal) (UserSelf
 		self.SystemID = &system.ID
 		self.SystemName = &system.Name
 		self.SystemCode = &system.Code
+		// The archive name is independent of its last applied tree.
+		var tree struct {
+			Name string `json:"name"`
+		}
+		if system.AuthoringJSON != "" && json.Unmarshal([]byte(system.AuthoringJSON), &tree) == nil {
+			self.FilingTreeName = strings.TrimSpace(tree.Name)
+		}
 	}
 	if displayName.Valid {
 		self.DisplayName = displayName.String

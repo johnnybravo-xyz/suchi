@@ -6,6 +6,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- Paired apps can show the name of the filing tree for their system, such as
+  Household, separately from the archive name.
+
 - **Views** groups recurring documents separately from ordinary saved filters.
   Open one checklist to see finished months without a match, or **Compare all**
   to check several views side by side. The calendar beside a saved filter still

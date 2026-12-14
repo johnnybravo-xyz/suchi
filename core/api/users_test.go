@@ -198,6 +198,30 @@ func TestWhoami_ReturnsOnlyTokenScopes(t *testing.T) {
 	}
 }
 
+func TestWhoamiFilingTreeNameIsTokenOnly(t *testing.T) {
+	d := openTestDB(t)
+	seedUser(t, d, 1)
+	s := &Server{DB: d, Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	token := memberPrincipal(1)
+	token.Kind = "token"
+	for _, tc := range []struct{ metadata, want string }{
+		{`{"name":"Solo filing"}`, "Solo filing"},
+		{`{"name":"Custom office","maintainer":"private"}`, "Custom office"},
+		{`{"name":"  "}`, ""},
+		{`invalid`, ""},
+	} {
+		if _, err := d.Write.Exec(`UPDATE jd_systems SET authoring_json=? WHERE id=1`, tc.metadata); err != nil {
+			t.Fatal(err)
+		}
+		if code, self := doWhoami(t, s, token); code != 200 || self.FilingTreeName != tc.want {
+			t.Fatalf("token: status=%d tree=%q, want %q", code, self.FilingTreeName, tc.want)
+		}
+		if code, self := doWhoami(t, s, memberPrincipal(1)); code != 200 || self.FilingTreeName != "" {
+			t.Fatalf("session: status=%d tree=%q", code, self.FilingTreeName)
+		}
+	}
+}
+
 func TestWhoamiRereadsCanonicalIdentityBeforeModeEvaluation(t *testing.T) {
 	d := openTestDB(t)
 	seedUser(t, d, 1)
