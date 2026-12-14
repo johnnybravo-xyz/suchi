@@ -27,7 +27,7 @@ const browserAssets = {
     handler(_, bundle) {
       for (const [name, output] of Object.entries(bundle)) {
         if (!/^assets\/.+\.(js|css)$/.test(name)) continue
-        const source = gzipSync(output.type === 'chunk' ? output.code : output.source)
+        const source = gzipSync(output.type === 'chunk' ? output.code : output.source, { level: 9 })
         this.emitFile({ type: 'asset', fileName: `${name}.gz`, source })
       }
     },

@@ -70,7 +70,8 @@ pinned Bun stage and copies only `ui/dist` into the Go stage; Bun and
 `node_modules` do not enter either runtime image. All paths preserve a single
 offline binary and serve `third-party-notices.txt` with the application.
 
-Vite writes gzip copies of hashed JavaScript and CSS alongside the originals.
+Vite compresses hashed JavaScript and CSS once at build time (gzip level 9)
+and keeps the originals alongside the compressed files.
 The manifest covers both representations. `core/ui/spa.go` serves the smaller
 copy when the browser advertises `gzip` without a quality parameter. It varies
 the response on `Accept-Encoding` and keeps the original media type and immutable
@@ -119,10 +120,7 @@ and proxies only backend routes.
 
 ```sh
 make ui
-for asset in ui/dist/assets/*.js; do
-  printf '%s ' "$asset"
-  gzip -nc "$asset" | wc -c
-done
+wc -c ui/dist/assets/*.js.gz
 ```
 
 ## Routing and loading
