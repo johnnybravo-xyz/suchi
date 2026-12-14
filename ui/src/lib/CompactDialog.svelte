@@ -37,15 +37,22 @@
     }
   })
 
+  function dismiss() {
+    if (busy) return
+    // Native focus return needs the dialog to still be in the document.
+    dialog.close()
+    onClose()
+  }
+
   function outside(event) {
-    if (event.target !== dialog || busy) return
+    if (event.target !== dialog) return
     const { left, right, top, bottom } = dialog.getBoundingClientRect()
-    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) onClose()
+    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dismiss()
   }
 </script>
 
 <dialog bind:this={dialog} aria-label={label} onpointerdown={outside}
-        oncancel={event => { event.preventDefault(); if (!busy) onClose() }}>
+        oncancel={event => { event.preventDefault(); dismiss() }}>
   {@render children()}
 </dialog>
 
