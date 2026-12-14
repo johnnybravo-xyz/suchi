@@ -88,7 +88,7 @@ type createSavedViewArgs struct {
 		From  string `json:"from" jsonschema:"first month, YYYY-MM"`
 		To    string `json:"to" jsonschema:"last month inclusive, YYYY-MM"`
 		Basis string `json:"basis" jsonschema:"same date basis as get_view_coverage"`
-	} `json:"coverage,omitempty" jsonschema:"monthly window for a missing-document View; omit for an ordinary search View"`
+	} `json:"coverage,omitempty" jsonschema:"monthly window for a recurring document view; omit for an ordinary search view"`
 }
 
 func registerCreateSavedView(server *mcp.Server, client *suchiClient) {

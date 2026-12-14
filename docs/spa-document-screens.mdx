@@ -233,14 +233,17 @@ and `precision=day`; exact-day and all-dates agendas page by 500.
 `lib/intelligence.js` preserves precision, so partial dates never populate day
 cells. [Document dates](/document-dates) owns review/display behavior.
 
-Views mounts `ViewCoverage.svelte` only on request. It loads a year of counts
-for the selected View and date basis, then one page of matching documents on
-selection. The server applies the View and visibility rules before aggregation;
-the browser never downloads the full result set to count it.
-The missing-document starter uses the ordinary editor. A saved `coverage`
-window opens `#/views?coverage=<id>` from the Dashboard, Views or Omnibox.
-Only the displayed year is requested. Type tags retain their IDs; `sender:`
-matches the named correspondent only in the sender role.
+Views separates saved `coverage` windows from ordinary filters. `ViewMonths.svelte`
+requests a year of counts as each recurring row comes into view, never for
+ordinary rows. `#/views?coverage=all` compares windows intersecting the selected
+year. Each row uses its saved basis unless the user chooses a common one.
+`#/views?coverage=<id>` opens one checklist from Views, Dashboard or Omnibox;
+comparison links carry the year, basis, gap filter and optional month. The
+same checklist appears in a native dialog on tablets. Only finished months in
+the saved range can be gaps. Selecting a match or unknown month loads one page
+of documents. The server applies the View and visibility rules before aggregation.
+The recurring starter uses the ordinary editor. Type tags retain their IDs;
+`sender:` matches the named correspondent only in the sender role.
 
 Calendar exports use `lib/calendarExport.js` for explicitly requested, reviewed
 exact-day `.ics` files: escape text, fold UTF-8 lines, preserve stable event IDs,

@@ -2,7 +2,8 @@
 
 import { expect, test } from '@playwright/test'
 
-test('monthly coverage switches saved views and date basis without carrying over matches', async ({ page }) => {
+async function archive(page) {
+  await page.clock.setFixedTime(new Date(2025, 5, 15))
   const requests = []
   await page.route('**/api/**', route => {
     const { pathname, searchParams } = new URL(route.request().url())
@@ -12,43 +13,120 @@ test('monthly coverage switches saved views and date basis without carrying over
     else if (pathname === '/api/jd/systems') body = { introduced: false, default_system_code: '', results: [] }
     else if (pathname === '/api/admin/setup/state') body = { filing_tree_chosen: true }
     else if (pathname === '/api/saved_views/') body = { results: [
-      { id: 4, name: 'Bills', filter_json: '{}' },
-      { id: 7, name: 'Statements', owner_id: 2, shared: true, filter_json: '{"document_ids":[42,43]}' },
+      { id: 1, name: 'Insurance', filter_json: '{"q":"tag:insurance"}' },
+      { id: 4, name: 'Bills', filter_json: '{"coverage":{"from":"2025-04","to":"2025-08","basis":"issued"}}' },
+      { id: 7, name: 'Statements', owner_id: 2, shared: true, filter_json: '{"coverage":{"from":"2024-02","to":"2025-04","basis":"service"}}' },
+      { id: 9, name: 'Rent', filter_json: '{"coverage":{"from":"2025-01","to":"2025-02","basis":"issued"}}' },
     ] }
     else if (pathname.endsWith('/coverage')) {
-      requests.push(pathname)
-      const statements = pathname === '/api/saved_views/7/coverage' && searchParams.get('year') === '2024'
-      const service = searchParams.get('basis') === 'service'
-      const month = searchParams.get('month')
+      const id = Number(pathname.split('/')[3])
+      const { year, basis, month, page: number } = Object.fromEntries(searchParams)
+      requests.push({ id, year, basis, month })
       if (month) {
-        if (!statements || !service) return route.fulfill({ status: 400, json: {} })
-        body = { results: month === '3' ? [{ id: 42, title: 'March statement' }] : month === 'unknown' ? [{ id: 43, title: 'Unsorted statement' }] : [], has_more: false }
+        if (month === 'unknown') body = { results: [{ id: 43, title: 'Unsorted statement' }] }
+        else if (month === '3' && basis === 'service') body = { results: [{ id: 42, title: 'March statement' }] }
+        else if (month === '5' && number === '1') body = { results: [{ id: 45, title: 'May bill' }], has_more: true }
+        else if (month === '5' && number === '2') body = { results: [{ id: 46, title: 'May adjustment' }] }
+        else return route.fulfill({ status: 400, json: {} })
       } else {
-        body = { months: Array(12).fill(0), unknown: statements ? 1 : 0 }
-        if (statements) body.months[service ? 2 : 3] = 1
+        const months = Array(12).fill(0)
+        if (id === 7 || id === 1) months[basis === 'service' ? 2 : 3] = 1
+        if (id === 4) months[4] = 2
+        if (id === 9) months[0] = months[1] = 1
+        body = { months, unknown: id === 9 ? 0 : 1 }
       }
     }
     return route.fulfill({ json: body })
   })
+  return requests
+}
+
+test('recurring documents list each view once, then open only that checklist', async ({ page }) => {
+  const requests = await archive(page)
   await page.goto('/#/views')
-  const toggle = page.getByRole('button', { name: 'Monthly coverage' })
-  await expect(toggle).toBeVisible()
+  const recurring = page.getByRole('region', { name: 'Recurring Documents' })
+  await expect(recurring.getByText('Check April', { exact: true })).toBeVisible()
+  await expect(page.getByText('Bills', { exact: true })).toHaveCount(1)
+  await expect(page.getByRole('link', { name: /Insurance/ })).toHaveAttribute('href', '#/documents?q=tag%3Ainsurance')
+  expect(requests.some(r => r.id === 1 || r.month)).toBe(false)
+  await recurring.getByRole('link', { name: /Bills/ }).click()
+  await expect(page.getByRole('heading', { name: '1 month to check' })).toBeVisible()
+  await expect(page.getByText('1 of 2 finished months matched.')).toBeVisible()
+  await expect(page.getByText(/Insurance|Statements|Rent/)).toHaveCount(0)
+  await expect(page.getByRole('combobox')).toHaveCount(1)
+  await page.getByRole('button', { name: 'April 2025 No match' }).click()
+  await page.getByRole('button', { name: 'Review documents without a month' }).click()
+  await expect(page.getByRole('link', { name: 'Unsorted statement' })).toHaveAttribute('href', '#/doc/43')
+  await page.getByText('Matched months (1)').click()
+  await page.getByRole('button', { name: 'May 2025 2 documents' }).click()
+  await expect(page.getByRole('link', { name: 'May bill' })).toBeVisible()
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await expect(page.getByRole('link', { name: 'May adjustment' })).toBeVisible()
+  await page.getByRole('link', { name: 'Back to Views' }).click()
+  await expect(page.getByRole('link', { name: /Insurance/ })).toBeVisible()
+})
+
+test('compare recurring documents respects saved bases, finished months and back navigation', async ({ page }) => {
+  await archive(page)
+  await page.goto('/#/views?coverage=all')
+  await expect(page.getByRole('link', { name: 'Statements · March · 1 document' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Bills · May · 2 documents' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Bills · (March|June|July|September)/ })).toHaveCount(0)
+  await expect(page.getByText('Insurance')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Rent · January/ })).toBeVisible()
+  await page.getByLabel('Only views with gaps').check()
+  await expect(page.getByRole('link', { name: /Rent/ })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Statements · March · 1 document' }).click()
+  await expect(page.getByRole('link', { name: 'March statement' })).toHaveAttribute('href', '#/doc/42')
+  await expect(page.getByRole('button', { name: /Edit/ })).toHaveCount(0)
+  await page.getByLabel('Date basis').selectOption('issued')
+  await expect(page.getByRole('button', { name: 'March 2025 No match' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'March statement' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Compare all' }).click()
+  await expect(page.getByLabel('Only views with gaps')).toBeChecked()
+  await expect(page.getByLabel('Date basis')).toHaveValue('saved')
+  await page.getByLabel('Date basis').selectOption('issued')
+  await page.getByRole('button', { name: 'Previous year' }).click()
+  await expect(page.getByRole('link', { name: /Bills/ })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Statements · March · No match' }).click()
+  await expect(page.getByText(/No documents matched this month/)).toBeVisible()
+  await page.goBack()
+  await expect(page.getByLabel('Year', { exact: true })).toHaveValue('2024')
+  await expect(page.getByLabel('Date basis')).toHaveValue('issued')
+  expect(await page.locator('.matrix').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+})
+
+test('recurring checks keep one-time filters separate and never substitute another view', async ({ page }) => {
+  const requests = await archive(page)
+  await page.goto('/#/views?coverage=999')
+  await expect(page.getByText('This view is no longer available.')).toBeVisible()
   expect(requests).toEqual([])
-  await toggle.click()
-  const panel = page.getByRole('region', { name: 'Monthly coverage' })
-  await panel.getByLabel('Saved view').selectOption({ label: 'Statements' })
-  await panel.getByLabel('Year').fill('2024')
-  await expect(panel.getByRole('button', { name: 'Apr 1' })).toBeEnabled()
-  await panel.getByLabel('Date basis').selectOption('service')
-  await expect(panel.getByRole('button', { name: 'Apr 0' })).toBeDisabled()
-  await panel.getByRole('button', { name: 'Mar 1' }).click()
-  await expect(panel.getByRole('link', { name: 'March statement' })).toHaveAttribute('href', '#/doc/42')
-  await panel.getByRole('button', { name: 'Unknown month: 1' }).click()
-  await expect(panel.getByRole('link', { name: 'Unsorted statement' })).toHaveAttribute('href', '#/doc/43')
-  expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
-  await panel.getByLabel('Saved view').selectOption({ label: 'Bills' })
-  await expect(panel.getByRole('button', { name: 'Unknown month: 0' })).toBeDisabled()
-  await expect(panel.getByRole('link')).toHaveCount(0)
-  await toggle.click()
-  await expect(panel).toBeHidden()
+  await page.getByRole('link', { name: 'Back to Views' }).click()
+  await page.getByRole('button', { name: 'Check months for Insurance' }).click()
+  await page.getByLabel('Year', { exact: true }).fill('2024')
+  await page.getByLabel('Date basis').selectOption('service')
+  await page.getByText('Matched months (1)').click()
+  await page.getByRole('button', { name: 'March 2024 1 document' }).click()
+  await expect(page.getByRole('link', { name: 'March statement' })).toBeVisible()
+  expect(requests.at(-1)).toEqual({ id: 1, year: '2024', basis: 'service', month: '3' })
+  await page.getByLabel('Year', { exact: true }).fill('2026')
+  await expect(page.getByText('No finished months in range')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'March statement' })).toHaveCount(0)
+})
+
+test('recurring documents on tablets open in a sheet; one failed row can retry', async ({ page }) => {
+  await page.setViewportSize({ width: 834, height: 1112 })
+  await archive(page)
+  await page.route('**/api/saved_views/4/coverage?*', route => route.fulfill({ status: 500, json: {} }), { times: 1 })
+  await page.goto('/#/views?coverage=all')
+  const sheet = page.getByRole('dialog', { name: 'Recurring Documents' })
+  await expect(sheet.getByRole('link', { name: /Rent · February/ })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Retry' }).click()
+  await sheet.getByRole('link', { name: 'Bills · April · No match' }).click()
+  await expect(sheet.getByText(/No documents matched this month/)).toBeVisible()
+  await sheet.getByRole('link', { name: 'Compare all' }).click()
+  await expect(sheet.getByRole('heading', { name: 'Compare all' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await expect(page.getByRole('link', { name: /Bills/ })).toBeVisible()
 })

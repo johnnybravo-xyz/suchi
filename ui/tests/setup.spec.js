@@ -3265,7 +3265,7 @@ test('stores new saved views as one canonical query', async ({ page }) => {
   })
 })
 
-test('prepares a missing-document view before the first payslip arrives', async ({ page }) => {
+test('prepares a recurring document view before the first payslip arrives', async ({ page }) => {
   await mockAPI(page)
   for (const [path, id] of [['tags', 7], ['correspondents', 9]]) {
     await page.route(`**/api/${path}/`, route => {
@@ -3277,7 +3277,7 @@ test('prepares a missing-document view before the first payslip arrives', async 
     })
   }
   await page.goto('/#/views')
-  await page.getByRole('button', { name: 'Create a missing-document view' }).click()
+  await page.getByRole('button', { name: 'Create a recurring document view' }).click()
   await page.getByLabel('View name').fill('Loan application')
   await page.getByLabel('First month').fill('2031-01')
   await page.getByLabel('Last month').fill('2031-06')
@@ -3314,6 +3314,7 @@ test('prepares a missing-document view before the first payslip arrives', async 
 })
 
 test('checks missing documents by sender, type and month range across years', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 5, 12))
   const savedViews = []
   await mockAPI(page, { savedViews, userRole: 'member', capabilities: ['share_views'],
     tags: [{ id: 7, name: 'Invoice' }], correspondents: [{ id: 9, name: 'Acme "East"' }] })
@@ -3329,7 +3330,7 @@ test('checks missing documents by sender, type and month range across years', as
     return route.fulfill({ json: { months, unknown: 1 } })
   })
   await page.goto('/#/views')
-  await page.getByRole('button', { name: 'Create a missing-document view' }).click()
+  await page.getByRole('button', { name: 'Create a recurring document view' }).click()
   await page.getByLabel('View name').fill('Quarterly audit')
   await expect(page.getByRole('option', { name: /^Create (tag|correspondent)$/ })).toHaveCount(0)
   await page.getByLabel('Document type or tag').selectOption('7')
@@ -3341,19 +3342,19 @@ test('checks missing documents by sender, type and month range across years', as
   await page.getByLabel('Last month').fill('2026-02')
   await page.getByLabel('Date basis').selectOption('service')
   await save.click()
-  await expect(page.getByRole('button', { name: 'Dec 2' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'December 2025 2 documents' })).toBeVisible()
   expect(JSON.parse(savedViews[0].filter_json)).toEqual({
     q: 'sender:"Acme \\"East\\""',
     tags__id__in: [7],
     coverage: { from: '2025-12', to: '2026-02', basis: 'service' },
   })
-  await expect(page.getByRole('button', { name: 'Nov 0' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /November 2025/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Next year' }).click()
-  await expect(page.getByRole('button', { name: 'Jan 0' })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Feb 0' })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Mar 0' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'January 2026 No match' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'February 2026 No match' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /March 2026/ })).toHaveCount(0)
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Dec 2' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'December 2025 2 documents' })).toBeVisible()
   await page.getByRole('button', { name: 'Edit Quarterly audit' }).click()
   await expect(page.getByLabel('Sender', { exact: true })).toHaveValue('Acme "East"')
   await expect(page.getByLabel('Document type or tag')).toHaveValue('7')

@@ -20,6 +20,7 @@
   import ISODateInput from '../lib/ISODateInput.svelte'
   import RuleWorkspace from '../lib/RuleWorkspace.svelte'
   import ViewCoverage from '../lib/ViewCoverage.svelte'
+  import ViewMonths from '../lib/ViewMonths.svelte'
   import RuleRow from '../lib/RuleRow.svelte'
   import RuleEmpty from '../lib/RuleEmpty.svelte'
   import RuleSection from '../lib/RuleSection.svelte'
@@ -33,8 +34,9 @@
   let saving = $state(false)
   let saveError = $state('')
   let editorOpen = $state(false)
-  const coverageID = $derived(Number(route.query.get('coverage')))
-  const coverageView = $derived(views.find(v => v.id === coverageID))
+  const coverage = $derived(route.query.get('coverage'))
+  const recurring = $derived(views.filter(view => view.filters.coverage))
+  const ordinary = $derived(views.filter(view => !view.filters.coverage))
   const validMonth = /^[1-9]\d{3}-(0[1-9]|1[0-2])$/
   const invalidRange = $derived(nv.coverage && (!validMonth.test(nv.coverage.from) || !validMonth.test(nv.coverage.to) || nv.coverage.from > nv.coverage.to))
   let editing = $state(null)
@@ -134,7 +136,14 @@
       const r = await listSavedViews({ include: 'shared' })
       if (version !== loadVersion) return
       const raw = r?.results || r || []
-      views = raw.map(view => ({ ...view, filters: parseSavedViewFilters(view.filter_json) }))
+      const current = new Date().getFullYear()
+      views = raw.map(view => {
+        const filters = parseSavedViewFilters(view.filter_json)
+        if (!filters.coverage) return { ...view, filters }
+        const first = Number(filters.coverage.from.slice(0, 4))
+        const last = Number(filters.coverage.to.slice(0, 4))
+        return { ...view, filters, first, last, year: Math.max(first, Math.min(last, current)) }
+      })
     } catch (ex) {
       if (version === loadVersion) loadError = ex.message || translate("views.couldNotLoadSavedViews2")
     } finally {
@@ -149,7 +158,6 @@
   }
 
   function filterSummary(filters) {
-    if (filters.coverage) return translate('views.coverageRange', filters.coverage)
     const summary = []
     if (Array.isArray(filters.document_ids) && filters.document_ids.length) {
       summary.push(plural("views.savedDocumentCount", filters.document_ids.length))
@@ -411,6 +419,7 @@
       await deleteSavedView(view.id)
       views = views.filter(candidate => candidate.id !== view.id)
       if (editing?.id === view.id) resetEditor()
+      if (coverage === String(view.id)) go('#/views', { replace: true })
       notify?.(translate("views.viewDeleted"))
       deleteRequest = null
     } catch (ex) {
@@ -700,17 +709,34 @@
         </div>
       {/snippet}
     </RuleWorkspace>
+  {:else if coverage !== null && !loading && !loadError}
+    {#key coverage}
+      <ViewCoverage {recurring} view={views.find(view => view.id === Number(coverage))}
+                    comparing={coverage === 'all'} onedit={openEdit} />
+    {/key}
   {:else}
+    {#snippet createRecurring()}
+      <button class="check-missing" onclick={() => openPattern('missing')}>
+        <Icon name="plus" size={16} /> {translate('views.checkMissing')}
+      </button>
+    {/snippet}
+    {#if !loading && !loadError && recurring.length}
+      <section class="recurring" aria-labelledby="recurring-heading">
+        <header>
+          <h2 id="recurring-heading">{translate('views.coverage')}</h2>
+          <a href={filingHref('#/views?coverage=all')}>{translate('views.compareAll')} <Icon name="chev" size={15} /></a>
+        </header>
+        {#each recurring as view (view.id)}
+          <ViewMonths {view} />
+        {/each}
+        {@render createRecurring()}
+      </section>
+    {/if}
     <RuleWorkspace class="views-panel"
-                   title={translate("views.views")}
+                   title={translate(recurring.length ? 'views.savedViews' : 'views.views')}
                    description={translate("views.savedFiltersThatReopenExactlyWhereYou")}
                    headingId="views-heading">
       {#snippet actions()}
-        {#if !loading && !loadError && views.length}
-          <button class="btn" aria-expanded={!!coverageView} onclick={() => go(coverageView ? '#/views' : `#/views?coverage=${views[0].id}`)}>
-            {translate("views.coverage")}
-          </button>
-        {/if}
         <button class="btn primary new-view" onclick={() => openCreate()}>
           <Icon name="plus" size={15} /> {translate("views.newView")}
         </button>
@@ -729,22 +755,17 @@
           {/snippet}
         </RuleEmpty>
       {:else}
-        <button class="check-missing" onclick={() => openPattern('missing')}>
-          <Icon name="calendar" size={17} /> {translate('views.checkMissing')} <Icon name="chev" size={14} />
-        </button>
-        {#if views.length === 0}
-          <RuleEmpty title={translate("views.noViewsYet")}
+        {#if !recurring.length}{@render createRecurring()}{/if}
+        {#if !ordinary.length}
+          <RuleEmpty title={translate(recurring.length ? 'dashboard.noSavedViewsYet' : 'views.noViewsYet')}
                      description={translate("views.aViewIsAFilterYouKeep")}
                      patterns={viewPatterns}
                      onselect={openPattern} />
         {/if}
       {/if}
-      {#if !loading && !loadError && views.length}
-        {#if coverageView}
-          {#key coverageView.id}<ViewCoverage {views} view={coverageView} />{/key}
-        {/if}
+      {#if !loading && !loadError && ordinary.length}
         <div class="views-list" role="list">
-          {#each views as view (view.id)}
+          {#each ordinary as view (view.id)}
             <RuleRow class="view-row"
                      title={view.name}
                      summary={filterSummary(view.filters)}
@@ -753,6 +774,9 @@
                      actionLabel={translate("views.editValue", { "name": view.name })}
                      onaction={() => openEdit(view)}>
               {#snippet trailing()}
+                <button class="calendar-check" title={translate('views.checkMonths', { name: view.name })}
+                        aria-label={translate('views.checkMonths', { name: view.name })}
+                        onclick={() => go(`#/views?coverage=${view.id}`)}><Icon name="calendar" /></button>
                 {#if view.shared}
                   <span class="shared-pill" title={view.owner_id ? translate("views.sharedByUserValue", { "owner_id": view.owner_id }) : translate("views.sharedWithEveryUser")}>{translate("views.shared")}</span>
                 {/if}
@@ -841,9 +865,24 @@
   .snapshot-note > span:last-child { display: flex; flex-direction: column; gap: 3px; }
   .snapshot-note strong { font-size: .82rem; }
   .snapshot-note small { color: var(--muted); font-size: .72rem; line-height: 1.45; }
-  .check-missing { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--accent); padding: 14px 20px; font-weight: 600; font-size: .85rem; cursor: pointer; }
+  .recurring { margin-bottom: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .recurring header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 12px 20px; }
+  .recurring h2 { font-size: 1rem; }
+  .recurring a, .check-missing, .calendar-check {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 38px; color: var(--accent);
+    text-decoration: none; font-size: .84rem; font-weight: 600; background: none; border: 0;
+  }
+  .check-missing { width: 100%; padding: 14px 20px; border-bottom: 1px solid var(--line); text-align: start; }
+  .recurring .check-missing { border-bottom: 0; border-top: 1px solid var(--line); }
   .check-missing:focus-visible { outline-offset: -3px; }
-  @media (hover:hover) and (pointer:fine) { .check-missing:hover { background: var(--tint); } }
+  .calendar-check { justify-content: center; color: var(--muted); min-width: 34px; border-radius: 6px; }
+  @media (hover:hover) and (pointer:fine) {
+    .recurring a:hover { text-decoration: underline; }
+    .check-missing:hover, .calendar-check:hover { background: var(--tint); color: var(--accent); }
+  }
+  @media (pointer: coarse) {
+    .calendar-check, .recurring a { min-height: 44px; min-width: 44px; }
+  }
   .period { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); gap: 10px; max-width: 640px; }
   .period label { display: grid; gap: 5px; min-width: 0; font-size: .8rem; font-weight: 600; }
   .period .input { width: 100%; min-width: 0; }
