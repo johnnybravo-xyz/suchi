@@ -90,6 +90,9 @@ func TestPreviewEmailRendersStoredHTMLBody(t *testing.T) {
 func TestPreviewEmailEscapesPlainTextBody(t *testing.T) {
 	s := newUISrv(t)
 	id := seedEmailPreviewDoc(t, s, "subject: A note\n\nHello <script>alert('no')</script>")
+	if _, err := s.DB.ExecWrite(t.Context(), `UPDATE documents SET mime_type = ' Message/Global; charset=utf-8' WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
 	rec := previewEmail(t, s, id)
 
 	if rec.Code != 200 {

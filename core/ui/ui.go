@@ -273,11 +273,13 @@ func (s *Server) Preview(w http.ResponseWriter, r *http.Request) {
 	// Keep previews in an opaque origin unless serveBlob identifies a PDF.
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; img-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; sandbox")
+	// Only message previews use extracted text. Avoid copying it for every
+	// PDF range request; mimeutil still decides which messages render as mail.
 	var sens, mimeType, content sql.NullString
 	principal := auth.FromContext(r.Context())
 	err := s.DB.Read.QueryRowContext(r.Context(),
-		`SELECT sensitivity, mime_type, content FROM documents
-		 WHERE id = ? AND (trashed_at IS NULL OR owner_id = ? OR ?)`,
+		`SELECT sensitivity, mime_type, CASE WHEN mime_type LIKE '%message/%' THEN content END
+		 FROM documents WHERE id = ? AND (trashed_at IS NULL OR owner_id = ? OR ?)`,
 		id, principal.UserID, principal.Role == "admin").Scan(&sens, &mimeType, &content)
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)
