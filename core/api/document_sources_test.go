@@ -234,7 +234,7 @@ func TestDocumentDetailEncryptionState(t *testing.T) {
 	s := &Server{DB: d, Authz: authz.ACLAuthorizer{DB: d}, Log: slog.Default()}
 	for _, state := range []string{"", "encrypted", "decrypted"} {
 		t.Run(state, func(t *testing.T) {
-			if _, err := d.Write.Exec("UPDATE documents SET encryption_state = NULLIF(?, '') WHERE id = 1", state); err != nil {
+			if _, err := d.Write.Exec("UPDATE documents SET encryption_state = NULLIF(?, ''), thumb_sha = 'page-one' WHERE id = 1", state); err != nil {
 				t.Fatal(err)
 			}
 			req := httptest.NewRequest(http.MethodGet, "/api/documents/1", nil)
@@ -251,6 +251,13 @@ func TestDocumentDetailEncryptionState(t *testing.T) {
 			}
 			if detail.EncryptionState != state {
 				t.Fatalf("encryption_state=%q, want %q", detail.EncryptionState, state)
+			}
+			wantThumb := "page-one"
+			if state == "encrypted" {
+				wantThumb = ""
+			}
+			if detail.ThumbSHA != wantThumb {
+				t.Fatalf("thumb_sha=%q, want %q", detail.ThumbSHA, wantThumb)
 			}
 		})
 	}

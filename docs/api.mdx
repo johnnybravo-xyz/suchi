@@ -980,9 +980,9 @@ was recorded reports its `created_at` for both.
 Document lists and detail responses keep tag slugs in `tags`. The optional
 `tag_names` object maps each assigned slug to its display name when the two
 differ. Use the slug when there is no entry.
-`thumb_sha` non-empty means the row has a thumbnail at
-`/api/documents/{id}/thumb` (client can render immediately without
-a HEAD probe).
+When a list or detail response includes `thumb_sha`, request
+`/api/documents/{id}/thumb` without a separate HEAD probe. Detail omits
+`thumb_sha` for locked documents and documents in Trash.
 `split_origin_id` is the immutable id of the upload that produced a split child;
 `split_index` is its one-based part number. Unlike `split_parent_id`, the origin
 survives later hard deletion of the retired parent. ASN split children also

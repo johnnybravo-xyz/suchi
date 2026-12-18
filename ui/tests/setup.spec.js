@@ -4004,16 +4004,37 @@ test('keeps wide document detail within one viewport-height row', async ({ page 
   expect(layout.sidebarScrollHeight).toBeGreaterThan(layout.sidebarClientHeight)
 })
 
+test('document detail keeps a thumbnail until the full preview loads', async ({ page }) => {
+  await mockAPI(page, {
+    thumbnailFailures: [],
+    documentDetails: { 42: { document: { thumb_sha: 'page-one' } } },
+  })
+  let pending
+  await page.route('**/preview/42', route => { pending = route })
+  await page.goto('/#/doc/42')
+  const preview = page.locator('.preview')
+  const loading = preview.getByRole('progressbar', { name: 'Loading document' })
+  await expect(preview.locator('img')).toHaveAttribute('src', '/api/documents/42/thumb')
+  await expect(loading).toBeVisible()
+  await expect.poll(() => !!pending).toBe(true)
+  await pending.fulfill({ contentType: 'text/html', body: '<p>Full receipt</p>' })
+  await expect(preview.locator('iframe').contentFrame().getByText('Full receipt')).toBeVisible()
+  await expect(preview.locator('img')).toHaveCount(0)
+  await expect(loading).toHaveCount(0)
+})
+
 test('protects restricted previews like confidential documents', async ({ page }) => {
   await mockAPI(page, {
     documentSensitivity: 'restricted',
     documentContent: 'Account number 1234',
+    documentDetails: { 42: { document: { thumb_sha: 'private' } } },
   })
   await page.goto('/#/doc/42')
 
   const preview = page.locator('.preview')
   await expect(preview.getByText('Restricted')).toBeVisible()
-  await expect(preview.locator('iframe')).toHaveCount(0)
+  await expect(preview.locator('iframe, img')).toHaveCount(0)
+  await expect(preview.getByRole('progressbar')).toHaveCount(0)
   await expect(page.locator('.extracted')).toHaveAttribute('aria-hidden', 'true')
   await expect(page.getByLabel('Sensitivity')).toHaveValue('restricted')
 
@@ -5328,11 +5349,13 @@ test('Quick Look steps through visible results, keeping focus, selection and sen
     const url = new URL(request.url())
     if (url.pathname.startsWith('/preview/')) previews.push(url.pathname + url.search)
   })
-  await mockAPI(page, { documents: [
-    { id: 8, title: 'First receipt', mime_type: 'application/pdf' },
-    { id: 9, title: 'Private receipt', mime_type: 'application/pdf', sensitivity: 'restricted' },
+  await mockAPI(page, { thumbnailFailures: [], documents: [
+    { id: 8, title: 'First receipt', mime_type: 'application/pdf', thumb_sha: 'first' },
+    { id: 9, title: 'Private receipt', mime_type: 'application/pdf', thumb_sha: 'private', sensitivity: 'restricted' },
     { id: 10, title: 'Locked receipt', mime_type: 'application/pdf', encryption_state: 'encrypted' },
   ] })
+  let pending
+  await page.route('**/preview/8', route => { pending = route }, { times: 1 })
   await page.goto('/#/documents?q=receipt')
   const first = page.getByRole('link', { name: 'First receipt', exact: true })
   await expect(first).toBeVisible()
@@ -5343,9 +5366,16 @@ test('Quick Look steps through visible results, keeping focus, selection and sen
   await expect(dialog).toHaveAccessibleName('First receipt')
   await expect(dialog.getByRole('button', { name: 'Previous document' })).toBeDisabled()
   await expect.poll(() => previews).toEqual(['/preview/8'])
+  await expect(dialog.locator('img')).toBeVisible()
+  const loading = dialog.getByRole('progressbar', { name: 'Loading document' })
+  await expect(loading).toBeVisible()
+  await pending.fulfill({ contentType: 'text/html', body: '<p>Receipt</p>' })
+  await expect(dialog.locator('img')).toHaveCount(0)
+  await expect(loading).toHaveCount(0)
   await page.keyboard.press('ArrowRight')
   await expect(dialog).toHaveAccessibleName('Private receipt')
-  await expect(dialog.locator('iframe')).toHaveCount(0)
+  await expect(dialog.locator('iframe, img')).toHaveCount(0)
+  await expect(loading).toHaveCount(0)
   const reveal = dialog.getByRole('button', { name: 'Reveal preview' })
   await reveal.click()
   await expect.poll(() => previews).toEqual(['/preview/8', '/preview/9?reveal=1'])

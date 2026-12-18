@@ -58,8 +58,10 @@ Otherwise, or on image failure, the frame shows the document's initial.
 Thumbnail buttons and Space open `QuickLook.svelte` on the current page.
 It tracks the document by ID across list refreshes and shares the detail
 screen's `DocumentPreview.svelte`. Each step mounts a fresh preview so a
-reveal never carries over. Only the displayed file uses the scoped preview
-endpoint; opening Quick Look doesn't fetch detail records or change routes.
+reveal never carries over. Both screens use `thumb_sha` from the current
+response to show a non-sensitive thumbnail and loading line until the scoped
+preview loads. Only the displayed file uses the preview endpoint;
+opening Quick Look doesn't fetch detail records or change routes.
 
 Initials and text excerpts keep whole graphemes. User text sets its own
 direction with `dir="auto"` or `<bdi>` inside a label. Tag pills use
@@ -178,9 +180,9 @@ Verify the ASN editor, projection chips, and split-upload receipt with
 `DocumentDetail.svelte` owns similar-document results, version history,
 replacement upload, attributed exact-revision notes, typed custom fields,
 outgoing references, and backlinks for one route generation. After the preview
-mounts, similarity, field definitions and dates load concurrently. Version,
-backlink and attachment reads start when the tab strip becomes visible so it
-can show counts. Owners and admins fetch grants and principals on opening
+mounts, field definitions and dates load concurrently. Similarity, version,
+backlink and attachment reads start when the tab strip becomes visible.
+Owners and admins fetch grants and principals on opening
 **Access**; server permissions remain authoritative. The phone-link dialog
 loads on demand. Late reads check the document/account/system generation.
 Notes use screen-local create/update/delete state only

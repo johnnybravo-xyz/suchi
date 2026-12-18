@@ -125,6 +125,9 @@ func TestDocumentDetailIncludesTrashOwnershipAndDeadline(t *testing.T) {
 	s, mux, cas := newTrashAPIServer(t)
 	trashedAt := time.Now().Unix()
 	id := seedTrashAPIDocument(t, s, cas, 1, "Recoverable document", true, trashedAt)
+	if _, err := s.DB.ExecWrite(context.Background(), `UPDATE documents SET thumb_sha = 'page-one' WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
 	path := "/api/documents/" + itoa(id)
 	response := doTrashAPIRequest(t, mux, http.MethodGet, path, memberPrincipal(1))
 	if response.Code != http.StatusOK {
@@ -134,7 +137,7 @@ func TestDocumentDetailIncludesTrashOwnershipAndDeadline(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.OwnerID != 1 || detail.TrashedAt == nil || *detail.TrashedAt != trashedAt ||
+	if detail.ThumbSHA != "" || detail.OwnerID != 1 || detail.TrashedAt == nil || *detail.TrashedAt != trashedAt ||
 		detail.DeletesAt == nil || *detail.DeletesAt != trashedAt+int64(trashservice.Retention/time.Second) {
 		t.Fatalf("unexpected Trash detail: %+v", detail)
 	}
@@ -149,6 +152,9 @@ func TestDocumentDetailIncludesTrashOwnershipAndDeadline(t *testing.T) {
 	var restored map[string]any
 	if err := json.Unmarshal(response.Body.Bytes(), &restored); err != nil {
 		t.Fatal(err)
+	}
+	if restored["thumb_sha"] != "page-one" {
+		t.Fatalf("restored thumbnail missing: %v", restored["thumb_sha"])
 	}
 	if restored["owner_id"] != float64(1) || restored["trashed_at"] != nil || restored["deletes_at"] != nil {
 		t.Fatalf("restored detail still advertises a deletion deadline: %+v", restored)

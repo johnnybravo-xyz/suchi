@@ -900,6 +900,7 @@ type DocumentDetail struct {
 	OriginalSize            int64    `json:"original_size"`
 	ArchiveBlob             string   `json:"archive_blob,omitempty"`
 	ArchiveSize             int64    `json:"archive_size,omitempty"`
+	ThumbSHA                string   `json:"thumb_sha,omitempty"`
 	MIME                    string   `json:"mime_type"`
 	JDCategoryID            int64    `json:"jd_category_id"`
 	// Denormalized JD fields — saves every JSON consumer a round-
@@ -1095,7 +1096,7 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 		       d.languages, d.languages_locked,
 		       d.source_mtime, d.content_source, d.device_content_confidence,
 		       d.device_ocr_language, d.device_content_received_at, COALESCE(d.encryption_state, ''),
-		       d.extraction_note,
+		       d.extraction_note, COALESCE(d.thumb_sha, ''),
 		       EXISTS (SELECT 1 FROM jobs j WHERE j.doc_id = d.id AND j.state IN ('pending', 'running') AND j.kind IN (?, ?))
 		FROM documents d
 		JOIN jd_systems js ON js.id = d.system_id
@@ -1109,7 +1110,7 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 		&d.JDCategoryID, &sensitivity, &d.CreatedAt, &d.AddedAt, &d.UpdatedAt, &trashed,
 		&jdCode, &jdName, &jdAreaName, &languagesStored, &languagesLocked,
 		&sourceMTime, &d.ContentSource, &deviceContentConfidence,
-		&d.DeviceOCRLanguage, &deviceContentReceivedAt, &d.EncryptionState, &d.ExtractionNote, &d.Processing)
+		&d.DeviceOCRLanguage, &deviceContentReceivedAt, &d.EncryptionState, &d.ExtractionNote, &d.ThumbSHA, &d.Processing)
 	if errors.Is(err, sql.ErrNoRows) {
 		s.writeError(w, http.StatusNotFound, "not_found", "document not found")
 		return
@@ -1142,6 +1143,9 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	if sensitivity.Valid {
 		d.Sensitivity = sensitivity.String
+	}
+	if trashed.Valid || d.EncryptionState == "encrypted" {
+		d.ThumbSHA = ""
 	}
 	if trashed.Valid {
 		v := trashed.Int64

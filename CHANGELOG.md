@@ -10,6 +10,9 @@ Notable user-visible changes to Suchi are recorded here.
   to change the thumbnail size. Your browser remembers the choice.
 - Click a thumbnail or press **Space** in Documents or Inbox to preview a
   document. Use the left and right arrows to browse without leaving the page.
+  In Quick Look and document details, a bar above the thumbnail fills when
+  the full preview opens. Confidential and restricted documents stay hidden
+  until revealed.
 
 ### Changed
 

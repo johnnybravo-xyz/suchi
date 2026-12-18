@@ -111,6 +111,7 @@
   let shareURL = $state('')
   let shareBusy = $state(false)
   let documentLinkOpen = $state(false)
+  let relatedStarted = false
   let similar = $state(null)   // {results, method} | null
   let similarLoading = $state(false)
   let similarError = $state('')
@@ -290,7 +291,7 @@
       if (version !== loadVersion || !scopeCurrent(scope) || !doc) return
       doc = editingTitle ? { ...fresh, title: doc.title } : fresh
       if (!editingTitle) titleDraft = fresh.title
-      if (!fresh.processing) void loadSimilarDocuments(documentID, version, scope)
+      if (!fresh.processing && relatedStarted) void loadSimilarDocuments()
     } catch {}
   }
 
@@ -333,10 +334,11 @@
     customFieldEditors = {}
     editingCustomFields = false
     showMoreFields = false
+    relatedStarted = false
     similar = null
     addingReference = false
     newReferenceFieldID = ''
-    similarLoading = false
+    similarLoading = true
     similarError = ''
     relatedTab = selectedRelatedTab
     access = null
@@ -407,7 +409,6 @@
       await tick()
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       void loadCustomFieldDefinitions(version, scope)
-      void loadSimilarDocuments(documentID, version, scope)
       void loadDocumentDates(documentID, version, scope)
     } catch (ex) {
       if (version === loadVersion && scopeCurrent(scope)) err = ex.message || translate("documentDetail.couldNotLoadThisDocument")
@@ -416,14 +417,15 @@
     }
   }
 
-  // These three reads supply the tab badges. The card can be well below
-  // the fold, especially on phones. A new document mounts a new card.
+  // The related card can be well below the fold, especially on phones.
   function loadRelatedWhenVisible(node) {
     if (trashed) return
     const version = loadVersion
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting || version !== loadVersion) return
       observer.disconnect()
+      relatedStarted = true
+      void loadSimilarDocuments()
       void loadVersions()
       void loadBacklinks()
       void loadEmailAttachments()
@@ -432,11 +434,13 @@
     return { destroy: () => observer.disconnect() }
   }
 
-  async function loadSimilarDocuments(documentID = id, version = loadVersion, scope = captureScope()) {
+  async function loadSimilarDocuments() {
+    const version = loadVersion
+    const scope = captureScope()
     similarLoading = true
     similarError = ''
     try {
-      const result = await similarDocs(documentID, reads.signal)
+      const result = await similarDocs(id, reads.signal)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
       similar = result
     } catch (ex) {

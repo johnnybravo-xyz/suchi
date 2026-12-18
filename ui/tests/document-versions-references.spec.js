@@ -108,10 +108,10 @@ test('shows explicit revision state and retries an uncertain replacement with on
   await page.goto('/#/doc/42')
   const similarTab = page.getByRole('tab', { name: /^Similar documents/ })
   await expect(similarTab).toHaveAttribute('aria-selected', 'true')
+  await similarTab.scrollIntoViewIfNeeded()
   await expect(page.getByRole('tabpanel', { name: /^Similar documents/ })).toContainText(
     'No similar documents found.',
   )
-  await similarTab.scrollIntoViewIfNeeded()
   await expect(page.getByRole('tab', { name: 'Versions 1' })).toBeVisible()
   const history = await openVersions(page)
   await expect(history.locator('.version-notice')).toHaveCount(0)
@@ -381,6 +381,7 @@ test('keeps outgoing and incoming document links in one compact tab', async ({ p
 
   await page.goto('/#/doc/42')
   const similarDocuments = page.getByRole('tabpanel', { name: 'Similar documents' })
+  await page.getByRole('tab', { name: 'Similar documents' }).scrollIntoViewIfNeeded()
   await expect(similarDocuments.getByText('Related receipt', { exact: true })).toBeVisible()
   await expect(similarDocuments.getByText('fts', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'More · 1 field' }).click()
