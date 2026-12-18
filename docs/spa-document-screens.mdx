@@ -279,6 +279,8 @@ queue. The shell routes top-bar, command and global-drop entry points there; no
 second modal owns upload state. A batch records every file synchronously in
 selection order and sends them sequentially to its captured system. Each entry
 keeps one idempotency key for retry and drops its `File` after acceptance.
+`upload_bus.svelte.js` groups nearby upload and receipt notifications into
+one stats refresh. Continuous batches still refresh during the transfer.
 Rows are checked once after acceptance, then only when `processing_bus.svelte.js`
 reports that App's `/api/stats/` poll saw finished work (fewer unfinished
 documents, or none); the screen owns no timer. Checks run four at a time and read

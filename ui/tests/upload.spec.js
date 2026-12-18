@@ -101,6 +101,11 @@ test('leaves pastes outside upload and inside text inputs untouched', async ({ p
 
 test('shows every selected file before the first upload finishes and preserves order', async ({ page }) => {
   let firstUpload
+  let statsReads = 0
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/stats/') statsReads++
+  })
+  await page.clock.install()
   await mockUpload(page, { upload: (route, index) => {
     if (index === 1) {
       firstUpload = route
@@ -119,8 +124,36 @@ test('shows every selected file before the first upload finishes and preserves o
   await expect(rows.nth(2)).toContainText('third.png')
   await expect(rows.nth(2)).toContainText('Waiting')
   await expect(page.getByRole('status')).toHaveText('0 of 3 finished')
+  await expect.poll(() => statsReads).toBe(1)
+  await page.clock.pauseAt(new Date(Date.now() + 1000))
   await firstUpload.fulfill({ json: { id: 41 } })
-  await expect(page.getByRole('status')).toContainText('3 uploaded')
+  await expect(page.getByRole('status')).toContainText('3 uploaded · 3 ready')
+  await page.clock.runFor(1000)
+  await expect.poll(() => statsReads).toBe(2)
+})
+
+test('refreshes stats during continuous uploads and after the last file', async ({ page }) => {
+  const pending = []
+  let statsReads = 0
+  await page.clock.install()
+  await mockUpload(page, {
+    processing: () => { statsReads++; return 0 },
+    upload: route => { pending.push(route) },
+  })
+  await page.goto('/#/upload')
+  await page.locator('input[type=file]').setInputFiles(Array.from({ length: 8 }, (_, i) => file(`${i}.png`)))
+  await expect.poll(() => statsReads).toBe(1)
+  await page.clock.pauseAt(new Date(Date.now() + 1000))
+  const rows = page.locator('.queue-row')
+  for (let i = 0; i < 8; i++) {
+    await expect.poll(() => pending.length).toBe(i + 1)
+    await pending[i].fulfill({ json: { id: 41 } })
+    await expect(rows.nth(i)).toContainText('Ready')
+    if (i < 7) await page.clock.runFor(150)
+  }
+  await expect.poll(() => statsReads).toBe(2)
+  await page.clock.runFor(1000)
+  await expect.poll(() => statsReads).toBe(3)
 })
 
 test('a global file drop opens the full upload queue', async ({ page }) => {
