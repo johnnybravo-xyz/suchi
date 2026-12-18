@@ -7,7 +7,7 @@
   import AccountSettings from './AccountSettings.svelte'
   import Lazy from '../lib/Lazy.svelte'
 
-  let { loadArchive, notify, accountNotify, initialTab = '', initialSection = '', initialPeople = '', initialMetadata = '', setupNeeded = false, setupError = false, onRetrySetup, onTaxonomyChanged } = $props()
+  let { loadArchive, notify, accountNotify, initialTab = '', initialSection = '', initialPeople = '', initialMetadata = '', archiveSetup, setupNeeded = false, setupError = false, onRetrySetup, onTaxonomyChanged } = $props()
 
   const isAdmin = $derived(session.user?.role === 'admin')
   const archiveSelected = $derived(isAdmin && initialTab === 'archive')
@@ -30,7 +30,7 @@
 
   {#if archiveSelected}
     <div class="archive-slot">
-      <Lazy load={loadArchive} props={{ notify, initialSection, initialPeople, initialMetadata, onTaxonomyChanged }} />
+      <Lazy load={loadArchive} props={{ notify, initialSection, initialPeople, initialMetadata, archiveSetup, setupError, onTaxonomyChanged }} />
     </div>
   {:else}
     <AccountSettings {notify} {accountNotify} />

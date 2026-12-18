@@ -2093,12 +2093,16 @@ test('keeps the reading amount editable when its standalone save fails', async (
 })
 
 test('archive status and section search work while another badge is pending', async ({ page }) => {
-  await mockAPI(page, { filingTreeChosen: true })
+  const apiRequests = []
+  await mockAPI(page, { filingTreeChosen: true, apiRequests })
   let pending
   await page.route('**/api/admin/settings/preferences', route => { pending = route })
+  await page.goto('/#/dashboard')
+  await expect(page.locator('.metrics .metric')).toHaveCount(4)
   await page.goto('/#/settings?tab=archive')
   await expect.poll(() => !!pending).toBe(true)
   await expect(page.locator('.filing-row .status')).toHaveText('Configured')
+  expect(apiRequests.filter(r => r.path === '/api/admin/setup/state')).toHaveLength(1)
   await expect(page.locator('.configuration-row[href*="preferences"] .status')).toHaveCount(0)
   const omni = page.getByRole('searchbox', { name: 'Search or run a command' })
   await omni.fill('scan processing')

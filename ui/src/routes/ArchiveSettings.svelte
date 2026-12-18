@@ -3,7 +3,7 @@
   import { t as translate } from "../lib/i18n.svelte.js";
   import { formatNumber, plural } from '../lib/format.js'
   import { scopedHash as filingHref, systems } from '../lib/systems.svelte.js'
-  import { setupState, adminListUsers, getIngestSettings, getLLMSettings,
+  import { adminListUsers, getIngestSettings, getLLMSettings,
            getPreferences, getScanSettings, listEmailAccounts, listAutomations, listRenderedLayouts } from '../lib/api.js'
   import { ARCHIVE_SETTINGS_GROUPS, ARCHIVE_SETTINGS_ITEMS, FILING_TREE_SETTINGS_ITEM } from '../lib/configuration.js'
   import Icon from '../lib/Icon.svelte'
@@ -16,7 +16,7 @@
   const loadMail = () => import('../lib/EmailAccounts.svelte')
   const loadConfiguration = () => import('./ConfigurationSection.svelte')
 
-  let { notify, initialSection = '', initialPeople = '', initialMetadata = '', onTaxonomyChanged } = $props()
+  let { notify, initialSection = '', initialPeople = '', initialMetadata = '', archiveSetup, setupError, onTaxonomyChanged } = $props()
 
   const currentItem = $derived(ARCHIVE_SETTINGS_ITEMS.find((item) => item.name === initialSection))
   const current = $derived(currentItem?.name ?? 'overview')
@@ -34,6 +34,16 @@
     return { label, detail, tone }
   }
 
+  const unavailable = $derived(status(translate("archiveSettings.unavailable"), translate("archiveSettings.couldNotLoadStatus"), 'warn'))
+  const filingStatus = $derived.by(() => {
+    if (setupError) return unavailable
+    if (!archiveSetup) return null
+    const { current_preset: preset, filing_tree_chosen: chosen } = archiveSetup
+    return status(translate(chosen ? "archiveSettings.configured" : "archiveSettings.notSet"),
+      preset ? translate("archiveSettings.valueFilingTree", { preset: titleCase(preset) }) : translate("archiveSettings.customFilingTree"),
+      chosen ? 'ok' : 'setup')
+  })
+
   $effect(() => {
     if (current !== 'overview') return
     let live = true
@@ -46,16 +56,10 @@
         const result = await request
         if (live) statuses[key] = describe(result)
       } catch {
-        if (live) statuses[key] = status(translate("archiveSettings.unavailable"), translate("archiveSettings.couldNotLoadStatus"), 'warn')
+        if (live) statuses[key] = unavailable
       }
     }
 
-    show('filing-tree', setupState(), value => {
-      const preset = value.current_preset
-      return status(translate(value.filing_tree_chosen ? "archiveSettings.configured" : "archiveSettings.notSet"),
-        preset ? translate("archiveSettings.valueFilingTree", { preset: titleCase(preset) }) : translate("archiveSettings.customFilingTree"),
-        value.filing_tree_chosen ? 'ok' : 'setup')
-    })
     show('users', adminListUsers(), value =>
       status(plural("archiveSettings.userCount", rows(value).length), translate("archiveSettings.rolesAndArchiveCapabilities")))
     show('folder-layouts', listRenderedLayouts({ page_size: 1 }), value =>
@@ -128,7 +132,6 @@
         </div>
       </header>
 
-      {@const filingStatus = statuses[FILING_TREE_SETTINGS_ITEM.name]}
       {#if filingStatus?.tone === 'setup'}
         <div class="filing-hero">
           <span class="configuration-icon"><Icon name={FILING_TREE_SETTINGS_ITEM.icon} size={18} /></span>

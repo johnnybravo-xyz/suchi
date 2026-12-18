@@ -134,8 +134,9 @@
     .map((area) => ({ ...area, categories: area.categories.filter((category) => !category.system) }))
     .filter((area) => area.categories.length))
   const hasFilingIndex = $derived(filingTree.length > 0)
-  let setupNeeded = $state(false)
+  let archiveSetup = $state.raw(null)
   let setupError = $state(false)
+  const setupNeeded = $derived(setupError || (archiveSetup !== null && !archiveSetup.filing_tree_chosen))
   let demoMode = $state(false)
   let demoBannerDismissed = $state(loadDemoDismissed())
   function loadDemoDismissed() {
@@ -150,18 +151,18 @@
   }
   async function refreshSetupState(scope = captureScope()) {
     if (session.user?.role !== 'admin') {
-      setupNeeded = false
+      archiveSetup = null
       setupError = false
       return
     }
     try {
       const state = await setupState()
       if (!scopeCurrent(scope)) return
-      setupNeeded = !state?.filing_tree_chosen
+      archiveSetup = state
       setupError = false
     } catch {
       if (!scopeCurrent(scope)) return
-      setupNeeded = true
+      archiveSetup = null
       setupError = true
     }
   }
@@ -485,7 +486,7 @@
     queueOpen = false
     recentDocs = undefined
     recentError = ''
-    setupNeeded = false
+    archiveSetup = null
     setupError = false
     mobileNavOpen = false
     uploadFiles = []
@@ -860,7 +861,7 @@
           <div class="upload-wrap">
             <Lazy load={lazyRoutes.upload} props={{ initialFiles: uploadFiles, onInitialFilesConsumed: () => (uploadFiles = []), openQueue }} />
           </div>
-        {:else if page === 'settings'}<Lazy load={lazyRoutes.settings} props={{ loadArchive: lazyRoutes.archive, notify: scopedNotify, accountNotify: notify, initialTab: route.query.get('tab'), initialSection: route.query.get('section'), initialPeople: route.query.get('people'), initialMetadata: route.query.get('metadata'), setupNeeded, setupError, onRetrySetup: refreshSetupState, onTaxonomyChanged: handleArchiveTaxonomyChanged }} />
+        {:else if page === 'settings'}<Lazy load={lazyRoutes.settings} props={{ loadArchive: lazyRoutes.archive, notify: scopedNotify, accountNotify: notify, initialTab: route.query.get('tab'), initialSection: route.query.get('section'), initialPeople: route.query.get('people'), initialMetadata: route.query.get('metadata'), archiveSetup, setupNeeded, setupError, onRetrySetup: refreshSetupState, onTaxonomyChanged: handleArchiveTaxonomyChanged }} />
         {:else if page === 'trash'}<Lazy load={lazyRoutes.trash} props={{ notify: scopedNotify }} />
         {:else if page === 'views'}<Lazy load={lazyRoutes.views} props={{ notify: scopedNotify, canShare: canShareViews, startCreate: route.query.get('new') === '1', createQuery: route.query.get('q') || '', createDocumentIDs: route.query.get('ids') || '', jdCategories }} />
         {:else if page === 'calendar'}
