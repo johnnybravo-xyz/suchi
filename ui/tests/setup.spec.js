@@ -9465,6 +9465,8 @@ test('keyboard filing follows the highlighted Inbox row, not a locked document o
   })
   await page.goto('/#/inbox')
   await expect(page.getByLabel('Select Statement')).toBeVisible()
+  let refresh
+  await page.route('**/api/documents/?*', route => { refresh = route })
   await page.keyboard.press('j')
   await page.keyboard.press('f')
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -9478,10 +9480,14 @@ test('keyboard filing follows the highlighted Inbox row, not a locked document o
   await field.fill('money')
   await field.press('ArrowDown')
   await field.press('Enter')
+  await expect.poll(() => !!refresh).toBe(true)
   await expect(page.locator('.document-row.cursor')).toContainText('Invoice')
   expect(writes).toEqual([{ jd_category_id: 21 }])
   await page.keyboard.press('f')
-  await expect(page.getByRole('dialog', { name: 'File Invoice under' })).toBeVisible()
+  const next = page.getByRole('dialog', { name: 'File Invoice under' })
+  await expect(next).toBeVisible()
+  await refresh.fallback()
+  await expect(next.getByRole('combobox')).toBeFocused()
 })
 
 test('a refused Inbox filing keeps the category search and document available for retry', async ({ page }) => {

@@ -323,7 +323,7 @@
         go(pageHash(Math.min(page, lastPage)), { replace: true })
         return
       }
-      if (inboxMode) void loadSuggestions(version)
+      if (inboxMode && docs.length) void loadSuggestions(version)
       // Restore only IDs still present in the newly authorized response.
       if (returning && returning.entry === history.state?.scrollKey) {
         sel = new Set(returning.selected)
@@ -394,6 +394,19 @@
       else await patchDocument(doc.id, { jd_category_id: category.id })
       if (disposed) return false
       if (filingDoc === doc) filingDoc = null
+      // Keep the next Inbox row usable while the server refills this page.
+      if (inboxMode && (suggestion?.categoryID ?? category.id) !== inboxID) {
+        const index = docs.findIndex(row => row.id === doc.id)
+        if (index >= 0) {
+          docs.splice(index, 1)
+          count--
+          if (sel.has(doc.id)) {
+            sel = new Set(sel)
+            sel.delete(doc.id)
+          }
+          if (lastIdx > index || lastIdx === docs.length) lastIdx--
+        }
+      }
       const label = suggestion ? suggestionLabel(suggestion) : `${category.code} ${category.name}`
       notify?.(translate("documents.filedUnderValue", { category: label }), { undo: async () => {
         await patchDocument(doc.id, { jd_category_id: previous })
@@ -987,7 +1000,7 @@
   {/if}
 {/if}
 
-{#if loading && !docs.length}
+{#if (loading || refreshing) && !docs.length}
   <div class="index">{#each Array(6) as _}<div class="irow"><div class="skel" style="width:60%"></div></div>{/each}</div>
 {:else if docs.length === 0 && !err}
   <div class="empty">

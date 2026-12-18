@@ -74,9 +74,11 @@ document link plus sibling selection and quick-action controls; per-row filing
 controls include the document title in their accessible names. `CompactDialog.svelte`
 positions a native dialog beside the trigger or as a phone sheet. The queue
 and per-row filing share this surface; filing mounts `TypeaheadPicker.svelte`
-on demand and retains the query after a failed write. Refresh retains rows
-and selection. A new query or page clears selection and makes prior rows inert
-until replaced; on failure those rows disappear. Search uses the same rule.
+on demand and retains the query after a failed write. After a confirmed filing,
+Inbox removes that row and keeps the next one usable during the page refresh.
+Refresh retains other rows and selection. A new query or page clears selection
+and makes prior rows inert until replaced; on failure those rows disappear.
+Search uses the same rule.
 Only the query and Inbox availability trigger list reads on route updates.
 The shell retains the originating history key, visible IDs, cursor, selection
 and the first page of tag and correspondent options for an open result. Detail

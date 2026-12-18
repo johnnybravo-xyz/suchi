@@ -16,6 +16,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- Once a filing is confirmed, you can work on the next Inbox document without
+  waiting for the list to reload.
+
 - Paired apps can show the name of the filing tree for their system, such as
   Household, separately from the archive name.
 
