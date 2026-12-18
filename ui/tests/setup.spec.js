@@ -9667,6 +9667,24 @@ test('keeps Coming up in place with one line when the next 30 days are empty', a
   await expect(page.locator('.dash-head').filter({ hasText: 'Coming up' }).getByRole('link', { name: 'Calendar', exact: true })).toHaveAttribute('href', '#/calendar')
 })
 
+test('Omnibox cancels pending document searches on edits and dismissal', async ({ page }) => {
+  await mockAPI(page)
+  const pending = []
+  await page.route('**/api/search/?*', route => { pending.push(route) })
+  await page.goto('/#/dashboard')
+  const field = page.getByRole('searchbox', { name: 'Search or run a command' })
+  await field.fill('rent')
+  await expect.poll(() => pending.length).toBe(1)
+  const canceled = page.waitForEvent('requestfailed', r => r === pending[0].request())
+  await field.fill('receipt')
+  await canceled
+  await expect.poll(() => pending.length).toBe(2)
+  const dismissed = page.waitForEvent('requestfailed', r => r === pending[1].request())
+  await field.press('Escape')
+  await dismissed
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+})
+
 test('Omnibox keeps the highlighted command when matching documents arrive', async ({ page }) => {
   await mockAPI(page, { filingTreeChosen: true })
   let search

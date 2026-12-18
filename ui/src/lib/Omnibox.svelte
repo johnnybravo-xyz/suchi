@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script>
+  import { onDestroy } from 'svelte'
   import { t as translate } from "./i18n.svelte.js";
   // Combined command palette and query entry point.
   import { go } from './router.svelte.js'
@@ -30,6 +31,15 @@
   let views = $state(null)              // [{ id, name, href }] once loaded
   let settings = $state.raw([])
   let searchTimer
+  let searchController
+
+  function cancelSearch() {
+    queryVersion++
+    clearTimeout(searchTimer)
+    searchController?.abort()
+    searchController = undefined
+  }
+  onDestroy(cancelSearch)
 
   const query = $derived(q.trim())
   const needle = $derived(query.toLowerCase())
@@ -95,16 +105,18 @@
     open = true
     selected = null
     error = ''
-    clearTimeout(searchTimer)
+    cancelSearch()
     documentHits = []
-    const version = ++queryVersion
+    const version = queryVersion
     const value = event.currentTarget.value.trim()
     if (event.isComposing || value.length < 2) return
     const scope = captureScope()
     searchTimer = setTimeout(async () => {
       try {
         const { search } = await import('./api.js')
-        const res = await search(value, { page_size: DOCUMENT_LIMIT })
+        if (version !== queryVersion || !scopeCurrent(scope)) return
+        searchController = new AbortController()
+        const res = await search(value, { page_size: DOCUMENT_LIMIT }, searchController.signal)
         if (version === queryVersion && scopeCurrent(scope)) documentHits = res?.results || []
       } catch {
         // A partial rich query such as `field:` is still being typed.
@@ -120,7 +132,8 @@
       const value = query
       let result
       if (isCanonicalFilingAddress(value)) {
-        const version = ++queryVersion
+        cancelSearch()
+        const version = queryVersion
         const scope = captureScope()
         try {
           result = await resolveAddress(value)
@@ -138,8 +151,7 @@
     close()
   }
   function close() {
-    queryVersion++
-    clearTimeout(searchTimer)
+    cancelSearch()
     open = false; selected = null; q = ''; error = ''; documentHits = []; views = null; input?.blur()
   }
   function restoreFocusWithoutMenu() {
