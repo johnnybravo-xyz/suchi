@@ -4,6 +4,11 @@ Notable user-visible changes to Suchi are recorded here.
 
 ## [Unreleased]
 
+### Added
+
+- In **Documents**, choose **Small**, **Medium** or **Large** beside **Grid**
+  to change the thumbnail size. Your browser remembers the choice.
+
 ### Changed
 
 - Paired apps can show the name of the filing tree for their system, such as

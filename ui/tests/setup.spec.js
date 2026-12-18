@@ -20,6 +20,41 @@ test('shows password-unlocked status in lists, grids and detail', async ({ page 
   await expect(page.getByText('Password unlocked', { exact: true })).toBeVisible()
 })
 
+test('grid thumbnail size changes density without losing selections or reloading results', async ({ page }, testInfo) => {
+  const apiRequests = []
+  const documents = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, title: `Receipt ${i + 1}`, thumb_sha: 'preview' }))
+  await mockAPI(page, { apiRequests, documents, thumbnailFailures: [] })
+  await page.goto('/#/documents?q=receipt')
+  const size = page.getByRole('combobox', { name: 'Thumbnail size' })
+  const selected = page.getByLabel('Select Receipt 1', { exact: true })
+  await selected.check()
+  await expect(size).toHaveCount(0)
+  const grid = page.getByRole('button', { name: 'Grid', exact: true })
+  await grid.click()
+  const width = async () => (await page.locator('.gthumb').first().boundingBox()).width
+  const medium = await width()
+  const listReads = () => apiRequests.filter(r => r.path === '/api/documents/').length
+  const reads = listReads()
+  await size.selectOption('small')
+  expect(await width()).toBeLessThan(medium)
+  await size.selectOption('large')
+  expect(await width()).toBeGreaterThan(medium)
+  await expect(selected).toBeChecked()
+  expect(listReads()).toBe(reads)
+  await page.getByRole('button', { name: 'List', exact: true }).click()
+  await expect(size).toHaveCount(0)
+  await page.reload()
+  await grid.click()
+  await expect(size).toHaveValue('large')
+  await size.selectOption('medium')
+  expect(await width()).toBe(medium)
+
+  await page.setViewportSize({ width: testInfo.project.name === 'mobile' ? 320 : 900, height: 740 })
+  const options = page.getByRole('group', { name: 'Document options' })
+  expect(await options.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(await size.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth)).toBe(true)
+})
+
 test('keeps the document refresh control aligned without duplicating Trash navigation', async ({ page }) => {
   await mockAPI(page, { filingTreeChosen: true })
   await page.goto('/#/documents')

@@ -100,8 +100,22 @@
     if (hasDateFilter) filters.push({ key: 'date', label: translate("documents.addedValue", { "dateRangeLabel": dateRangeLabel }) })
     return filters
   })
-  let view = $state((() => { try { return localStorage.getItem('suchi.docs.view') || 'list' } catch { return 'list' } })())
-  function setView(v) { view = v; try { localStorage.setItem('suchi.docs.view', v) } catch {} }
+  let view = $state('list')
+  let gridSize = $state('medium')
+  try {
+    if (localStorage.getItem('suchi.docs.view') === 'grid') view = 'grid'
+    const size = localStorage.getItem('suchi.docs.gridSize')
+    if (size === 'small' || size === 'large') gridSize = size
+  } catch { /* Storage is optional. */ }
+
+  function setView(mode) {
+    view = mode
+    try { localStorage.setItem('suchi.docs.view', mode) } catch {}
+  }
+  function setGridSize(size) {
+    gridSize = size
+    try { localStorage.setItem('suchi.docs.gridSize', size) } catch {}
+  }
   const pageSize = 50
   const jdFilter = $derived(route.query.get('jd') || '')
   // Every row in a single-category view shares one address, so rows omit it.
@@ -832,7 +846,7 @@
 {#if err}<div class="err">{err}</div>{/if}
 
 {#if !inboxMode}
-  <div class="document-controls" onchangecapture={(e) => { if (e.target.matches('select')) e.target.blur() }}>
+  <div class="document-controls" onchangecapture={(e) => { if (e.target.matches('select.input')) e.target.blur() }}>
     <div class="toolbar document-search-toolbar" role="group" aria-label={translate("documents.documentSearch")}>
       <input class="input" type="search" dir="auto" value={fQuery} placeholder={translate("documents.searchOrUseJdTagFrom")}
              list="documents-query-suggestions"
@@ -907,8 +921,16 @@
       </div>
       <span class="document-display-actions" role="group" aria-label={translate("documents.documentDisplay")}>
         <span class="seg">
-          <button class:on={view === 'list'} onclick={() => setView('list')}>{translate("documents.list")}</button>
-          <button class:on={view === 'grid'} onclick={() => setView('grid')}>{translate("documents.grid")}</button>
+          <button class:on={view === 'list'} aria-pressed={view === 'list'} onclick={() => setView('list')}>{translate("documents.list")}</button>
+          <button class:on={view === 'grid'} aria-pressed={view === 'grid'} onclick={() => setView('grid')}>{translate("documents.grid")}</button>
+          {#if view === 'grid'}
+            <select aria-label={translate("documents.thumbnailSize")} title={translate("documents.thumbnailSize")}
+                    value={gridSize} onchange={e => setGridSize(e.currentTarget.value)}>
+              <option value="small">{translate("documents.gridSmall")}</option>
+              <option value="medium">{translate("documents.gridMedium")}</option>
+              <option value="large">{translate("documents.gridLarge")}</option>
+            </select>
+          {/if}
         </span>
         <button class="btn sm document-refresh" onclick={() => { load(); loadFacets() }} disabled={loading || refreshing} aria-busy={loading || refreshing}
                 title={translate("documents.refresh")} aria-label={translate("documents.refreshDocuments")}><Icon name="refresh" size={13} /></button>
@@ -962,7 +984,7 @@
   </div>
 {:else if docs.length}
   {#if view === 'grid' && !inboxMode}
-    <div class="dgrid" inert={loading} aria-busy={loading}>
+    <div class="dgrid" data-size={gridSize} inert={loading} aria-busy={loading}>
       {#each docs as d, i (d.id)}
         <article class="card gcard document-card filing-row" data-row={i} class:cursor={i === lastIdx} class:selected={sel.has(d.id)}>
           <!-- The thumbnail repeats the title link for pointers only; keyboard and screen readers use the title link. -->

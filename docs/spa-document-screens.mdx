@@ -49,6 +49,10 @@ before issuing its list request. The shell clears a published context only when
 its route path no longer matches; same-path query updates replace it rather than
 briefly falling back to all documents.
 
+Documents keeps the list/grid choice and grid size in browser storage.
+Changing size reflows the same cards without fetching new thumbnails or
+resetting filters and selection. Inbox always uses the list.
+
 List and grid rows request a thumbnail only when the server returned `thumb_sha`.
 Otherwise, or on image failure, the frame shows the document's initial.
 Initials and text excerpts keep whole graphemes. User text sets its own
