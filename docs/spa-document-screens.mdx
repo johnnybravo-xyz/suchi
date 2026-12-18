@@ -55,6 +55,12 @@ resetting filters and selection. Inbox always uses the list.
 
 List and grid rows request a thumbnail only when the server returned `thumb_sha`.
 Otherwise, or on image failure, the frame shows the document's initial.
+Thumbnail buttons and Space open `QuickLook.svelte` on the current page.
+It tracks the document by ID across list refreshes and shares the detail
+screen's `DocumentPreview.svelte`. Each step mounts a fresh preview so a
+reveal never carries over. Only the displayed file uses the scoped preview
+endpoint; opening Quick Look doesn't fetch detail records or change routes.
+
 Initials and text excerpts keep whole graphemes. User text sets its own
 direction with `dir="auto"` or `<bdi>` inside a label. Tag pills use
 `tag_names` from the document response and fall back to the slug without

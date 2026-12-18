@@ -15,6 +15,7 @@
   import Icon from '../lib/Icon.svelte'
   import TypeaheadPicker from '../lib/TypeaheadPicker.svelte'
   import DocumentUnlockStatus from '../lib/DocumentUnlockStatus.svelte'
+  import DocumentPreview from '../lib/DocumentPreview.svelte'
   import TextFinder from '../lib/TextFinder.svelte'
   import { searchPassage } from '../lib/textMatches.js'
   import ConfirmDialog from '../lib/ConfirmDialog.svelte'
@@ -245,21 +246,6 @@
   const selectedNewReferenceField = $derived(documentLinkFields.find(field => Number(field.id) === Number(newReferenceFieldID)))
   const linkedDocumentCount = $derived(backlinks.count + outgoingDocumentLinkFields.length +
     emailAttachments.count + (emailAttachments.parent ? 1 : 0))
-  // Inline-previewable formats: archive_blob is always PDF, browsers render
-  // common media natively, and the server turns stored email bodies into a
-  // sandboxed HTML preview. Other formats swap the iframe for a download panel.
-  const previewable = $derived.by(() => {
-    if (!doc) return false
-    if (doc.archive_blob) return true
-    const m = (doc.mime_type || '').toLowerCase().split(';')[0].trim()
-    if (m === 'application/pdf') return true
-    if (m === 'message/rfc822') return true
-    if (m.startsWith('image/')) {
-      return ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml', 'image/avif'].includes(m)
-    }
-    if (m === 'text/plain' || m === 'text/html' || m === 'text/csv' || m === 'text/markdown') return true
-    return false
-  })
   const areaGroups = $derived.by(() => {
     const m = new Map()
     for (const c of jdCategories) {
@@ -1713,24 +1699,11 @@
     <div class="preview" class:blurred>
       {#if !canReadFile}
         <div class="reveal"><span class="sub">{translate("documentDetail.onlyTheOwnerOrAnAdministratorCan")}</span></div>
-      {:else if blurred}
-        <div class="reveal">
-          <span class="pill danger">{sensitivityLabel(doc.sensitivity)}</span>
-          <button class="btn" onclick={() => (revealed = true)}><Icon name="eye" size={14} /> {translate("documentDetail.revealPreview")}</button>
-        </div>
       {:else if showFinder}
         <TextFinder {doc} {passage} focus={finding === true} preview={previewPath(id, highSensitivity)}
                     close={() => { finding = false; findButton.focus() }} />
-      {:else if previewable}
-        <!-- The server authenticates, streams and sets the preview policy for the selected file. -->
-        <iframe src={previewPath(id, highSensitivity)} title={translate("documentDetail.documentPreview")}></iframe>
       {:else}
-        <div class="reveal">
-          <span class="pill" title={doc.mime_type}>{formatLabel(doc.mime_type) || translate("documentDetail.unknownFormat")}</span>
-          <b style="font-size:.95rem">{translate("documentDetail.noInlinePreviewForThisFormat")}</b>
-          <span class="sub" style="max-width:32ch;text-align:center">{translate("documentDetail.browsersCanTRenderThisFileInline")}</span>
-          <a class="btn" href={downloadPath(id)} download><Icon name="download" size={13} /> {translate("documentDetail.downloadOriginal")}</a>
-        </div>
+        <DocumentPreview {doc} bind:revealed />
       {/if}
     </div>
 
@@ -2737,7 +2710,7 @@
     .document-view > .toolbar, .document-view > .trash-notice { flex:none; }
     .document-detail-grid { flex:1 1 0; min-height:0; overflow:hidden; align-items:stretch; }
     .document-detail-grid > .preview { display:flex; align-self:auto; flex-direction:column; height:100%; min-height:0; }
-    .document-detail-grid > .preview iframe { flex:1; height:100%; min-height:0; }
+    .document-detail-grid > .preview :global(iframe) { flex:1; height:100%; min-height:0; }
     .detail-sidebar { height:100%; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
   }
   .title-form .input { width:100%; max-width:none; }

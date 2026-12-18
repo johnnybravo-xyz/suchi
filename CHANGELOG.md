@@ -8,6 +8,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 - In **Documents**, choose **Small**, **Medium** or **Large** beside **Grid**
   to change the thumbnail size. Your browser remembers the choice.
+- Click a thumbnail or press **Space** in Documents or Inbox to preview a
+  document. Use the left and right arrows to browse without leaving the page.
 
 ### Changed
 

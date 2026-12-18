@@ -5322,6 +5322,77 @@ test('shows an initial without a thumbnail request when no thumbnail exists', as
   expect(apiRequests.filter(request => request.path.includes('/thumb'))).toEqual([])
 })
 
+test('Quick Look steps through visible results, keeping focus, selection and sensitive previews separate', async ({ page }) => {
+  const previews = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/preview/')) previews.push(url.pathname + url.search)
+  })
+  await mockAPI(page, { documents: [
+    { id: 8, title: 'First receipt', mime_type: 'application/pdf' },
+    { id: 9, title: 'Private receipt', mime_type: 'application/pdf', sensitivity: 'restricted' },
+    { id: 10, title: 'Locked receipt', mime_type: 'application/pdf', encryption_state: 'encrypted' },
+  ] })
+  await page.goto('/#/documents?q=receipt')
+  const first = page.getByRole('link', { name: 'First receipt', exact: true })
+  await expect(first).toBeVisible()
+  await page.keyboard.press('j')
+  await page.keyboard.press('x')
+  await page.keyboard.press('Space')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toHaveAccessibleName('First receipt')
+  await expect(dialog.getByRole('button', { name: 'Previous document' })).toBeDisabled()
+  await expect.poll(() => previews).toEqual(['/preview/8'])
+  await page.keyboard.press('ArrowRight')
+  await expect(dialog).toHaveAccessibleName('Private receipt')
+  await expect(dialog.locator('iframe')).toHaveCount(0)
+  const reveal = dialog.getByRole('button', { name: 'Reveal preview' })
+  await reveal.click()
+  await expect.poll(() => previews).toEqual(['/preview/8', '/preview/9?reveal=1'])
+  await page.keyboard.press('ArrowRight')
+  await expect(dialog).toContainText('encrypted')
+  await page.keyboard.press('ArrowRight')
+  await expect(dialog.getByRole('button', { name: 'Next document' })).toBeDisabled()
+  await page.keyboard.press('ArrowLeft')
+  await expect(reveal).toBeVisible()
+  await page.keyboard.press('Space')
+  await expect(dialog).toHaveCount(0)
+  await expect(page).toHaveURL('/#/documents?q=receipt')
+  await expect(page.getByLabel('Select First receipt')).toBeChecked()
+  await expect(page.locator('.document-row.cursor')).toContainText('Private receipt')
+  await first.press('Space')
+  await expect(dialog).toHaveAccessibleName('First receipt')
+  await page.keyboard.press('Escape')
+  await expect(first).toBeFocused()
+  expect(previews.filter(url => url !== '/preview/8')).toEqual(['/preview/9?reveal=1'])
+})
+
+test('Quick Look respects input controls and opens full details from grid thumbnails', async ({ page }) => {
+  await mockAPI(page, { documents: [
+    { id: 41, title: 'Workbook', mime_type: 'application/vnd.ms-excel' },
+    { id: 42, title: 'Statement', mime_type: 'message/rfc822' },
+  ] })
+  await page.goto('/#/documents')
+  const selected = page.getByLabel('Select Statement')
+  await selected.press('Space')
+  await expect(selected).toBeChecked()
+  const search = page.getByRole('group', { name: 'Document search' }).getByRole('combobox')
+  await search.press('Space')
+  await expect(search).toHaveValue(' ')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toHaveCount(0)
+  await page.getByRole('button', { name: 'Grid', exact: true }).click()
+  await page.getByRole('button', { name: 'Preview Workbook' }).click()
+  await expect(dialog).toContainText('No inline preview for this format')
+  await dialog.getByRole('button', { name: 'Next document' }).click()
+  await expect(dialog.locator('iframe')).toHaveAttribute('src', '/preview/42')
+  await dialog.getByRole('button', { name: 'Open document' }).click()
+  await expect(page).toHaveURL('/#/doc/42')
+  await page.getByRole('button', { name: 'Back to results' }).click()
+  await expect(selected).toBeChecked()
+  await expect(dialog).toHaveCount(0)
+})
+
 test('previews archived email bodies inline', async ({ page }) => {
   await mockAPI(page, {
     documentMime: 'message/rfc822',

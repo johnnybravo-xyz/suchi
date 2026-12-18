@@ -14,6 +14,8 @@
     { keys: ['J', 'K'], label: translate("shortcutHelp.moveThroughDocuments"), alternatives: true },
     { keys: ['X'], label: translate("shortcutHelp.selectDocument") },
     { keys: ['F'], label: translate("shortcutHelp.fileDocument") },
+    { keys: [translate("shortcutHelp.space")], label: translate("shortcutHelp.quickLook") },
+    { keys: ['←', '→'], label: translate("shortcutHelp.nextPreview"), alternatives: true },
     { keys: ['Enter'], label: translate("shortcutHelp.openDocument") },
     { keys: [mod, 'Enter'], label: translate("shortcutHelp.applySuggestion") },
     { keys: ['Esc'], label: translate("shortcutHelp.close") },

@@ -94,7 +94,7 @@ re-export wrappers. A native Rolldown group keeps the shell, the API transport
 and first-paint operations (`api-core.js`), filing context and their static
 dependencies together. Shell modules import from `api-core.js`; screens import
 from `api.js`, which re-exports it. A separate group combines small document
-controls (including the shared type-to-select picker), the screen API operations
+controls (including the shared preview and type-to-select picker), the screen API operations
 (`api.js`), link display, clipboard/query helpers, upload-list refresh state and
 the shared configuration link inventory; other shared dependencies use normal
 chunking.

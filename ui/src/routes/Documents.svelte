@@ -13,6 +13,7 @@
   import { hasCapability } from '../lib/capabilities.js'
   import Icon from '../lib/Icon.svelte'
   import DocumentUnlockStatus from '../lib/DocumentUnlockStatus.svelte'
+  import QuickLook from '../lib/QuickLook.svelte'
   import ConfirmDialog from '../lib/ConfirmDialog.svelte'
   import CompactDialog from '../lib/CompactDialog.svelte'
   import RescanDialog from '../lib/RescanDialog.svelte'
@@ -42,6 +43,23 @@
   }
 
   let docs = $state([])
+  let previewID = $state(null)
+  const previewIndex = $derived(previewID == null ? -1 : docs.findIndex(d => d.id === previewID))
+
+  function preview(index) {
+    if (docs[index]) previewID = docs[index].id
+  }
+
+  function closePreview() {
+    lastIdx = previewIndex
+    previewID = null
+    const row = document.querySelector(`[data-row="${lastIdx}"]`)
+    row.scrollIntoView({ block: 'nearest' })
+    if (document.activeElement.closest('[data-row]') && !row.contains(document.activeElement)) {
+      row.querySelector('.document-row-link, .grid-document-link').focus({ preventScroll: true })
+    }
+  }
+
   let count = $state(0)
   const requestedPage = $derived(Number(route.query.get('page')))
   const page = $derived(Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1)
@@ -254,6 +272,7 @@
       clearSel()
       loading = true
       filingDoc = null
+      previewID = null
     }
     err = ''
     if (inboxMode && !inbox?.id) {
@@ -298,6 +317,7 @@
       if (version !== loadVersion) return
       docs = res?.results || []
       count = res?.count ?? docs.length
+      if (previewIndex < 0) previewID = null
       const lastPage = Math.max(1, Math.ceil(count / pageSize))
       if (page > lastPage || (route.query.has('page') && requestedPage !== page)) {
         go(pageHash(Math.min(page, lastPage)), { replace: true })
@@ -324,6 +344,7 @@
         if (loading || ex.status === 401 || ex.status === 403) {
           docs = []
           count = 0
+          previewID = null
           clearSel()
           filingDoc = null
         }
@@ -678,16 +699,21 @@
     } finally { bulkDecBusy = false }
   }
 
-  // ---- keyboard: j/k move, x select, f file, Enter open ----
+  // ---- keyboard: j/k move, x select, f file, Space preview, Enter open ----
   function onKey(e) {
     if (e.isComposing) return
     // Handle modal and popover Escape before ignoring focused inputs.
     if (bulkDecOpen && e.key === 'Escape') { bulkDecOpen = false; return }
     if (dateFilterOpen && e.key === 'Escape') { e.preventDefault(); closeDateFilter(); return }
     if (loading || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey ||
-        e.target.closest('input,select,textarea,button,a,[contenteditable]') ||
+        e.target.closest('input,select,textarea,button,[contenteditable]') ||
         document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"]')) return
-    if (e.key === 'j' || e.key === 'k') {
+    const link = e.target.closest('a')
+    if (link && !(e.key === ' ' && link.matches('.document-row-link, .grid-document-link'))) return
+    if (e.key === ' ' && !e.shiftKey && docs.length) {
+      e.preventDefault()
+      if (!e.repeat) preview(link ? Number(link.closest('[data-row]').dataset.row) : Math.max(lastIdx, 0))
+    } else if (e.key === 'j' || e.key === 'k') {
       e.preventDefault()
       lastIdx = Math.min(Math.max(lastIdx + (e.key === 'j' ? 1 : -1), 0), docs.length - 1)
       document.querySelector(`[data-row="${lastIdx}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -698,7 +724,7 @@
       if (doc.encryption_state !== 'encrypted' && !accepting.has(doc.id)) {
         e.preventDefault()
         const row = document.querySelector(`[data-row="${lastIdx}"]`)
-        openFiling(doc, row.querySelector('[aria-haspopup="dialog"]') ?? row)
+        openFiling(doc, row.querySelector('.end [aria-haspopup="dialog"]') ?? row)
       }
     } else if (e.key === 'Enter' && docs[lastIdx]) {
       e.preventDefault()
@@ -987,15 +1013,7 @@
     <div class="dgrid" data-size={gridSize} inert={loading} aria-busy={loading}>
       {#each docs as d, i (d.id)}
         <article class="card gcard document-card filing-row" data-row={i} class:cursor={i === lastIdx} class:selected={sel.has(d.id)}>
-          <!-- The thumbnail repeats the title link for pointers only; keyboard and screen readers use the title link. -->
-          <a class="gthumb" class:blurred={isHighSensitivity(d.sensitivity)} href={filingHref(`#/doc/${d.id}`)}
-             class:none={!d.thumb_sha} data-initial={thumbnailInitial(d)}
-             onclick={event => followResult(event, d.id)} tabindex="-1" aria-hidden="true">
-            {#if d.thumb_sha}
-              <img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" decoding="async"
-                   onerror={() => (d.thumb_sha = '')} />
-            {/if}
-          </a>
+          {@render thumbnail(d, i, true)}
           <span class="gmeta">
             <input type="checkbox" class="rowcheck" checked={sel.has(d.id)} disabled={bulkBusy}
                    onchange={(e) => toggleSel(i, e)}
@@ -1027,16 +1045,10 @@
         <input type="checkbox" class="rowcheck" checked={sel.has(d.id)} disabled={bulkBusy}
                onchange={(e) => toggleSel(i, e)}
                aria-label={translate("documents.selectValue", { "id": d.title || 'document ' + d.id })} />
+        {@render thumbnail(d, i, false)}
         <a class="document-row-link" href={filingHref(`#/doc/${d.id}`)}
            onclick={event => followResult(event, d.id)}
            aria-label={d.title || translate("documents.documentValue", { "id": d.id })}>
-          <span class="rthumb" class:blurred={isHighSensitivity(d.sensitivity)} aria-hidden="true"
-                class:none={!d.thumb_sha} data-initial={thumbnailInitial(d)}>
-            {#if d.thumb_sha}
-              <img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" decoding="async" fetchpriority="low"
-                   onerror={() => (d.thumb_sha = '')} />
-            {/if}
-          </span>
           <span class="dot {sensDot(d.sensitivity)}" class:accent={!d.sensitivity}></span>
           {#if !singleCategory}<span class="filing-code filing-code-column" title={translate("documents.valueValue2", { "jd_category_name": d.jd_category_name, "jd_area_name": d.jd_area_name })}>{d.jd_address || d.jd_category_code || ''}</span>{/if}
           {#if d.archive_serial_number != null}<span class="chip">{translate("common.asnValue", { value: String(d.archive_serial_number) })}</span>{/if}
@@ -1113,6 +1125,24 @@
       </div>
     </nav>
   {/if}
+{/if}
+
+{#snippet thumbnail(d, i, grid)}
+  <button class={grid ? 'gthumb' : 'rthumb'} class:blurred={isHighSensitivity(d.sensitivity)}
+          class:none={!d.thumb_sha} data-initial={thumbnailInitial(d)}
+          aria-haspopup="dialog" title={translate('documents.quickLook')}
+          aria-label={translate('documents.previewTitle', { title: d.title || translate('documents.documentNumber', { id: d.id }) })}
+          onclick={() => preview(i)}>
+    {#if d.thumb_sha}
+      <img src={thumbPath(d.id, isHighSensitivity(d.sensitivity))} alt="" loading="lazy" decoding="async"
+           fetchpriority={grid ? 'auto' : 'low'} onerror={() => (d.thumb_sha = '')} />
+    {/if}
+  </button>
+{/snippet}
+
+{#if previewIndex >= 0}
+  <QuickLook doc={docs[previewIndex]} index={previewIndex} count={docs.length}
+             onStep={preview} onOpen={openDocument} onClose={closePreview} />
 {/if}
 
 {#if filingDoc}
