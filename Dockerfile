@@ -14,7 +14,7 @@ ARG BUN_IMAGE=oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f
 
 # Build the browser application from source. Bun and node_modules remain in this
 # stage; only Vite's generated output crosses into the Go builder.
-FROM ${BUN_IMAGE} AS ui-build
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS ui-build
 USER root
 WORKDIR /home/bun/app
 RUN chown bun:bun /home/bun/app
@@ -76,7 +76,7 @@ RUN wget -q -O source.tar.gz \
 
 # Compile the static Suchi binary. The Go build stage records and verifies the
 # source and bundle hashes before embedding the generated browser application.
-FROM ${GO_IMAGE} AS build
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
 ARG VERSION=dev
 ARG REVISION
 
@@ -91,11 +91,14 @@ COPY hack hack
 COPY ui ui
 COPY --from=ui-build /home/bun/app/dist core/ui/spa/dist
 
+ARG TARGETOS
+ARG TARGETARCH
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
     go run ./hack/ui-assets write ui core/ui/spa/dist && \
     go run ./hack/ui-assets verify ui core/ui/spa/dist && \
-    CGO_ENABLED=0 go build -tags=embedded_ui -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.revision=${REVISION}" -o /out/suchi ./distro/cmd/suchi
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags=embedded_ui -trimpath \
+      -ldflags="-s -w -X main.version=${VERSION} -X main.revision=${REVISION}" -o /out/suchi ./distro/cmd/suchi
 
 # Full runtime: Debian packages OCRmyPDF and its archive-processing stack.
 FROM ${DEBIAN_IMAGE} AS full

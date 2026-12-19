@@ -189,20 +189,10 @@ artifact checks and coordinated store publication order live in the
 [Companion release runbook](https://github.com/johnnybravo-xyz/suchi-companion/blob/main/RELEASE.md);
 do not duplicate them here.
 
-1. Build and verify the web app from the release sources:
-
-   ```sh
-   make ui-check
-   make ui-verify
-   ```
-
-   `core/ui/spa/dist` remains ignored. CI builds it once from the immutable
-   release revision, passes that artifact to every tagged binary build, and
-   rebuilds it in the pinned Bun stage for container images.
-
-2. Move the `[Unreleased]` entries under the new version and date. Update
-   `developmentVersion` in `distro/cmd/suchi/main.go` to the current source version
-   line with a `-dev` suffix.
+1. Move `[Unreleased]` into a dated section and set `developmentVersion` in
+   `distro/cmd/suchi/main.go` to the release version with a `-dev` suffix.
+2. Update the install commands, image tags and compatibility table. Keep
+   `core/ui/spa/dist` out of Git; the build generates and verifies it.
 3. Review every OCR, content and LLM pipeline revision changed since the previous
    release. `distro/cmd/suchi/pipeline_proposals.go` is the tagged automatic
    reminder policy:
@@ -223,15 +213,12 @@ do not duplicate them here.
 5. Run the local verification suite:
 
    ```sh
-   make check
-   make security-check
-   make smoke
-   make bench-check
-   docker build --check .
-   docker compose config --quiet
-   make docs-check
-   git diff --check
+   make release-check
    ```
+
+   This runs `make check`, security scans, binary smoke, docs, Docker and
+   whitespace checks in one invocation. The Linux release runner also runs
+   `make bench-check` (RSS measurements require `/proc`).
 
 6. Manually exercise behavior that depends on external services or accounts,
    including Microsoft sign-in, configured email providers, and hosted LLMs
@@ -245,8 +232,7 @@ do not duplicate them here.
    export VERSION=v0.7.0
    git tag -s "$VERSION" -m "suchi ${VERSION#v}"
    ./hack/verify-release-tag.sh "$VERSION"
-   git push gh main
-   git push gh "refs/tags/$VERSION"
+   git push --atomic gh main "refs/tags/$VERSION"
    ```
 
 9. Dispatch the validation-only release workflow:
@@ -255,18 +241,20 @@ do not duplicate them here.
    make release VERSION="$VERSION"
    ```
 
-   This verifies that the local and GitHub tags resolve to the same commit and
-   runs the release gates without packaging or publishing artifacts. The release
-   race suite starts alongside the reusable quality jobs. Publication waits for
-   both it and preflight; preflight runs the tag, binary smoke,
-   benchmark, container, and documentation checks after the reusable jobs pass.
-   Do not set `PUBLISH=true` for v0.7.0. The checked-in proposal policy is
-   identical across every published binary and image; zero thresholds preserve
-   existing reminders, and explicit rescans remain available.
-10. Build the cross-platform binaries, standalone AnyDoc archives, standard and
-    full multi-architecture images, SBOMs and checksum manifests on `devlab`
-    using the commands below. Sign the manifests on the release Mac, publish the
-    GitHub release, then promote the moving image channels.
+   The command checks the signed tag, its GitHub counterpart and the
+   changelog before dispatch. Wait for the run to pass. Leave `PUBLISH`
+   unset when building outside Actions.
+10. Build the assets, sign both manifests and publish the GitHub release
+    before promoting any moving image tags. See the steps below.
+11. Update the public demo once the release images are public. The hosted demo
+    serves a paired release, not `main`, so docs and blog posts that link to it
+    describe that release until this step is done. In
+    [`johnnybravo-xyz/suchi-demo`](https://github.com/johnnybravo-xyz/suchi-demo),
+    set `SUCHI_VERSION` in `versions.env` and the default `SUCHI_IMAGE` in
+    `deploy/Dockerfile` to the new version. Advance `CORPUS_VERSION` too when
+    the fixtures or saved Views changed since the last corpus tag. Then follow
+    its [Release pair](https://github.com/johnnybravo-xyz/suchi-demo#release-pair)
+    steps to publish the demo image and redeploy it by digest.
 
 Release builds inject the version and source revision into the Go binary.
 Settings reads the identity from `/api/whoami`, showing only the version for
@@ -279,260 +267,82 @@ for a tagged release. Local VCS builds without an injected version use the sourc
 version line, not Go's tag-derived module pseudo-version. Missing development
 revisions are labeled unavailable, not guessed.
 
-## Building release assets without Actions
+## Build outside Actions
 
-GHCR images can be built and pushed directly when Actions is unavailable. Build
-from the release tag, never from a different branch with the release version
-injected: the image contents must agree with the Git tag.
-
-The Dockerfile pins base-image digests, the AnyDoc source commit and checked
-third-party archives. Go and Cargo dependency checksums verify downloaded source.
-Alpine and Debian runtime packages still resolve from their live repositories,
-so these controls provide traceable inputs, not byte-for-byte reproducibility
-from a source tag. The signed published image digest and its provenance/SBOM are
-the release artifacts to verify and deploy.
-
-Set the release coordinates on every build machine:
+Use a fresh, detached checkout of the signed tag. The Linux builder needs
+Go 1.27.5, Bun 1.4.4, Make, GPG, `gh` with Actions read access, `jq`, Docker
+Buildx with ARM64 support, and Syft 1.57.1. It never needs a signing key.
+Set `VERSION` to the signed tag. Authenticate to GHCR with the account
+that owns the `write:packages` token.
 
 ```sh
-export VERSION=v0.7.0
-export IMAGE=ghcr.io/johnnybravo-xyz/suchi
-export CACHE_AMD64="$IMAGE:buildcache-amd64"
-export CACHE_ARM64="$IMAGE:buildcache-arm64"
-```
-
-Check out that exact tag in a detached worktree or fresh clone:
-
-```sh
-git worktree add --detach "/tmp/suchi-$VERSION" "$VERSION"
+git worktree add --detach "/tmp/suchi-$VERSION" "refs/tags/$VERSION"
 cd "/tmp/suchi-$VERSION"
-```
-
-Authenticate with a classic GitHub personal access token carrying
-`write:packages`. The login username is the personal account that owns the
-token, which may differ from the organization in `IMAGE`:
-
-```sh
-printf '%s' "$CR_PAT" |
-  docker login ghcr.io -u "$GITHUB_USER" --password-stdin
+printf '%s' "$CR_PAT" | docker login ghcr.io -u "$GITHUB_USER" --password-stdin
 unset CR_PAT
+bash hack/build-release.sh "$VERSION" --push
 ```
 
-### Build all release assets on devlab
+The script checks the tag, clean checkout and validation run. It builds five
+static binaries, reuses both AnyDoc exports in the images, and pushes only
+`$VERSION` and `$VERSION-full`. It writes the digests, both SBOM formats,
+checksums and release notes to `dist/release`. It won't overwrite that
+directory or existing version tags. If a push partially succeeds, keep the
+output and inspect the registry before recovering the release.
 
-The v0.7.0 release uses the Debian 13 x86-64 `devlab` host, not GitHub Actions.
-The host needs Go 1.27.5, Bun 1.4.4, Docker Buildx with QEMU support, and
-Syft 1.57.1. It holds no release signing key.
+The base images and AnyDoc source are pinned, but runtime packages come from
+live repositories. Verify and deploy the published digest, not a rebuild of
+the tag.
 
-From the detached signed tag, bind every output to that exact revision:
+## Sign and publish
 
-```sh
-export REVISION="$(git rev-parse "$VERSION^{commit}")"
-test "$(git rev-parse HEAD)" = "$REVISION"
-./hack/verify-release-tag.sh "$VERSION"
+On the signing machine, set `VERSION`, copy `dist/release/` into an empty
+directory and enter it. Compare `notes.md` with the tagged changelog and both `IMAGE_DIGESTS`
+rows with GHCR. Set `SIGNER` to the expected email for the GitHub account
+you use with Cosign 3.1.6. Run these commands in Bash:
 
-make ui
-go run ./hack/ui-assets verify ui core/ui/spa/dist
-rm -rf dist/release /tmp/suchi-anydoc
-mkdir -p dist/release /tmp/suchi-anydoc/context
-```
-
-Build the static Suchi binary matrix:
-
-```sh
-for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
-  goos=${target%/*}
-  goarch=${target#*/}
-  bin="suchi-${VERSION}-${goos}-${goarch}"
-  test "$goos" = windows && bin="${bin}.exe"
-  CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build \
-    -tags=embedded_ui \
-    -trimpath \
-    -ldflags="-s -w -X main.version=${VERSION} -X main.revision=${REVISION}" \
-    -o "dist/release/$bin" ./distro/cmd/suchi
-done
-```
-
-Export and package the pinned AnyDoc binary for both Linux architectures. The
-same verified exports become the named image build context, so the image builds
-do not compile a second copy:
-
-```sh
-ANYDOC_TAG=$(awk -F= '$1 == "ARG ANYDOC_TAG" { print $2; exit }' Dockerfile)
-ANYDOC_COMMIT=$(awk -F= '$1 == "ARG ANYDOC_COMMIT" { print $2; exit }' Dockerfile)
-
-for arch in amd64 arm64; do
-  out="/tmp/suchi-anydoc/export-${arch}"
-  bundle="anydoc-${VERSION}-linux-${arch}"
-  docker buildx build \
-    --platform "linux/$arch" \
-    --target anydoc \
-    --output "type=local,dest=$out" .
-  test -x "$out/$arch/anydoc"
-  test -s "$out/$arch/LICENSE"
-
-  mkdir -p "/tmp/suchi-anydoc/context/$arch" "dist/release/$bundle"
-  cp "$out/$arch/anydoc" "$out/$arch/LICENSE" "/tmp/suchi-anydoc/context/$arch/"
-  cp "$out/$arch/anydoc" "$out/$arch/LICENSE" "dist/release/$bundle/"
-  printf '%s\n%s\n' \
-    "This anydoc build is redistributed from firecrawl/anydoc" \
-    "${ANYDOC_TAG} (${ANYDOC_COMMIT}) under the MIT license. Source: https://github.com/firecrawl/anydoc" \
-    > "dist/release/$bundle/NOTICE"
-  (cd dist/release && tar -czf "${bundle}.tar.gz" "$bundle")
-  rm -rf "dist/release/$bundle"
-done
-```
-
-Build and push only the immutable versioned standard and full image manifests:
-
-```sh
-for target in standard full; do
-  suffix=
-  test "$target" = full && suffix=-full
-  docker buildx build \
-    --file Dockerfile \
-    --target "$target" \
-    --platform linux/amd64,linux/arm64 \
-    --build-context anydoc=/tmp/suchi-anydoc/context \
-    --build-arg VERSION="$VERSION" \
-    --build-arg REVISION="$REVISION" \
-    --tag "$IMAGE:${VERSION}${suffix}" \
-    --label org.opencontainers.image.source=https://github.com/johnnybravo-xyz/suchi \
-    --label org.opencontainers.image.version="$VERSION" \
-    --label org.opencontainers.image.licenses=AGPL-3.0 \
-    --provenance=mode=max \
-    --sbom=true \
-    --push .
-done
-```
-
-Record image digests, generate both SBOM formats, extract the release notes, and
-checksum every downloadable binary, archive and SBOM:
-
-```sh
-: > dist/release/IMAGE_DIGESTS
-for ref in "$IMAGE:$VERSION" "$IMAGE:$VERSION-full"; do
-  docker buildx imagetools inspect "$ref" |
-    awk -v ref="$ref" '$1 == "Digest:" { print $2 "  " ref; exit }' \
-    >> dist/release/IMAGE_DIGESTS
-done
-
-syft "$IMAGE:$VERSION" -o spdx-json --file dist/release/suchi-standard.spdx.json
-syft "$IMAGE:$VERSION" -o cyclonedx-json --file dist/release/suchi-standard.cyclonedx.json
-syft "$IMAGE:$VERSION-full" -o spdx-json --file dist/release/suchi-full.spdx.json
-syft "$IMAGE:$VERSION-full" -o cyclonedx-json --file dist/release/suchi-full.cyclonedx.json
-
-awk -v h="## [${VERSION#v}]" '
-  $0 == h || index($0, h " - ") == 1 { flag=1; next }
-  flag && /^## \[/ { exit }
-  flag { print }
-' CHANGELOG.md > dist/release/notes.md
-
-(cd dist/release && sha256sum suchi-* anydoc-*.tar.gz | sort > SHA256SUMS)
-(cd dist/release && sha256sum -c SHA256SUMS)
-```
-
-Transfer `dist/release` to the release Mac without adding signing material to
-`devlab`. Sign both manifests with the same release key whose public half ships
-at `.github/release-signing-key.asc`:
-
-```sh
-cd dist/release
+```bash
+set -euo pipefail
 export RELEASE_KEY=D0B0F9E868440860B543E2A7D8C255808C9A0D9C # gitleaks:allow
-gpg --local-user "$RELEASE_KEY" --armor --detach-sign \
-  --output SHA256SUMS.asc SHA256SUMS
-gpg --local-user "$RELEASE_KEY" --armor --detach-sign \
-  --output IMAGE_DIGESTS.asc IMAGE_DIGESTS
-
-gpg --verify SHA256SUMS.asc SHA256SUMS
-gpg --verify IMAGE_DIGESTS.asc IMAGE_DIGESTS
+: "${SIGNER:?Set the expected GitHub signing identity}"
 shasum -a 256 -c SHA256SUMS
-```
-
-Publish those exact files, then promote channels only after the release exists:
-
-```sh
-gh release create "$VERSION" \
-  suchi-* anydoc-*.tar.gz \
-  SHA256SUMS SHA256SUMS.asc IMAGE_DIGESTS IMAGE_DIGESTS.asc \
-  --verify-tag \
-  --title "suchi $VERSION" \
-  --notes-file notes.md
-
-docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$VERSION"
-docker buildx imagetools create --tag "$IMAGE:latest-full" "$IMAGE:$VERSION-full"
-```
-
-Downloaded assets verify against the checked-in public key and the signed
-checksum manifest:
-
-```sh
-gpg --import .github/release-signing-key.asc
-gpg --verify SHA256SUMS.asc SHA256SUMS
-sha256sum -c SHA256SUMS
-```
-
-The signed `IMAGE_DIGESTS` file is the trust anchor for the devlab-built image
-manifests; GitHub Actions OIDC identities do not apply to these images.
-
-### Alternative: build on native architecture hosts
-
-When QEMU makes the AnyDoc build impractical, build each architecture on a
-native host. Check out the same signed tag and authenticate to GHCR on both.
-Set these host-specific values:
-
-```sh
-# x86-64 Linux host
-export PLATFORM=linux/amd64 ARCH=amd64 CACHE="$CACHE_AMD64"
-
-# Apple Silicon or Linux ARM64 host
-export PLATFORM=linux/arm64 ARCH=arm64 CACHE="$CACHE_ARM64"
-```
-
-On each host, publish both architecture-specific images:
-
-```sh
-for target in standard full; do
-  suffix=
-  test "$target" = full && suffix=-full
-  docker buildx build \
-    --file Dockerfile \
-    --target "$target" \
-    --platform "$PLATFORM" \
-    --build-arg VERSION="$VERSION" \
-    --build-arg REVISION="$(git rev-parse HEAD)" \
-    --tag "$IMAGE:$VERSION$suffix-$ARCH" \
-    --label org.opencontainers.image.source=https://github.com/johnnybravo-xyz/suchi \
-    --label org.opencontainers.image.version="$VERSION" \
-    --label org.opencontainers.image.licenses=AGPL-3.0 \
-    --cache-from type=registry,ref="$CACHE" \
-    --cache-to type=registry,ref="$CACHE",mode=max \
-    --provenance=mode=max \
-    --sbom=true \
-    --push .
+for file in SHA256SUMS IMAGE_DIGESTS; do
+  gpg --local-user "$RELEASE_KEY" --armor --detach-sign "$file"
+  gpg --verify "$file.asc" "$file"
+  cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+  cosign verify-blob --bundle "$file.sigstore.json" --certificate-identity "$SIGNER" \
+    --certificate-oidc-issuer https://github.com/login/oauth "$file"
 done
 ```
 
-After both hosts finish, create and verify only the immutable version manifests:
+Use the same shell to publish. Promote only a stable release, by the signed
+digests, after GitHub accepts the release:
 
-```sh
-for target in standard full; do
-  suffix=
-  test "$target" = full && suffix=-full
-  docker buildx imagetools create \
-    --tag "$IMAGE:$VERSION$suffix" \
-    "$IMAGE:$VERSION$suffix-amd64" \
-    "$IMAGE:$VERSION$suffix-arm64"
-  docker buildx imagetools inspect "$IMAGE:$VERSION$suffix"
-  docker pull --platform linux/amd64 "$IMAGE:$VERSION$suffix"
-  docker pull --platform linux/arm64 "$IMAGE:$VERSION$suffix"
-done
+```bash
+repo=johnnybravo-xyz/suchi
+image=ghcr.io/$repo
+prerelease=false
+if [[ $VERSION == *-* ]]; then prerelease=true; fi
+gh release create "$VERSION" --repo "$repo" --verify-tag --title "suchi $VERSION" \
+  --notes-file notes.md --prerelease="$prerelease" suchi-* anydoc-*.tar.gz \
+  SHA256SUMS{,.asc,.sigstore.json} IMAGE_DIGESTS{,.asc,.sigstore.json}
+
+if [[ $prerelease == false ]]; then
+  while read -r digest ref; do
+    case "$ref" in
+      "$image:$VERSION") channel=latest ;;
+      "$image:$VERSION-full") channel=latest-full ;;
+      *) echo "Unexpected image: $ref" >&2; exit 1 ;;
+    esac
+    docker buildx imagetools create --tag "$image:$channel" "$image@$digest"
+  done < IMAGE_DIGESTS
+fi
 ```
 
-Then resume the signing, GitHub Release and channel-promotion steps above.
-Never promote a moving alias in the command that first publishes a version
-manifest. The first command-line push may create a private, unlinked GHCR
-package; make it public and connect it to this repository.
+To verify downloads, import `.github/release-signing-key.asc` from a trusted
+checkout, verify both detached signatures and run `shasum -a 256 -c SHA256SUMS`.
+`IMAGE_DIGESTS` binds the two image tags to their signed digests. Builds
+outside Actions do not have a GitHub Actions signing identity.
 
 ## Automation
 
@@ -546,19 +356,11 @@ package; make it public and connect it to this repository.
   Rust base to catch accidental recompilation; binary and license bytes must
   match the export before the usual ingestion checks run.
 - `restore-drill.yml` validates backup restoration when called by it.
-- `release.yml` defaults to validation-only when manually dispatched from an
-  existing signed annotated tag. Its preflight repeats the complete reusable
-  validation graph, race tests, security scans, local smoke and benchmark
-  gates, Docker checks and documentation validation. `publish=true` retains
-  the legacy Actions publication graph but is not used for v0.7.0.
-
-The release workflow verifies the tag with the public key pinned at
-`.github/release-signing-key.asc` and the expected full fingerprint in
-`hack/verify-release-tag.sh`. It rejects missing, lightweight, unsigned,
-wrong-key, locally divergent and remotely divergent tags. Validation-only runs
-skip release notes, binary and image packaging, artifact collection, GitHub
-Release creation and channel promotion. Reusable checks may carry their
-short-lived SPA build between jobs; it is not a release artifact.
+- `release.yml` runs the reusable checks, image smoke, restore drill, preflight
+  and both race groups in parallel. `make release-test` runs both groups
+  locally. Publication waits for **all** of them. Validation-only runs
+  never publish. `PUBLISH=true` builds, signs and publishes through Actions
+  instead of using the manual steps above.
 
 For a security hotfix, branch from the affected tag, land the fix and changelog
 entry, publish the patch release, then merge the fix back into `main`.

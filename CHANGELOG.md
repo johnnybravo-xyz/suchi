@@ -239,8 +239,7 @@ the previous version. See [Backup and restore](https://docs.suchi.page/backup-re
   trip receipts. Existing archives get it when an administrator applies the
   tree again.
 - Manual release runs now default to validating the signed tag without
-  publishing. v0.5.0 assets are built on `devlab` and their checksums and image
-  digests are signed locally with Suchi's existing release key.
+  publishing. Suchi's release key signs the v0.5.0 checksums and image digests.
 - Reviewed release dependency pins advance to Bun 1.4.4, AnyDoc 0.2.4,
   Playwright 1.65.0, Svelte 5.57.3, and Vite 8.3.7.
 - Document Detail keeps the first three dates of a longer schedule on the card

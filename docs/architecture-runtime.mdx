@@ -73,8 +73,10 @@ bundle hashes, and compile `core/ui` with the `embedded_ui` build tag. The
 generated directory is ignored by Git. Untagged development binaries load that
 directory from the checkout and stop during server assembly when it is missing
 or stale; `make ui` restores the required state. CI passes one target-SHA-bound
-bundle from its frontend job to Go test and cross-build jobs, while Docker uses
-a pinned Bun build stage and copies only generated files into the Go stage.
+bundle from its frontend job to Go test and cross-build jobs. Docker runs Bun
+and the Go toolchain on the builder's native platform, then cross-compiles
+the static binary for each target image. Only the binary and runtime tools
+ship in the final image.
 
 ## Durable work and optional integrations
 `core/jobs/jobs.go` owns claims/retries/dead letters for `post-ingest`,
