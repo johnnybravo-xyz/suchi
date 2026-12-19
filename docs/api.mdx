@@ -2364,6 +2364,7 @@ Query parameters:
 | `doc_id`  | (unset) | Filter to the jobs for one document.                                                                                                                              |
 | `kind`    | (unset) | Literal prefix filter on the internal job kind.                                                                                                                  |
 | `include` | (both)  | `jobs` returns only the durable outbox; `approvals` returns only human approvals. Default returns both.                                                          |
+| `filing_for` | (unset) | With `include=approvals`, return only filing suggestions for up to 100 comma-separated positive document IDs. The filter applies before `limit` and to `approvals_open`. |
 
 Malformed, non-positive, duplicated, or unsupported filter values return
 `400 bad_task_filter`; they never silently broaden the result. Job counts use

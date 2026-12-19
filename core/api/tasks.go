@@ -94,6 +94,7 @@ type taskFilters struct {
 	DocumentID int64
 	KindPrefix string
 	Include    string
+	FilingFor  []int64
 }
 
 // ListTasks serves GET /api/tasks/. Query params:
@@ -103,6 +104,7 @@ type taskFilters struct {
 //	?doc_id=<int>                      (filter to one document)
 //	?kind=<prefix>                     (jobs.kind LIKE prefix%)
 //	?include=approvals|jobs            (default: both)
+//	?filing_for=<ids>                  (filing suggestions for these documents; approvals only)
 //
 // Approval tasks are filtered to the caller's own assignee identity
 // ("user:<id>") — no cross-user visibility. Role-based dispatch is
@@ -123,31 +125,25 @@ func (s *Server) ListTasks(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	visibility := "j.system_id = ?"
-	visibilityArgs := []any{systemID}
-	if principal.Role != "admin" {
-		docWhere, docArgs, err := s.collectionVisibility(r.Context(), principal)
-		if err != nil {
-			s.serverErr(w, "tasks.visibility", err)
-			return
-		}
-		visibility += " AND (" + docWhere + ")"
-		visibilityArgs = append(visibilityArgs, docArgs...)
-	}
-
-	counts := emptyTaskCounts()
+	resp := TasksResponse{Counts: emptyTaskCounts(), Results: []Task{}}
 	if filters.Include != "approvals" {
-		counts, err = s.taskCounts(r, filters, visibility, visibilityArgs)
+		visibility := "j.system_id = ?"
+		visibilityArgs := []any{systemID}
+		if principal.Role != "admin" {
+			docWhere, docArgs, err := s.collectionVisibility(r.Context(), principal)
+			if err != nil {
+				s.serverErr(w, "tasks.visibility", err)
+				return
+			}
+			visibility += " AND (" + docWhere + ")"
+			visibilityArgs = append(visibilityArgs, docArgs...)
+		}
+		resp.Counts, err = s.taskCounts(r, filters, visibility, visibilityArgs)
 		if err != nil {
 			s.Log.Error("api.tasks.counts", "err", err.Error())
 			s.writeError(w, http.StatusInternalServerError, "db_read", "failed to read counts")
 			return
 		}
-	}
-
-	resp := TasksResponse{Counts: counts, Results: []Task{}}
-
-	if filters.Include != "approvals" {
 		rows, err := s.taskRows(r, filters, visibility, visibilityArgs)
 		if err != nil {
 			s.Log.Error("api.tasks.query", "err", err.Error())
@@ -160,7 +156,7 @@ func (s *Server) ListTasks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if filters.Include != "jobs" && principal.UserID > 0 {
-		atasks, open, err := s.approvalTasksForUser(r, principal.UserID, principal.Role, filters.Limit)
+		atasks, open, err := s.approvalTasksForUser(r.Context(), filters)
 		if err != nil {
 			s.serverErr(w, "tasks.approvals_query", err)
 			return
@@ -174,7 +170,7 @@ func (s *Server) ListTasks(w http.ResponseWriter, r *http.Request) {
 
 func parseTaskFilters(r *http.Request) (taskFilters, error) {
 	q := r.URL.Query()
-	for _, key := range []string{"state", "limit", "doc_id", "kind", "include"} {
+	for _, key := range []string{"state", "limit", "doc_id", "kind", "include", "filing_for"} {
 		if len(q[key]) > 1 {
 			return taskFilters{}, fmt.Errorf("%s must occur at most once", key)
 		}
@@ -204,6 +200,13 @@ func parseTaskFilters(r *http.Request) (taskFilters, error) {
 	}
 	if filters.Include != "" && filters.Include != "jobs" && filters.Include != "approvals" {
 		return taskFilters{}, errors.New("include must be jobs or approvals")
+	}
+	if q.Has("filing_for") {
+		ids, err := parseBoundedCSVIDs(q.Get("filing_for"), maxDocumentScopeIDs)
+		if err != nil || len(ids) == 0 || filters.Include != "approvals" {
+			return taskFilters{}, fmt.Errorf("filing_for requires include=approvals and 1 to %d positive document ids", maxDocumentScopeIDs)
+		}
+		filters.FilingFor = ids
 	}
 	return filters, nil
 }
@@ -491,14 +494,6 @@ const approvalTaskVisibilitySQL = `
 	AND (r.doc_id IS NULL OR (doc.id IS NOT NULL AND doc.trashed_at IS NULL))
 	AND (def.slug != '` + rescan.ProposalSlug + `' OR (r.started_by IS NULL AND r.doc_id IS NULL))`
 
-func approvalAssigneeSQL(userID int64, role string) (string, []any) {
-	clause := "t.assignee = ?"
-	if role == "admin" {
-		clause = "(t.assignee = ? OR t.assignee = 'role:admin')"
-	}
-	return clause, []any{fmt.Sprintf("user:%d", userID)}
-}
-
 // proposalEligibilityCache keys only the fields that determine eligibility, so
 // equivalent proposals share one stale-document check per request.
 type proposalEligibilityCache map[string]bool
@@ -579,17 +574,35 @@ func materializeApprovalTasks(rows *sql.Rows) ([]ApprovalTask, error) {
 	return tasks, nil
 }
 
+// Apply the same assignment and document visibility to the page and its count.
+func (s *Server) approvalTaskScope(ctx context.Context) (string, []any, error) {
+	access, args, err := s.approvalAccessSQL(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	p := auth.FromContext(ctx)
+	assignee := "t.assignee = ?"
+	if p.Role == "admin" {
+		assignee = "(t.assignee = ? OR t.assignee = 'role:admin')"
+	}
+	return assignee + " AND (" + access + ")", append([]any{fmt.Sprintf("user:%d", p.UserID)}, args...), nil
+}
+
 // approvalTasksForUser returns the caller's actionable approval tasks and the
 // exact untruncated count of open tasks.
-func (s *Server) approvalTasksForUser(r *http.Request, userID int64, role string, limit int) ([]ApprovalTask, int, error) {
-	ctx := r.Context()
-	assigneeSQL, assigneeArgs := approvalAssigneeSQL(userID, role)
-	accessSQL, accessArgs, err := s.approvalAccessSQL(ctx)
+func (s *Server) approvalTasksForUser(ctx context.Context, filters taskFilters) ([]ApprovalTask, int, error) {
+	scope, scopeArgs, err := s.approvalTaskScope(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	assigneeSQL += " AND (" + accessSQL + ")"
-	assigneeArgs = append(assigneeArgs, accessArgs...)
+	if ids := filters.FilingFor; len(ids) > 0 {
+		scope += ` AND def.slug = ? AND r.doc_id IN (` + placeholders(len(ids)) + `)
+			AND json_extract(r.vars_json, '$.field') = 'jd_category'`
+		scopeArgs = append(scopeArgs, approvals.DocumentChangeSlug)
+		for _, id := range ids {
+			scopeArgs = append(scopeArgs, id)
+		}
+	}
 	query := `
 		SELECT t.id, t.run_id, r.def_id, COALESCE(r.doc_id, 0), def.slug,
 		       t.state_key, t.assignee, t.prompt,
@@ -604,7 +617,7 @@ func (s *Server) approvalTasksForUser(r *http.Request, userID int64, role string
 		JOIN approval_defs def ON def.id = r.def_id
 		LEFT JOIN documents doc ON doc.id = r.doc_id
 		LEFT JOIN jd_categories jc ON jc.id = doc.jd_category_id
-		WHERE (` + assigneeSQL + `)
+		WHERE (` + scope + `)
 		  AND t.status IN ('open','claimed')
 		  AND ` + approvalTaskVisibilitySQL + `
 		ORDER BY t.created_at DESC, t.id DESC
@@ -612,10 +625,10 @@ func (s *Server) approvalTasksForUser(r *http.Request, userID int64, role string
 
 	out := []ApprovalTask{}
 	eligibility := proposalEligibilityCache{}
-	offset := 0
-	for len(out) < limit {
-		args := append([]any{}, assigneeArgs...)
-		args = append(args, approvalTaskBatchSize, offset)
+	offset, open := 0, 0
+	for len(out) < filters.Limit {
+		// Read in batches even for a small limit: many old proposals may be ineligible.
+		args := append(scopeArgs, approvalTaskBatchSize, offset)
 		rows, err := s.DB.Read.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, 0, fmt.Errorf("select approval_tasks: %w", err)
@@ -641,26 +654,33 @@ func (s *Server) approvalTasksForUser(r *http.Request, userID int64, role string
 					continue
 				}
 			}
-			if len(out) < limit {
-				out = append(out, task)
+			out = append(out, task)
+			if task.Status == "open" {
+				open++
+			}
+			if len(out) == filters.Limit {
+				break
 			}
 		}
-		scanned := len(batch)
-		offset += scanned
-		if scanned < approvalTaskBatchSize {
-			break
+		if len(batch) < approvalTaskBatchSize && len(out) < filters.Limit {
+			return out, open, nil // No truncation; the page already holds the exact count.
 		}
+		offset += len(batch)
 	}
 
-	open, err := s.countVisibleApprovalTasksCached(ctx, userID, role, eligibility, "open")
+	open, err = s.countVisibleApprovalTasksCached(ctx, scope, scopeArgs, eligibility, "open")
 	if err != nil {
 		return nil, 0, err
 	}
 	return out, open, nil
 }
 
-func (s *Server) countVisibleApprovalTasks(ctx context.Context, userID int64, role string, statuses ...string) (int, error) {
-	return s.countVisibleApprovalTasksCached(ctx, userID, role, proposalEligibilityCache{}, statuses...)
+func (s *Server) countVisibleApprovalTasks(ctx context.Context, statuses ...string) (int, error) {
+	scope, args, err := s.approvalTaskScope(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return s.countVisibleApprovalTasksCached(ctx, scope, args, proposalEligibilityCache{}, statuses...)
 }
 
 type rescanApprovalTaskCount struct {
@@ -691,40 +711,31 @@ func materializeRescanApprovalTaskCounts(rows *sql.Rows) ([]rescanApprovalTaskCo
 	return counts, nil
 }
 
-func (s *Server) countVisibleApprovalTasksCached(ctx context.Context, userID int64, role string, eligibility proposalEligibilityCache, statuses ...string) (int, error) {
+func (s *Server) countVisibleApprovalTasksCached(ctx context.Context, scope string, args []any, eligibility proposalEligibilityCache, statuses ...string) (int, error) {
 	if len(statuses) == 0 {
 		return 0, nil
 	}
-	assigneeSQL, assigneeArgs := approvalAssigneeSQL(userID, role)
-	accessSQL, accessArgs, err := s.approvalAccessSQL(ctx)
-	if err != nil {
-		return 0, err
-	}
-	assigneeSQL += " AND (" + accessSQL + ")"
-	assigneeArgs = append(assigneeArgs, accessArgs...)
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(statuses)), ",")
-	args := append([]any{}, assigneeArgs...)
+	statusList := placeholders(len(statuses))
 	for _, status := range statuses {
 		args = append(args, status)
 	}
 
 	var count int
-	ordinaryArgs := append(append([]any{}, args...), rescan.ProposalSlug)
-	err = s.DB.Read.QueryRowContext(ctx, `
+	args = append(args, rescan.ProposalSlug)
+	err := s.DB.Read.QueryRowContext(ctx, `
 		SELECT COUNT(*)
 		FROM approval_tasks t
 		JOIN approval_runs r ON r.id = t.run_id
 		JOIN approval_defs def ON def.id = r.def_id
 		LEFT JOIN documents doc ON doc.id = r.doc_id
-		WHERE (`+assigneeSQL+`)
-		  AND t.status IN (`+placeholders+`)
+		WHERE (`+scope+`)
+		  AND t.status IN (`+statusList+`)
 		  AND `+approvalTaskVisibilitySQL+`
-		  AND def.slug != ?`, ordinaryArgs...).Scan(&count)
+		  AND def.slug != ?`, args...).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("count approval_tasks: %w", err)
 	}
 
-	rescanArgs := append(append([]any{}, args...), rescan.ProposalSlug)
 	// Preserve exact task multiplicity while the semantic cache coalesces
 	// payloads that differ only in irrelevant preview fields.
 	rows, err := s.DB.Read.QueryContext(ctx, `
@@ -733,11 +744,11 @@ func (s *Server) countVisibleApprovalTasksCached(ctx context.Context, userID int
 		JOIN approval_runs r ON r.id = t.run_id
 		JOIN approval_defs def ON def.id = r.def_id
 		LEFT JOIN documents doc ON doc.id = r.doc_id
-		WHERE (`+assigneeSQL+`)
-		  AND t.status IN (`+placeholders+`)
+		WHERE (`+scope+`)
+		  AND t.status IN (`+statusList+`)
 		  AND `+approvalTaskVisibilitySQL+`
 		  AND def.slug = ?
-		GROUP BY COALESCE(r.vars_json, '{}')`, rescanArgs...)
+		GROUP BY COALESCE(r.vars_json, '{}')`, args...)
 	if err != nil {
 		return 0, fmt.Errorf("select rescan approval_tasks: %w", err)
 	}

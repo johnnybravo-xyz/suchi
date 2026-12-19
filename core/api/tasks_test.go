@@ -93,6 +93,12 @@ func TestListTasksRejectsAmbiguousOrMalformedFilters(t *testing.T) {
 		"/api/tasks/?doc_id=none",
 		"/api/tasks/?doc_id=-1",
 		"/api/tasks/?include=both",
+		"/api/tasks/?filing_for=101",
+		"/api/tasks/?include=jobs&filing_for=101",
+		"/api/tasks/?include=approvals&filing_for=",
+		"/api/tasks/?include=approvals&filing_for=1,0",
+		"/api/tasks/?include=approvals&filing_for=101&filing_for=102",
+		"/api/tasks/?include=approvals&filing_for=" + strings.Repeat("1,", maxDocumentScopeIDs) + "1",
 		"/api/tasks/?state=dead&state=pending",
 	} {
 		t.Run(target, func(t *testing.T) {
@@ -433,7 +439,7 @@ func TestApprovalTasksForUser_ScopedToAssignee(t *testing.T) {
 
 	r := httptest.NewRequest("GET", "/api/tasks/", nil)
 	r = r.WithContext(auth.WithPrincipal(r.Context(), memberPrincipal(5)))
-	tasks, open, err := s.approvalTasksForUser(r, 5, "member", 50)
+	tasks, open, err := s.approvalTasksForUser(r.Context(), taskFilters{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,6 +463,40 @@ func TestApprovalTasksForUser_ScopedToAssignee(t *testing.T) {
 			wt.DocJDCategoryCode != 24 || wt.DocJDCategoryName != "Receipts" ||
 			!wt.DocHasThumbnail || wt.DocSensitivity != "restricted") {
 			t.Errorf("document context not populated: %+v", wt)
+		}
+	}
+}
+
+func TestListTasksScopesFilingSuggestionsBeforeLimitAndCount(t *testing.T) {
+	s, d := workflowSystemsFixture(t)
+	visible, private := int64(101), int64(102)
+	filing := approvalTaskSeed{Slug: approvals.DocumentChangeSlug, DocID: &visible,
+		Vars: map[string]any{"field": "jd_category", "value_id": 101}}
+	seedApprovalTaskFixture(t, d, filing)
+	_, _, newest := seedApprovalTaskFixture(t, d, filing)
+	filing.DocID = &private
+	seedApprovalTaskFixture(t, d, filing)
+	filing.DocID = &visible
+	filing.Assignee = "user:6"
+	seedApprovalTaskFixture(t, d, filing)
+	seedApprovalTaskFixture(t, d, approvalTaskSeed{Slug: approvals.DocumentChangeSlug, DocID: &visible,
+		Vars: map[string]any{"field": "title", "value": "New title"}})
+	seedApprovalTask(t, d, "user:5", "open")
+
+	for _, tc := range []struct {
+		ids  string
+		want int
+	}{{"101,102", 2}, {"102", 0}} {
+		r := httptest.NewRequest(http.MethodGet, "/api/tasks/?include=approvals&limit=1&filing_for="+tc.ids, nil)
+		w := httptest.NewRecorder()
+		s.ListTasks(w, r.WithContext(auth.WithPrincipal(r.Context(), memberPrincipal(5))))
+		var page TasksResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+		}
+		if page.Counts["approvals_open"] != tc.want || len(page.ApprovalTasks) != min(tc.want, 1) ||
+			(tc.want > 0 && page.ApprovalTasks[0].ID != newest) {
+			t.Fatalf("filing_for=%s: %+v", tc.ids, page)
 		}
 	}
 }
@@ -568,7 +608,7 @@ func TestApprovalTasksForUser_ExcludesResolved(t *testing.T) {
 
 	r := httptest.NewRequest("GET", "/api/tasks/", nil)
 	r = r.WithContext(auth.WithPrincipal(r.Context(), memberPrincipal(5)))
-	tasks, open, err := s.approvalTasksForUser(r, 5, "member", 50)
+	tasks, open, err := s.approvalTasksForUser(r.Context(), taskFilters{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -590,7 +630,7 @@ func TestApprovalTasksForUser_LimitRespectedOpenAccurate(t *testing.T) {
 
 	r := httptest.NewRequest("GET", "/api/tasks/", nil)
 	r = r.WithContext(auth.WithPrincipal(r.Context(), memberPrincipal(5)))
-	tasks, open, err := s.approvalTasksForUser(r, 5, "member", 2)
+	tasks, open, err := s.approvalTasksForUser(r.Context(), taskFilters{Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -627,7 +667,7 @@ func TestApprovalTasksForUser_OnlyReturnsActionableTasks(t *testing.T) {
 
 	r := httptest.NewRequest("GET", "/api/tasks/", nil)
 	r = r.WithContext(auth.WithPrincipal(r.Context(), memberPrincipal(5)))
-	tasks, open, err := s.approvalTasksForUser(r, 5, "member", 2)
+	tasks, open, err := s.approvalTasksForUser(r.Context(), taskFilters{Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +676,7 @@ func TestApprovalTasksForUser_OnlyReturnsActionableTasks(t *testing.T) {
 	}
 
 	secondStaleDoc := seedApprovalDocument(t, d, "sha-stale-second", 0, false)
-	tasks, open, err = s.approvalTasksForUser(r, 5, "member", 50)
+	tasks, open, err = s.approvalTasksForUser(r.Context(), taskFilters{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -650,7 +690,7 @@ func TestApprovalTasksForUser_OnlyReturnsActionableTasks(t *testing.T) {
 	`, secondStaleDoc, trashedDoc, staleDoc); err != nil {
 		t.Fatal(err)
 	}
-	tasks, open, err = s.approvalTasksForUser(r, 5, "member", 50)
+	tasks, open, err = s.approvalTasksForUser(r.Context(), taskFilters{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -739,7 +779,7 @@ func TestApprovalTasksForUser_RescanPaginationWithSingleReadConnection(t *testin
 	defer cancel()
 	r := httptest.NewRequest(http.MethodGet, "/api/tasks/", nil).WithContext(ctx)
 	r = r.WithContext(auth.WithPrincipal(r.Context(), memberPrincipal(5)))
-	tasks, open, err := s.approvalTasksForUser(r, 5, "member", 1)
+	tasks, open, err := s.approvalTasksForUser(r.Context(), taskFilters{Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -773,7 +813,7 @@ func TestCountVisibleApprovalTasks_RescanWithSingleReadConnection(t *testing.T) 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	ctx = auth.WithPrincipal(ctx, memberPrincipal(5))
-	count, err := s.countVisibleApprovalTasks(ctx, 5, "member", "open")
+	count, err := s.countVisibleApprovalTasks(ctx, "open")
 	if err != nil {
 		t.Fatal(err)
 	}

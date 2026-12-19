@@ -145,7 +145,7 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 	}
 	out.ProcessingClassifying = processing - out.ProcessingReading
 
-	pendingApprovals, err := s.countVisibleApprovalTasks(ctx, p.UserID, p.Role, "open", "claimed")
+	pendingApprovals, err := s.countVisibleApprovalTasks(ctx, "open", "claimed")
 	if err != nil {
 		s.serverErr(w, "stats.approvals", err)
 		return

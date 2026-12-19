@@ -6492,6 +6492,100 @@ test('labels automation answer reviews without retaining the model transcript', 
   await expect(review.getByText(/Is this valid warranty proof/)).toHaveCount(0)
 })
 
+test('keeps approval decisions usable while dates load and retries only failed dates', async ({ page }) => {
+  const taskIncludes = []
+  await mockAPI(page, { taskIncludes })
+  let releaseDates, releaseDecision
+  const dates = new Promise(resolve => { releaseDates = resolve })
+  const decision = new Promise(resolve => { releaseDecision = resolve })
+  await page.route('**/api/intelligence/*', async route => {
+    await dates
+    await route.fulfill({ status: 500, json: {} })
+  }, { times: 1 })
+  await page.route('**/api/approvals/tasks/*/resolve', async route => {
+    await decision
+    await route.fulfill({ status: 204 })
+  })
+
+  await page.goto('/#/tasks')
+  const workspace = page.locator('.approvals-workspace')
+  const tag = workspace.getByRole('button', { name: 'Add tag', exact: true })
+  await expect(tag).toBeEnabled()
+  await page.keyboard.press('Control+Enter')
+  await expect(tag).toBeDisabled()
+  releaseDecision()
+  await expect(tag).toHaveCount(0)
+  await workspace.getByRole('button', { name: 'Dismiss', exact: true }).click()
+  await expect(workspace.locator('.document-decision')).toHaveCount(0)
+  await expect(workspace.getByText('Nothing needs you.')).toHaveCount(0)
+
+  releaseDates()
+  const error = workspace.getByRole('alert')
+  await expect(error).toContainText('Dates')
+  await expect(workspace.getByText('Nothing needs you.')).toHaveCount(0)
+  await error.getByRole('button', { name: 'Retry' }).click()
+  await expect(workspace.getByText('Nothing needs you.')).toBeVisible()
+  expect(taskIncludes.filter(include => include === 'approvals')).toHaveLength(1)
+})
+
+test('keeps a manually selected All tab when pending approvals finish empty', async ({ page }) => {
+  await mockAPI(page, {
+    approvalTasks: [],
+    intelligence: [{
+      id: 81, document_id: 17, document_title: 'Renewal notice',
+      type: 'date', role: 'renewal', status: 'pending', value: { date: '2026-09-20' },
+      source_current: true, reason: 'important_fact',
+    }],
+  })
+  let releaseApprovals
+  const approvals = new Promise(resolve => { releaseApprovals = resolve })
+  await page.route('**/api/tasks/*', async route => {
+    if (new URL(route.request().url()).searchParams.get('include') === 'approvals') await approvals
+    await route.fallback()
+  })
+  await page.goto('/#/tasks')
+  await expect(page.getByRole('link', { name: 'Renewal notice', exact: true })).toBeVisible()
+  const all = page.locator('.approval-filters').getByRole('button', { name: /^All/ })
+  await all.click()
+  await expect(all).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('No suggestions match this filter.')).toHaveCount(0)
+  releaseApprovals()
+  await expect(page.getByText('No suggestions match this filter.')).toBeVisible()
+  await expect(all).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('opens processing issues before approvals finish and refreshes only jobs after dismissal', async ({ page }) => {
+  const taskIncludes = []
+  const intelligenceQueries = []
+  const deadJobs = [{ id: 41, kind: 'post-ingest', doc_id: 17, doc_title: 'Failed scan', state: 'dead' }]
+  await mockAPI(page, { deadJobs, taskIncludes, intelligenceQueries })
+  let releaseApprovals
+  const approvals = new Promise(resolve => { releaseApprovals = resolve })
+  await page.route('**/api/tasks/*', async route => {
+    if (new URL(route.request().url()).searchParams.get('include') !== 'approvals') return route.fallback()
+    taskIncludes.push('approvals')
+    await approvals
+    await route.fulfill({ status: 500, json: {} })
+  })
+  await page.route('**/api/tasks/41/dismiss', route => {
+    deadJobs.length = 0
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/#/tasks?tab=issues')
+  const workspace = page.locator('.approvals-workspace')
+  await expect(workspace.getByRole('link', { name: 'Failed scan' })).toBeVisible()
+  await expect(workspace.getByRole('button', { name: 'Dates 0' })).toBeVisible()
+  releaseApprovals()
+  await expect(workspace.getByRole('alert')).toContainText('Approvals')
+  await workspace.getByRole('button', { name: 'Dismiss', exact: true }).click()
+  await expect(workspace.getByRole('button', { name: /^Processing issues/ })).toHaveCount(0)
+  await expect(workspace.getByRole('alert')).toContainText('Approvals')
+  await expect(workspace.getByText('Nothing needs you.')).toHaveCount(0)
+  expect(taskIncludes.filter(include => include === 'approvals')).toHaveLength(1)
+  expect(taskIncludes.filter(include => include === 'jobs')).toHaveLength(2)
+  expect(intelligenceQueries).toHaveLength(1)
+})
+
 test('shows processing issue recovery only to administrators', async ({ page }) => {
   const deadJobs = [{
     id: 41, kind: 'post-ingest', doc_id: 17, state: 'dead', attempts: 4,

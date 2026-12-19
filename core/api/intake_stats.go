@@ -46,14 +46,12 @@ func (s *Server) intakeStats(w http.ResponseWriter, r *http.Request) {
 		s.serverErr(w, "intake.visibility", err)
 		return
 	}
-	access, accessArgs, err := s.approvalAccessSQL(ctx)
+	access, accessArgs, err := s.approvalTaskScope(ctx)
 	if err != nil {
 		s.serverErr(w, "intake.approvals", err)
 		return
 	}
-	assignee, assigneeArgs := approvalAssigneeSQL(p.UserID, p.Role)
 	args := []any{postingest.Kind, systemID, postingest.Kind, postingest.PostClassifyKind, approvals.DocumentChangeSlug}
-	args = append(args, assigneeArgs...)
 	args = append(args, accessArgs...)
 	args = append(args, inbox)
 	args = append(args, docArgs...)
@@ -74,7 +72,7 @@ func (s *Server) intakeStats(w http.ResponseWriter, r *http.Request) {
 			JOIN approval_defs def ON def.id = r.def_id
 			JOIN documents doc ON doc.id = r.doc_id
 			WHERE def.slug = ? AND t.status IN ('open', 'claimed')
-			  AND (`+assignee+`) AND (`+access+`) AND `+approvalTaskVisibilitySQL+`
+			  AND (`+access+`) AND `+approvalTaskVisibilitySQL+`
 		)
 		SELECT COALESCE(NULLIF(src.client, ''), src.kind, 'unknown') AS source,
 		       COUNT(*), COUNT(*) FILTER (WHERE d.jd_category_id = ?), COUNT(suggestions.doc_id),

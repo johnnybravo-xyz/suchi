@@ -361,7 +361,7 @@
 
   async function loadSuggestions(version) {
     try {
-      const res = await listTasks({ include: 'approvals', limit: 200 })
+      const res = await listTasks({ include: 'approvals', filing_for: docs.map(doc => doc.id).join(','), limit: 200 })
       if (version === loadVersion) filingByDocument = filingSuggestions(res?.approval_tasks)
     } catch {
       if (version === loadVersion) filingByDocument = new Map()

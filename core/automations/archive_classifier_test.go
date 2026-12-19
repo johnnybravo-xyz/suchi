@@ -730,9 +730,9 @@ func TestArchiveAutomaticTagsPreserveHumanMetadataAndReviewCandidates(t *testing
 	assertArchiveProposals(t, d, targetID, "tag", review, 1)
 	var raw string
 	must(t, d.Read.QueryRow(`SELECT vars_json FROM approval_runs WHERE doc_id = ? AND json_extract(vars_json,'$.field') = 'tag'`, targetID).Scan(&raw))
-	var vars map[string]any
-	must(t, json.Unmarshal([]byte(raw), &vars))
-	projection, err := approvals.DocumentChangeProjection(ctx, d.Read, targetID, vars)
+	var change approvals.DocumentChange
+	must(t, json.Unmarshal([]byte(raw), &change))
+	projection, err := approvals.DocumentChangeProjection(ctx, d.Read, targetID, change)
 	must(t, err)
 	if projection["review_conflict"] != false {
 		t.Fatalf("own automatic tag writes invalidated the remaining review: %v", projection)

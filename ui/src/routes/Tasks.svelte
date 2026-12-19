@@ -21,18 +21,23 @@
   const SUGGESTION_TABS = ['all', 'tags', 'filing', 'fields']
   let tasks = $state([])
   let jobs = $state([])
-  let loading = $state(true)
-  let err = $state('')
   let intelligence = $state([])
+  const sections = $state({
+    approvals: { loading: false, error: '' },
+    dates: { loading: false, error: '' },
+    issues: { loading: false, error: '' },
+  })
+  const sectionLabels = { approvals: 'app.approvals', dates: 'tasks.dateSuggestionFilter', issues: 'tasks.processingIssues' }
+  const loading = $derived(sections.approvals.loading || sections.dates.loading || sections.issues.loading)
+  const failedSections = $derived(Object.keys(sections).filter(id => sections[id].error))
   let intelligenceBusy = $state(false)
   const addableDates = $derived(intelligence.filter(candidate => canReviewDate(candidate) && !dateErrors[candidate.id]))
   let busyJobs = $state(new Set())
   let busyTasks = $state(new Set())
   let taskErrors = $state({})
   let dateErrors = $state({})
-  const tabFromURL = $derived(route.query.get('tab') || '')
   const suggestionGroupsOpen = $derived(route.query.get('group') === 'suggestion')
-  let approvalFilter = $derived(tabFromURL || 'all')
+  let approvalFilter = $derived(route.query.get('tab') || '')
   let expandedSuggestionGroups = $state(new Set())
   let expandedReviewContext = $state(new Set())
   // The hovered or focused side of the synchronized queues and its task IDs;
@@ -66,65 +71,56 @@
     { id: 'filing', label: translate("tasks.filingSuggestionFilter"), count: filterCounts.filing },
     { id: 'fields', label: translate("tasks.fieldSuggestionFilter"), count: filterCounts.fields },
     ...(canReviewIntelligence ? [{ id: 'dates', label: translate("tasks.dateSuggestionFilter"), count: intelligence.length }] : []),
-    ...(otherTasks.length ? [{ id: 'decisions', label: translate("tasks.decisions"), count: otherTasks.length }] : []),
-    ...(canManageJobs && jobs.length ? [{ id: 'issues', label: translate("tasks.processingIssues"), count: jobs.length, attention: true }] : []),
+    ...(otherTasks.length || (approvalFilter === 'decisions' && sections.approvals.loading)
+      ? [{ id: 'decisions', label: translate("tasks.decisions"), count: otherTasks.length }] : []),
+    ...(canManageJobs && (jobs.length || (approvalFilter === 'issues' && sections.issues.loading))
+      ? [{ id: 'issues', label: translate("tasks.processingIssues"), count: jobs.length, attention: true }] : []),
   ])
-  const activeTab = $derived(approvalTabs.some(tab => tab.id === approvalFilter) ? approvalFilter : 'all')
+  // Prefer the first available work in tab order, regardless of response order.
+  // A requested tab (including an explicit click on All) takes precedence.
+  const activeTab = $derived(approvalTabs.some(tab => tab.id === approvalFilter) ? approvalFilter
+    : metadataTasks.length ? 'all' : intelligence.length ? 'dates' : otherTasks.length ? 'decisions' : jobs.length ? 'issues' : 'all')
+  const activeSection = $derived(sections[activeTab] || sections.approvals)
   const suggestionTab = $derived(SUGGESTION_TABS.includes(activeTab))
   const hasApprovals = $derived(tasks.length > 0 || intelligence.length > 0 || (canManageJobs && jobs.length > 0))
 
-  async function load() {
-    loading = true; err = ''
-    try {
-      const [wf, jb, facts] = await Promise.all([
-        listTasks({ include: 'approvals', state: 'pending', limit: APPROVAL_LIMIT }),
-        canManageJobs
-          ? listTasks({ include: 'jobs', state: 'dead', limit: 50 })
-          : Promise.resolve({ results: [] }),
-        canReviewIntelligence
-          ? listIntelligence({ status: 'pending', page_size: 200 })
-          : Promise.resolve({ results: [] }),
-      ])
-      // `include=approvals` skips the classic tasks branch; approval tasks
-      // and generic intelligence candidates use their own response fields.
-      tasks = wf?.approval_tasks || []
-      fullApprovalPage = tasks.length === APPROVAL_LIMIT
-      jobs = jb?.results || jb || []
-      intelligence = facts?.results || []
-      taskErrors = {}
-      dateErrors = {}
-      expandedSuggestionGroups = new Set()
-      expandedReviewContext = new Set()
-      onCount?.(tasks.length + jobs.length + intelligence.length)
-      // Land on the first tab with work when there are no metadata suggestions.
-      // A tab named in the URL wins only while it exists for this person.
-      const namedTab = tabFromURL && approvalTabs.some(tab => tab.id === tabFromURL)
-      if (!namedTab && !metadataTasks.length && SUGGESTION_TABS.includes(activeTab)) {
-        approvalFilter = intelligence.length ? 'dates' : otherTasks.length ? 'decisions' : jobs.length ? 'issues' : approvalFilter
-      }
-    } catch (ex) {
-      tasks = []
-      fullApprovalPage = false
-      jobs = []
-      intelligence = []
-      err = reviewFailure(ex)
-    }
-    finally { loading = false }
+  function load() {
+    loadSection('approvals')
+    if (canManageJobs) loadSection('issues')
+    if (canReviewIntelligence) loadSection('dates')
   }
 
-  // Decided items fade out of both queues together so their shared state is
-  // visible. The Web Animations API keeps Svelte's transition runtime out of
-  // the initial bundle.
-  async function fadeOutDecided(ids) {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const leaving = [...document.querySelectorAll('.approvals-workspace [data-task-id]')]
-      .filter(node => ids.has(Number(node.dataset.taskId)))
-    for (const card of document.querySelectorAll('.document-review-card, .suggestion-card')) {
-      const rows = [...card.querySelectorAll('[data-task-id]')]
-      if (rows.length && rows.every(row => ids.has(Number(row.dataset.taskId)))) leaving.push(card)
+  async function loadSection(id) {
+    const section = sections[id]
+    if (section.loading) return
+    section.loading = true
+    section.error = ''
+    try {
+      if (id === 'approvals') {
+        tasks = []
+        fullApprovalPage = false
+        const result = await listTasks({ include: 'approvals', state: 'pending', limit: APPROVAL_LIMIT })
+        tasks = result?.approval_tasks || []
+        fullApprovalPage = tasks.length === APPROVAL_LIMIT
+        taskErrors = {}
+        expandedSuggestionGroups = new Set()
+        expandedReviewContext = new Set()
+      } else if (id === 'issues') {
+        jobs = []
+        const result = await listTasks({ include: 'jobs', state: 'dead', limit: 50 })
+        jobs = Array.isArray(result) ? result : result?.results || []
+      } else {
+        intelligence = []
+        const result = await listIntelligence({ status: 'pending', page_size: 200 })
+        intelligence = result?.results || []
+        dateErrors = {}
+      }
+    } catch (ex) {
+      section.error = ex.status === 401 || ex.status === 403 ? reviewFailure(ex) : translate("tasks.unavailable")
+    } finally {
+      section.loading = false
     }
-    await Promise.all(leaving.map(node =>
-      node.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' }).finished))
+    if (!loading && !section.error) onCount?.(tasks.length + jobs.length + intelligence.length)
   }
 
   async function resolve(t, choice) {
@@ -135,25 +131,19 @@
     const eligible = items.filter(task =>
       !busyTasks.has(task.id) && !taskErrors[task.id] && taskChoices(task).includes(choice))
     if (!eligible.length) return
-    const ids = new Set(eligible.map(task => task.id))
+    const ids = eligible.map(task => task.id)
     busyTasks = new Set([...busyTasks, ...ids])
     const resolved = new Set()
-    const failures = { ...taskErrors }
     try {
       for (const task of eligible) {
         try {
           await resolveApprovalTask(task.id, { choice })
           resolved.add(task.id)
-          delete failures[task.id]
         } catch (ex) {
-          failures[task.id] = reviewFailure(ex)
+          taskErrors[task.id] = reviewFailure(ex)
         }
       }
-      if (resolved.size) {
-        await fadeOutDecided(resolved)
-        tasks = tasks.filter(task => !resolved.has(task.id))
-      }
-      taskErrors = failures
+      if (resolved.size) tasks = tasks.filter(task => !resolved.has(task.id))
       onCount?.(tasks.length + jobs.length + intelligence.length)
       notify?.(resolutionNotice(choice, resolved.size, eligible.length))
     } finally {
@@ -541,7 +531,7 @@
       ? translate("tasks.someStepsCouldNotRestart", { started: ids.length - failed, failed })
       : plural("tasks.stepsStartedAgain", ids.length))
     busyJobs = new Set()
-    await load()
+    await loadSection('issues')
   }
 
   async function actOnDeadJob(job, action) {
@@ -550,7 +540,6 @@
       if (action === 'retry') await retryDeadJob(job.id)
       else await dismissDeadJob(job.id)
       notify?.(action === 'retry' ? translate("tasks.processingStartedAgain") : translate("tasks.processingIssueDismissed"))
-      await load()
     } catch (ex) {
       notify?.(ex.message || translate("tasks.couldNotValueThisProcessingItem", { "action": action }))
     } finally {
@@ -558,12 +547,13 @@
       next.delete(job.id)
       busyJobs = next
     }
+    if (!busyJobs.size) await loadSection('issues')
   }
 
   // Cmd/Ctrl+Enter resolves the first visible task with its primary choice.
   function onKey(e) {
     if (e.isComposing) return
-    const task = visibleMetadataTasks[0] || otherTasks[0]
+    const task = activeTab === 'decisions' ? otherTasks[0] : visibleMetadataTasks[0]
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && task) {
       e.preventDefault()
       const choice = taskChoices(task)[0]
@@ -584,7 +574,7 @@
     {#snippet actions()}
       <div class="review-toolbar" role="group" aria-label={translate("tasks.approvalOptions")}>
         <button class="btn sm"
-                disabled={loading || intelligenceBusy || busyTasks.size > 0} onclick={load}>
+                disabled={activeSection.loading || intelligenceBusy || busyTasks.size > 0 || busyJobs.size > 0} onclick={load}>
           <Icon name="refresh" size={13} /> {translate("tasks.refresh")}
         </button>
         {#if metadataTasks.length && suggestionTab}
@@ -601,31 +591,42 @@
       </div>
     {/snippet}
 
-    {#if err}<div class="err approvals-error">{err}</div>{/if}
-    {#if fullApprovalPage && !loading}
+    {#each failedSections as id (id)}
+      <div class="err approvals-error" role="alert">
+        <strong>{translate(sectionLabels[id])}</strong>
+        <span>{sections[id].error}</span>
+        <button class="btn sm" onclick={() => loadSection(id)}>{translate("common.retry")}</button>
+      </div>
+    {/each}
+    {#if fullApprovalPage}
       <p class="batch-note">{translate("dashboard.reviewWindow", { limit: formatNumber(APPROVAL_LIMIT) })}</p>
     {/if}
 
-    {#if loading || hasApprovals}
+    {#if loading || hasApprovals || failedSections.length}
       <div class="approval-filters" role="group" aria-label={translate("tasks.approvalFilters")}>
         {#each approvalTabs as tab (tab.id)}
+          {@const section = sections[tab.id] || sections.approvals}
           <button type="button" class:active={activeTab === tab.id} class:attention={tab.attention}
-                  aria-pressed={activeTab === tab.id} onclick={() => selectTab(tab.id)}>
+                  aria-busy={section.loading} aria-pressed={activeTab === tab.id} onclick={() => selectTab(tab.id)}>
             <span>{tab.label}</span>
-            <span class="filter-count">{formatNumber(tab.count)}</span>
+            {#if !section.error}
+              <span class="filter-count" class:skel={section.loading}>{section.loading ? '' : formatNumber(tab.count)}</span>
+            {/if}
           </button>
         {/each}
       </div>
     {/if}
 
-    {#if loading}
-      <div class="review-skeleton">
+    {#if activeSection.loading || (!hasApprovals && loading)}
+      <div class="review-skeleton" role="status" aria-label={translate("common.loading")}>
         {#each Array(4) as _}<div class="approval-loading-row"><div class="skel"></div></div>{/each}
       </div>
     {:else if !hasApprovals && fullApprovalPage}
-      <p class="filtered-empty"><button class="btn" onclick={load}>{translate("dashboard.checkForMore")}</button></p>
-    {:else if !hasApprovals}
-      <div class="empty"><Icon name="tasks" size={56} /><b>{translate("tasks.nothingNeedsYou")}</b><span>{translate("tasks.theArchiveIsRunningItself")}</span></div>
+      <p class="filtered-empty"><button class="btn" onclick={() => loadSection('approvals')}>{translate("dashboard.checkForMore")}</button></p>
+    {:else if !hasApprovals || activeSection.error}
+      {#if !failedSections.length}
+        <div class="empty"><Icon name="tasks" size={56} /><b>{translate("tasks.nothingNeedsYou")}</b><span>{translate("tasks.theArchiveIsRunningItself")}</span></div>
+      {/if}
     {:else if activeTab === 'dates'}
       <div class="tab-panel">
         {#if intelligence.length}
@@ -853,7 +854,7 @@
                     {@const choices = taskChoices(t)}
                     {@const dl = deadline(t)}
                     {@const reviewContextOpen = expandedReviewContext.has(t.id)}
-                    <section class="decision-row document-decision" data-task-id={t.id}
+                    <section class="decision-row document-decision"
                              class:linked={linkedHover?.side === 'suggestion' && linkedHover.taskIDs.has(t.id)}>
                       <div class="decision-kind">{suggestionActionLabel(t)}</div>
                       <div class="metadata-transition">
@@ -961,7 +962,7 @@
                     {#each group.tasks as task, index (task.id)}
                       {#if expanded || index < 3}
                         {@const name = task.doc_title || translate("tasks.documentValue", { "doc_id": task.doc_id })}
-                        <a href={filingHref(`#/doc/${task.doc_id}`)} data-task-id={task.id}>
+                        <a href={filingHref(`#/doc/${task.doc_id}`)}>
                           <strong dir="auto" title={name}>{name}</strong>
                           <span>#{task.doc_id}</span>
                         </a>
@@ -1017,7 +1018,8 @@
   .issues-actions { display:flex; justify-content:flex-end; margin-bottom:10px }
   .issue-document { max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   .approvals-page { width:min(100%,1400px);margin:0 auto }
-  .approvals-error { margin:14px 20px 0 }
+  .approvals-error { display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 20px 0;overflow-wrap:anywhere }
+  .approvals-error button { margin-inline-start:auto }
   .batch-note { margin:12px 20px 0;color:var(--muted);font-size:.8rem }
   .review-toolbar { display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;flex-wrap:wrap }
   .review-toolbar button { flex:none }

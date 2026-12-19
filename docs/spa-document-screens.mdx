@@ -76,6 +76,9 @@ positions a native dialog beside the trigger or as a phone sheet. The queue
 and per-row filing share this surface; filing mounts `TypeaheadPicker.svelte`
 on demand and retains the query after a failed write. After a confirmed filing,
 Inbox removes that row and keeps the next one usable during the page refresh.
+For each nonempty page, Inbox requests only the visible IDs' filing suggestions
+with `include=approvals&filing_for=…`. Unrelated reviews cannot crowd out those
+suggestions, even when the full Approvals queue spans several pages.
 Refresh retains other rows and selection. A new query or page clears selection
 and makes prior rows inert until replaced; on failure those rows disappear.
 Search uses the same rule.
@@ -343,7 +346,9 @@ Completing an individual or sequential bulk action removes each successful task
 from the shared array, so counts and both projections change without a reload.
 Failed tasks retain their server error and stay disabled until refresh. Filters
 apply to metadata tasks only; date review, workflow decisions, and processing
-recovery remain independent sections.
+recovery remain independent sections. Decisions, dates and processing issues
+load independently. A failed section retries on its own, and dismissing or
+restarting a job refreshes only processing issues.
 
 Approval cards show decision context, not internal IDs; rescan document links
 live under **Affected documents**. `Tasks.svelte` and `lib/intelligence.js`

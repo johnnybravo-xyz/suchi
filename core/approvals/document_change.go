@@ -709,10 +709,9 @@ func writeDocumentChangeValue(ctx context.Context, tx *sql.Tx, docID, systemID i
 
 // DocumentChangeProjection returns bounded display values only. The caller must
 // first authorize the target and filter each supporter before exposing sources.
-func DocumentChangeProjection(ctx context.Context, q systems.Queryer, docID int64, vars map[string]any) (map[string]any, error) {
-	c, err := documentChangeFromVars(vars)
+func DocumentChangeProjection(ctx context.Context, q systems.Queryer, docID int64, c DocumentChange) (map[string]any, error) {
 	out := map[string]any{"source_current": false, "review_conflict": true}
-	if err != nil {
+	if err := validateDocumentChange(c); err != nil {
 		return out, nil
 	}
 	reason := c.Reason

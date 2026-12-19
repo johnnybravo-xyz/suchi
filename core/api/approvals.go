@@ -512,17 +512,17 @@ func parseID(s string) (int64, error) {
 // Project only target-authorized values and individually authorized supporters.
 // Baselines, principal bindings and raw producer IDs never cross the API.
 func (s *Server) documentChangeReviewVars(ctx context.Context, docID int64, vars map[string]any) (map[string]any, error) {
-	out, err := approvals.DocumentChangeProjection(ctx, s.DB.Read, docID, vars)
-	if err != nil {
-		return nil, err
-	}
 	raw, err := json.Marshal(vars)
 	if err != nil {
 		return nil, err
 	}
 	var change approvals.DocumentChange
 	if err := json.Unmarshal(raw, &change); err != nil {
-		return out, nil
+		return map[string]any{"source_current": false, "review_conflict": true}, nil
+	}
+	out, err := approvals.DocumentChangeProjection(ctx, s.DB.Read, docID, change)
+	if err != nil {
+		return nil, err
 	}
 	sources := make([]map[string]any, 0, min(len(change.Supporters), 16))
 	p := auth.FromContext(ctx)
