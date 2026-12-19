@@ -122,7 +122,7 @@
   {:else if st?.pending_approvals}
     {@render action('#/tasks', t('dashboard.approvals'))}
   {/if}
-  {#if stopped && admin}{@render action('#/tasks?tab=issues', t('dashboard.openProcessingIssues'))}{/if}
+  {#if admin && (st?.dead_jobs > 0 || stopped)}{@render action('#/tasks?tab=issues', t('dashboard.openProcessingIssues'))}{/if}
   {#if sources?.some(row => row.encrypted)}
     {@render action(documentListHash({ q: 'is:encrypted version:all' }), t('dashboard.viewEncrypted'))}
   {/if}

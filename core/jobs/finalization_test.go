@@ -301,6 +301,47 @@ func TestDispatcherBoundsFinalizationRetries(t *testing.T) {
 	}
 }
 
+func TestDispatcherInterruptedLastAttemptCanResume(t *testing.T) {
+	d := openDB(t)
+	if _, err := d.ExecWrite(t.Context(), `
+		INSERT INTO jobs(kind, attempts, last_error, next_run_at, created_at, updated_at)
+		VALUES ('test-dispatch', ?, 'previous failure', 1, 0, 0)`, MaxAttempts-1); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	disp := New(d, slog.New(slog.DiscardHandler))
+	disp.Register(dispatchSubscriber{handle: func(ctx context.Context, _ pluginapi.Event) error {
+		cancel()
+		return fmt.Errorf("interrupted: %w", ctx.Err())
+	}})
+	job, err := disp.claim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disp.runJob(ctx, job)
+
+	restarted := New(d, slog.New(slog.DiscardHandler))
+	restarted.Register(&finalizationSubscriber{kind: job.Kind})
+	retry, err := restarted.claim(t.Context())
+	if err != nil || retry.ID != job.ID || retry.Attempts != MaxAttempts-1 {
+		t.Fatalf("retry after interruption = %+v, err = %v", retry, err)
+	}
+	var previous string
+	if err := d.Read.QueryRow(`SELECT last_error FROM jobs WHERE id=?`, job.ID).Scan(&previous); err != nil || previous != "previous failure" {
+		t.Fatalf("previous failure = %q, err = %v", previous, err)
+	}
+	restarted.runJob(t.Context(), retry)
+	var state string
+	var lastError sql.NullString
+	if err := d.Read.QueryRow(`SELECT state, last_error FROM jobs WHERE id=?`, job.ID).Scan(&state, &lastError); err != nil {
+		t.Fatal(err)
+	}
+	if state != "done" || lastError.Valid {
+		t.Fatalf("successful retry: state=%q last_error=%v", state, lastError)
+	}
+}
+
 type cancelingSubscriber struct {
 	kind   string
 	cancel context.CancelFunc

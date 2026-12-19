@@ -51,9 +51,7 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	// isAdmin stays strict: approvals + dead-jobs are admin-only
-	// operational counters and demo visitors must not see the real admin's
-	// pending queue.
+	// Admin-only operational counters exclude demo visitors.
 	isAdmin := p.Role == "admin"
 
 	var (
@@ -181,8 +179,11 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 	// Dead jobs — admin only. Members see 0 so the dashboard doesn't
 	// leak "the archive is broken" to non-admins.
 	if isAdmin {
-		_ = s.DB.Read.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM jobs WHERE state='dead' AND system_id = ?`, systemID).Scan(&out.DeadJobs)
+		if err := scanCount(ctx, s.DB.Read,
+			`SELECT COUNT(*) FROM jobs WHERE state='dead' AND system_id = ?`, []any{systemID}, &out.DeadJobs); err != nil {
+			s.serverErr(w, "stats.dead_jobs", err)
+			return
+		}
 	}
 
 	s.writeJSON(w, http.StatusOK, out)

@@ -138,20 +138,23 @@ func (s *Server) ListTasks(w http.ResponseWriter, r *http.Request) {
 			visibility += " AND (" + docWhere + ")"
 			visibilityArgs = append(visibilityArgs, docArgs...)
 		}
-		resp.Counts, err = s.taskCounts(r, filters, visibility, visibilityArgs)
-		if err != nil {
-			s.Log.Error("api.tasks.counts", "err", err.Error())
-			s.writeError(w, http.StatusInternalServerError, "db_read", "failed to read counts")
-			return
-		}
-		rows, err := s.taskRows(r, filters, visibility, visibilityArgs)
+		query, args := taskQuery(filters, visibility, visibilityArgs)
+		resp.Results, err = s.taskRows(r, query, args, filters.Limit)
 		if err != nil {
 			s.Log.Error("api.tasks.query", "err", err.Error())
 			s.writeError(w, http.StatusInternalServerError, "db_read", "failed to read tasks")
 			return
 		}
-		if rows != nil {
-			resp.Results = rows
+		// Per-document polls usually fit on one page. Count that same
+		// snapshot instead of querying the outbox again during a handoff.
+		if len(resp.Results) < filters.Limit {
+			for _, job := range resp.Results {
+				resp.Counts[job.State]++
+			}
+		} else if err := s.taskCounts(r, query, args, resp.Counts); err != nil {
+			s.Log.Error("api.tasks.counts", "err", err.Error())
+			s.writeError(w, http.StatusInternalServerError, "db_read", "failed to read counts")
+			return
 		}
 	}
 
@@ -382,27 +385,23 @@ func (s *Server) mutateDeadJob(r *http.Request, id int64, dismiss bool) (deadJob
 	return job, err
 }
 
-// taskCounts returns per-state counts under the same state, document, kind,
-// and visibility filters as Results. A count never describes jobs the caller
-// did not ask for or cannot see.
-func (s *Server) taskCounts(r *http.Request, filters taskFilters, visibility string, visibilityArgs []any) (map[string]int, error) {
-	from, where, args := taskQuery(filters, visibility, visibilityArgs, true)
+// taskCounts counts all matching jobs when the requested page may be truncated.
+func (s *Server) taskCounts(r *http.Request, query string, args []any, out map[string]int) error {
 	rows, err := s.DB.Read.QueryContext(r.Context(),
-		"SELECT j.state, COUNT(*) "+from+where+" GROUP BY j.state", args...)
+		"SELECT j.state, COUNT(*) "+query+" GROUP BY j.state", args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	out := emptyTaskCounts()
 	for rows.Next() {
 		var state string
 		var n int
 		if err := rows.Scan(&state, &n); err != nil {
-			return nil, err
+			return err
 		}
 		out[state] = n
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 func emptyTaskCounts() map[string]int {
@@ -415,53 +414,39 @@ func emptyTaskCounts() map[string]int {
 // The default filter (empty state) hides state=done because a healthy
 // instance drowns the response in done rows otherwise. Callers who
 // want completed jobs pass ?state=done explicitly.
-func (s *Server) taskRows(r *http.Request, filters taskFilters, visibility string, visibilityArgs []any) ([]Task, error) {
-	from, where, args := taskQuery(filters, visibility, visibilityArgs, true)
-	args = append(args, filters.Limit)
-
+func (s *Server) taskRows(r *http.Request, query string, args []any, limit int) ([]Task, error) {
 	q := `
 		SELECT j.id, j.kind, j.state, j.attempts, COALESCE(j.doc_id, 0), COALESCE(d.title, ''),
 		       COALESCE(j.last_error, ''), j.created_at, j.updated_at, j.next_run_at
-		` + from + `
-		` + where + `
+		` + query + `
 		ORDER BY j.created_at DESC, j.id DESC
 		LIMIT ?
 	`
-	rows, err := s.DB.Read.QueryContext(r.Context(), q, args...)
+	rows, err := s.DB.Read.QueryContext(r.Context(), q, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var out []Task
+	out := []Task{}
 	for rows.Next() {
 		var t Task
-		var lastErr sql.NullString
 		if err := rows.Scan(&t.ID, &t.Kind, &t.State, &t.Attempts,
-			&t.DocID, &t.DocTitle, &lastErr, &t.CreatedAt, &t.UpdatedAt, &t.NextRunAt); err != nil {
+			&t.DocID, &t.DocTitle, &t.LastError, &t.CreatedAt, &t.UpdatedAt, &t.NextRunAt); err != nil {
 			return nil, err
-		}
-		if lastErr.Valid {
-			t.LastError = lastErr.String
 		}
 		out = append(out, t)
 	}
 	return out, rows.Err()
 }
 
-func taskQuery(filters taskFilters, visibility string, visibilityArgs []any, hideDoneByDefault bool) (string, string, []any) {
-	args := append([]any{}, visibilityArgs...)
-	from := "FROM jobs j"
-	where := " WHERE 1=1"
-	if visibility != "" {
-		from += " LEFT JOIN documents d ON d.id = j.doc_id"
-		where += " AND " + visibility
-	}
+func taskQuery(filters taskFilters, visibility string, args []any) (string, []any) {
+	where := "FROM jobs j LEFT JOIN documents d ON d.id = j.doc_id WHERE " + visibility
 	if filters.State != "" {
 		where += " AND j.state = ?"
 		args = append(args, filters.State)
-	} else if hideDoneByDefault {
-		where += " AND j.state != 'done'"
+	} else {
+		where += " AND j.state IN ('pending', 'running', 'dead')"
 	}
 	if filters.DocumentID > 0 {
 		where += " AND j.doc_id = ?"
@@ -473,7 +458,7 @@ func taskQuery(filters taskFilters, visibility string, visibilityArgs []any, hid
 		where += " AND j.kind LIKE ? ESCAPE '\\'"
 		args = append(args, escapeLike(filters.KindPrefix)+"%")
 	}
-	return from, where, args
+	return where, args
 }
 
 func escapeLike(s string) string {

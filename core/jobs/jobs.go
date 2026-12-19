@@ -306,33 +306,55 @@ func (d *Dispatcher) runJob(ctx context.Context, r row) {
 	// out of the JSON business.
 	e.Payload = map[string]any{"raw": r.Payload}
 
-	var lastErr error
+	var failure error
 	for _, s := range subs {
-		if err := s.Handle(ctx, e); err != nil {
-			lastErr = err
-			d.log.Error("jobs.handler.error",
-				"job_id", r.ID, "kind", r.Kind, "attempts", r.Attempts+1, "err", err.Error())
+		err := ctx.Err()
+		if err == nil {
+			err = s.Handle(ctx, e)
 		}
+		if err == nil {
+			continue
+		}
+		// Only interruption by the dispatcher context is free. A subscriber's
+		// own timeout or an earlier failure still counts against the budget.
+		if errors.Is(err, ctx.Err()) && !errors.Is(err, ErrTerminal) {
+			if failure == nil {
+				d.markInterrupted(ctx, r)
+				return
+			}
+			break
+		}
+		// A later subscriber cannot make a terminal failure retryable.
+		if !errors.Is(failure, ErrTerminal) {
+			failure = err
+		}
+		d.log.Error("jobs.handler.error",
+			"job_id", r.ID, "kind", r.Kind, "attempts", r.Attempts+1, "err", err.Error())
 	}
-	if lastErr == nil {
+	switch {
+	case failure == nil:
 		d.markDone(ctx, r)
-		return
+	case errors.Is(failure, ErrTerminal), r.Attempts+1 >= MaxAttempts:
+		d.markDead(ctx, r, failure.Error())
+	default:
+		d.markRetry(ctx, r, r.Attempts+1, failure.Error())
 	}
-	if errors.Is(lastErr, ErrTerminal) {
-		d.markDead(ctx, r, lastErr.Error())
-		return
-	}
-	if r.Attempts+1 >= MaxAttempts {
-		d.markDead(ctx, r, lastErr.Error())
-		return
-	}
-	d.markRetry(ctx, r, r.Attempts+1, lastErr.Error())
+}
+
+// Keep the original due time, retry count and any prior failure for restart.
+func (d *Dispatcher) markInterrupted(ctx context.Context, r row) {
+	d.finalize(ctx, r, "pending", "jobs.mark_interrupted.failed", func(ctx context.Context) error {
+		_, err := d.db.ExecWrite(ctx, `
+			UPDATE jobs SET state='pending', updated_at=unixepoch() WHERE id=?
+		`, r.ID)
+		return err
+	})
 }
 
 func (d *Dispatcher) markDone(ctx context.Context, r row) {
 	d.finalize(ctx, r, "done", "jobs.mark_done.failed", func(ctx context.Context) error {
 		_, err := d.db.ExecWrite(ctx, `
-			UPDATE jobs SET state='done', updated_at=unixepoch() WHERE id=?
+			UPDATE jobs SET state='done', last_error=NULL, updated_at=unixepoch() WHERE id=?
 		`, r.ID)
 		return err
 	})

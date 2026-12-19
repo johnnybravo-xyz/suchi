@@ -47,6 +47,70 @@ const suggestion = (id, doc, tag) => ({
   vars: { field: 'tag', proposed_value: tag, source: 'archive', source_current: true },
 })
 
+const job = id => ({ id, kind: 'post-ingest', state: 'dead', doc_id: id, doc_title: `Scan ${id}` })
+
+test('a late refresh does not bring back a dismissed processing issue', async ({ page }) => {
+  await archive(page, { role: 'admin', approvals: [], stats: {} })
+  const jobs = [job(41), job(42)]
+  let reads = 0
+  let stale, dismiss
+  await page.route('**/api/tasks/**', route => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('include') === 'jobs') {
+      if (++reads === 2) { stale = route; return }
+      return route.fulfill({ json: { results: reads === 1 ? jobs : [jobs[1]] } })
+    }
+    if (url.pathname === '/api/tasks/41/dismiss') { dismiss = route; return }
+    return route.fallback()
+  })
+  await page.goto('/#/tasks?tab=issues&system=S01')
+  const issues = page.locator('.processing-issue')
+  await expect(issues).toHaveCount(2)
+  // Dispatch both actions before the loading state replaces the list.
+  await issues.first().getByRole('button', { name: 'Dismiss' }).evaluate(button => {
+    document.querySelector('.review-toolbar button').click()
+    button.click()
+  })
+  await expect.poll(() => Boolean(stale && dismiss)).toBe(true)
+  await dismiss.fulfill({ status: 204 })
+  await expect(issues).toHaveText([/Scan 42/])
+
+  const finished = page.waitForEvent('requestfinished', request => request === stale.request())
+  await stale.fulfill({ json: { results: jobs } })
+  await finished
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(issues).toHaveText([/Scan 42/])
+})
+
+test('keeps dismissed processing issues out of overlapping job actions', async ({ page }) => {
+  await archive(page, { role: 'admin', approvals: [], stats: {} })
+  let jobs = [job(41), job(42)]
+  let retry
+  await page.route('**/api/tasks/**', route => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('include') === 'jobs') return route.fulfill({ json: { results: jobs } })
+    if (url.pathname === '/api/tasks/42/retry') {
+      retry = route
+      return
+    }
+    if (url.pathname === '/api/tasks/41/dismiss') {
+      jobs = [job(42)]
+      return route.fulfill({ status: 204 })
+    }
+    return route.fallback()
+  })
+  await page.goto('/#/tasks?tab=issues&system=S01')
+  const issues = page.locator('.processing-issue')
+  await issues.filter({ hasText: 'Scan 42' }).getByRole('button', { name: 'Retry' }).click()
+  await expect.poll(() => Boolean(retry)).toBe(true)
+  await issues.filter({ hasText: 'Scan 41' }).getByRole('button', { name: 'Dismiss' }).click()
+  await expect(issues.filter({ hasText: 'Scan 41' })).toHaveCount(0)
+  await expect(issues.getByRole('button', { name: 'Retry' })).toBeDisabled()
+  jobs = [job(43)]
+  await retry.fulfill({ status: 204 })
+  await expect(issues).toHaveText([/Scan 43/])
+})
+
 test('intake opens grouped review for an imported archive and keeps it on reload', async ({ page }) => {
   const requests = await archive(page, {
     stats: { documents_total: 800, inbox_count: 103, pending_approvals: 3, pending_intelligence: 5 },
@@ -195,6 +259,7 @@ test('intake distinguishes first-document processing, unavailable details and a 
   const status = processing(page)
   await ribbon(page).click()
   await expect(status.getByRole('alert')).toContainText('Could not load processing details')
+  await expect(status.getByRole('link', { name: 'Open processing issues' })).toHaveAttribute('href', '#/tasks?tab=issues&system=S01')
   state.unavailable = false
   state.sources = [source('upload', 1, { inbox: 1, stopped: 1 })]
   await status.getByRole('button', { name: 'Retry' }).click()

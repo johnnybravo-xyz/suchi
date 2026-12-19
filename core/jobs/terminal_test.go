@@ -38,6 +38,7 @@ func TestRunJob_ErrTerminalGoesStraightToDead(t *testing.T) {
 		kind: "test-terminal",
 		err:  fmt.Errorf("%w: HTTP 404", ErrTerminal),
 	})
+	disp.Register(&failingSubscriber{kind: "test-terminal", err: errors.New("temporary failure")})
 
 	ctx := context.Background()
 	if err := d.WriteTx(ctx, func(tx *sql.Tx) error {
@@ -54,12 +55,13 @@ func TestRunJob_ErrTerminalGoesStraightToDead(t *testing.T) {
 
 	var state string
 	var attempts int
+	var message string
 	if err := d.Read.QueryRow(
-		`SELECT state, attempts FROM jobs WHERE id = ?`, job.ID).Scan(&state, &attempts); err != nil {
+		`SELECT state, attempts, last_error FROM jobs WHERE id = ?`, job.ID).Scan(&state, &attempts, &message); err != nil {
 		t.Fatal(err)
 	}
-	if state != "dead" {
-		t.Errorf("state = %q, want dead", state)
+	if state != "dead" || message != ErrTerminal.Error()+": HTTP 404" {
+		t.Errorf("state = %q, error = %q, want dead with the terminal failure", state, message)
 	}
 	if attempts != 0 {
 		// runJob never bumps attempts on the terminal path — it goes

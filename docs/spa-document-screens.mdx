@@ -360,7 +360,8 @@ Failed tasks retain their server error and stay disabled until refresh. Filters
 apply to metadata tasks only; date review, workflow decisions, and processing
 recovery remain independent sections. Decisions, dates and processing issues
 load independently. A failed section retries on its own, and dismissing or
-restarting a job refreshes only processing issues.
+restarting a job refreshes only processing issues. That refresh supersedes
+any job read started before the action finished.
 
 Approval cards show decision context, not internal IDs; rescan document links
 live under **Affected documents**. `Tasks.svelte` and `lib/intelligence.js`

@@ -43,6 +43,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 - Backup retention and backup-age checks ignore symlinks and other files
   that aren't regular snapshots. Restore checks each blob as it copies it.
+- Stopping the server no longer costs an interrupted job a retry. A later
+  handler cannot turn a permanent failure into a retry. Administrators can
+  open processing issues even when the queue breakdown fails to load.
 
 ## [0.7.0] - 2026-12-14
 

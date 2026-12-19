@@ -89,9 +89,11 @@ work. Resume nudges the dispatcher after commit. Verify with
 `go test -race ./core/jobs ./core/api -run TestProcessingPause`.
 A crash can replay completed side effects, so subscribers are idempotent,
 cancellation-aware and keep payload contracts with their owner. Register before
-`Run`; the registry is not dynamically synchronized. Unknown/terminal work becomes
-`dead`; other failures have bounded attempts/backoff. After a handler returns, the
-dispatcher writes its done, retry or dead state even if shutdown has begun, and
+`Run`; the registry is not dynamically synchronized. Unknown jobs and terminal
+failures become `dead` even if another subscriber reports a retryable error.
+Other failures have bounded attempts and backoff. Shutdown interruption alone
+returns a job to pending without spending a retry. A completed job stays done
+and clears any earlier error. The dispatcher writes the result even during shutdown and
 retries a failed write a few times with backoff (about 1.5 seconds) without
 rerunning the handler. If the write still fails, or shutdown interrupts the
 backoff, it logs `jobs.finalize.abandoned`, leaves the row `running` and moves on

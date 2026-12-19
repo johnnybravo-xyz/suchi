@@ -90,11 +90,11 @@
     if (canReviewIntelligence) loadSection('dates')
   }
 
-  async function loadSection(id) {
+  async function loadSection(id, { afterAction = false } = {}) {
+    if (sections[id].loading && !afterAction) return
+    // A job action supersedes any read started before the mutation.
+    sections[id] = { loading: true, error: '' }
     const section = sections[id]
-    if (section.loading) return
-    section.loading = true
-    section.error = ''
     try {
       if (id === 'approvals') {
         tasks = []
@@ -108,6 +108,7 @@
       } else if (id === 'issues') {
         jobs = []
         const result = await listTasks({ include: 'jobs', state: 'dead', limit: 50 })
+        if (section !== sections[id]) return
         jobs = Array.isArray(result) ? result : result?.results || []
       } else {
         intelligence = []
@@ -116,6 +117,7 @@
         dateErrors = {}
       }
     } catch (ex) {
+      if (section !== sections[id]) return
       section.error = ex.status === 401 || ex.status === 403 ? reviewFailure(ex) : translate("tasks.unavailable")
     } finally {
       section.loading = false
@@ -531,7 +533,7 @@
       ? translate("tasks.someStepsCouldNotRestart", { started: ids.length - failed, failed })
       : plural("tasks.stepsStartedAgain", ids.length))
     busyJobs = new Set()
-    await loadSection('issues')
+    await loadSection('issues', { afterAction: true })
   }
 
   async function actOnDeadJob(job, action) {
@@ -539,6 +541,8 @@
     try {
       if (action === 'retry') await retryDeadJob(job.id)
       else await dismissDeadJob(job.id)
+      // The last action reloads the list; don't leave earlier successes actionable.
+      if (busyJobs.size > 1) jobs = jobs.filter(item => item.id !== job.id)
       notify?.(action === 'retry' ? translate("tasks.processingStartedAgain") : translate("tasks.processingIssueDismissed"))
     } catch (ex) {
       notify?.(ex.message || translate("tasks.couldNotValueThisProcessingItem", { "action": action }))
@@ -547,7 +551,7 @@
       next.delete(job.id)
       busyJobs = next
     }
-    if (!busyJobs.size) await loadSection('issues')
+    if (!busyJobs.size) await loadSection('issues', { afterAction: true })
   }
 
   // Cmd/Ctrl+Enter resolves the first visible task with its primary choice.
