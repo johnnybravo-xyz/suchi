@@ -5,7 +5,7 @@
   import { rememberDocument } from '../lib/recentDocuments.js'
   import { onDestroy, tick, untrack } from 'svelte'
   import { listIntelligence, getDocument, patchDocument, deleteDocument, restoreDocument, permanentlyDeleteDocument, documentVersions, documentBacklinks, documentEmailAttachments, uploadDocumentVersion, setDocumentCustomField, clearDocumentCustomField, createDocumentNote, updateDocumentNote, deleteDocumentNote, createShareLink, listShareLinks, deleteShareLink, previewPath, downloadPath, similarDocs, listGrants, putGrant, deleteGrant, listAllTags, listCorrespondents, listCustomFields, listDocuments, bulkEdit } from '../lib/api.js'
-  import { go } from '../lib/router.svelte.js'
+  import { go, route } from '../lib/router.svelte.js'
   import { SENSITIVITY_OPTIONS, compareLocalized, customFieldLabel, documentTagName, fmtDate, fmtBytes, formatDaysAway, formatLabel, isHighSensitivity, plural, sensDot, sensitivityLabel, textPrefix } from '../lib/format.js'
   import { displayLanguage, languageCode, languageNames } from '../lib/locale-options.js'
   import { originalNames, sourceGroups } from '../lib/documentSources.js'
@@ -181,6 +181,8 @@
   })
   const ownerOrAdmin = $derived(session.user?.role === 'admin' ||
     (session.user?.user_id > 0 && doc?.owner_id === session.user.user_id))
+  const trashPage = $derived(Number(route.query.get('trash_page')))
+  const trashHref = $derived(Number.isSafeInteger(trashPage) && trashPage > 1 ? `#/trash?page=${trashPage}` : '#/trash')
   const canManageTrash = $derived(trashed && ownerOrAdmin)
   const canRestore = $derived(canManageTrash && doc?.deletes_at > Math.floor(Date.now() / 1000))
   const canReadFile = $derived(!trashed || canManageTrash)
@@ -1579,17 +1581,22 @@
 
   async function trash() {
     const version = loadVersion
+    const scope = captureScope()
     trashBusy = true
     try {
       const trashedID = id
       const back = filingHref(`#/doc/${trashedID}`)
       await deleteDocument(trashedID)
-      if (disposed || version !== loadVersion) return
-      trashOpen = false
+      if (!scopeCurrent(scope)) return
+      const stillHere = !disposed && version === loadVersion
       notify?.(translate("documentDetail.movedToTrash"), { undo: async () => {
+        if (!scopeCurrent(scope)) return
+        const query = route.query
         await restoreDocument(trashedID)
-        go(back)
+        if (stillHere && scopeCurrent(scope) && query === route.query) go(back)
       } })
+      if (!stillHere) return
+      trashOpen = false
       if (position >= 0) history.back()
       else go('#/documents')
     } catch (ex) {
@@ -1622,7 +1629,7 @@
       if (disposed || version !== loadVersion) return
       deleteOpen = false
       notify?.(translate("documentDetail.permanentlyDeleted"))
-      go('#/trash')
+      go(trashHref)
     } catch (ex) {
       if (!disposed && version === loadVersion) notify?.(ex.message || translate("documentDetail.couldNotPermanentlyDelete"))
     } finally {
@@ -1681,7 +1688,7 @@
       </div>
     {/if}
   {:else}
-    <a class="btn sm" href={filingHref(trashed ? '#/trash' : '#/documents')}><Icon name="left" size={13} /> {trashed ? translate("documentDetail.backToTrash") : translate("documentDetail.allDocuments")}</a>
+    <a class="btn sm" href={filingHref(trashed ? trashHref : '#/documents')}><Icon name="left" size={13} /> {trashed ? translate("documentDetail.backToTrash") : translate("documentDetail.allDocuments")}</a>
   {/if}
   <span class="spacer" style="flex:1"></span>
   {#if doc}

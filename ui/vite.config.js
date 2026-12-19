@@ -54,7 +54,7 @@ export default defineConfig({
             includeDependenciesRecursively: true,
           }, {
             name: 'document-controls',
-            test: /[\\/]src[\\/]lib[\\/](?:(?:CalendarExport|CompactDialog|ConfirmDialog|DocumentPreview|DocumentUnlockStatus|FolderIcon|ISODateInput|LinkQR|RescanDialog|ShareLinkForm|TypeaheadPicker)\.svelte(?:\?|$)|(?:api|clipboard|queryAssist|upload_bus\.svelte|format|locale-options|configuration|suggestions|intelligence|calendarExport)\.js$)/,
+            test: /[\\/]src[\\/]lib[\\/](?:(?:CalendarExport|CompactDialog|ConfirmDialog|DocumentPagination|DocumentPreview|DocumentUnlockStatus|FolderIcon|ISODateInput|LinkQR|RescanDialog|ShareLinkForm|TypeaheadPicker)\.svelte(?:\?|$)|(?:api|clipboard|queryAssist|upload_bus\.svelte|format|locale-options|configuration|suggestions|intelligence|calendarExport)\.js$)/,
             // Shared controls stay lazy; their shell dependencies keep their existing owner.
             includeDependenciesRecursively: false,
           }],

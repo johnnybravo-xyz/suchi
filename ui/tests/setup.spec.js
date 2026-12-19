@@ -1120,7 +1120,10 @@ async function mockAPI(page, options = {}) {
       trashDocuments = []
     }
     else if (path === '/api/trash/') {
-      body = { count: trashDocuments.length, results: trashDocuments }
+      const params = new URL(request.url()).searchParams
+      const size = Number(params.get('page_size')) || 50
+      const start = ((Number(params.get('page')) || 1) - 1) * size
+      body = { count: trashDocuments.length, results: trashDocuments.slice(start, start + size) }
     }
     else if (trashDocument && request.method() === 'DELETE') {
       const documentID = Number(trashDocument[1])
@@ -4800,7 +4803,7 @@ for (const action of [
   { name: 'restore', method: 'POST', path: '/api/documents/42/restore', button: 'Restore', trashed: true },
   { name: 'permanent deletion', method: 'DELETE', path: '/api/trash/42', button: 'Delete permanently', confirm: 'Delete permanently', trashed: true },
 ]) {
-  test(`ignores late ${action.name} completion after opening another document`, async ({ page }) => {
+  test(`preserves the current document after late ${action.name} completion`, async ({ page }) => {
     const apiRequests = []
     const now = Math.floor(Date.now() / 1000)
     await mockAPI(page, { apiRequests, documentDetails: {
@@ -4827,6 +4830,12 @@ for (const action of [
     await finished
     await paintSettled(page)
 
+    if (action.name === 'trash') {
+      await page.locator('.notice').getByRole('button', { name: /Undo/ }).click()
+      await expect(page.locator('.notice')).toContainText('Undone')
+      expect(apiRequests.filter(request => request.method === 'POST' && request.path.endsWith('/restore')))
+        .toEqual([{ method: 'POST', path: '/api/documents/42/restore' }])
+    }
     await expect(page).toHaveURL(/#\/doc\/43$/)
     await expect(draft).toHaveValue('Unsaved current title')
     expect(apiRequests.filter(request => request.method === 'GET' && request.path === '/api/documents/43')).toHaveLength(1)
@@ -8754,6 +8763,42 @@ for (const scenario of [
   })
 }
 
+test('Trash can recover a later page, return from detail and refill the previous page', async ({ page }) => {
+  const now = Math.floor(Date.now() / 1000)
+  const restoreRequests = []
+  const trashDocuments = Array.from({ length: 52 }, (_, i) => ({
+    id: i + 1, title: `Statement ${i + 1}`, trashed_at: now - 3600, deletes_at: now + 86400,
+  }))
+  await mockFilingSystems(page, { trashDocuments, restoreRequests })
+  await page.goto('/#/trash?system=S02')
+  const rows = page.locator('.trash-row')
+  await expect(rows).toHaveCount(50)
+  await rows.first().getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect(rows.last()).toContainText('Statement 51')
+  await page.getByRole('button', { name: 'Next page' }).click()
+  const last = page.getByRole('link', { name: 'Statement 52', exact: true })
+  await last.click()
+  await page.getByRole('link', { name: 'Back to Trash' }).click()
+  await expect(page).toHaveURL(/#\/trash\?page=2&system=S02$/)
+  await expect(last).toBeVisible()
+  await page.getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect(page).toHaveURL(/#\/trash\?system=S02$/)
+  await expect(rows).toHaveCount(50)
+  await expect(rows.last()).toContainText('Statement 51')
+  expect(restoreRequests).toEqual([1, 52])
+})
+
+test('Trash offers Retry instead of claiming an unreadable archive is empty', async ({ page }) => {
+  const failPaths = ['/api/trash/']
+  await mockAPI(page, { filingTreeChosen: true, failPaths })
+  await page.goto('/#/trash')
+  await expect(page.getByRole('alert')).toContainText('forced request failure')
+  await expect(page.getByText('Trash is empty.', { exact: true })).toHaveCount(0)
+  failPaths.length = 0
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.getByText('Trash is empty.', { exact: true })).toBeVisible()
+})
+
 test('confirms permanent Trash deletion before removing rows', async ({ page }) => {
   const permanentDeleteRequests = []
   const emptyTrashRequests = []
@@ -9287,6 +9332,26 @@ test('filing systems cancels a late pairing in its captured cabinet and never re
   await page.getByRole('button', { name: 'Pair mobile app', exact: true }).click()
   await expect(page.locator('#pairing-link')).toHaveCount(0)
   await expect(page.getByText('suchi://pair?old-secret')).toHaveCount(0)
+})
+
+test('a late Trash move does not offer Undo in another filing system', async ({ page }) => {
+  await mockFilingSystems(page)
+  let pending
+  await page.route('**/api/documents/147?*', route => route.request().method() === 'DELETE'
+    ? (pending = route) : route.fallback())
+  await page.goto('/#/doc/147?system=S01')
+  await page.getByRole('button', { name: 'Trash', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Move to trash' }).click()
+  await expect.poll(() => !!pending).toBe(true)
+  await page.evaluate(() => { location.hash = '#/doc/148?system=S02' })
+  const current = page.getByTitle('Filing category address', { exact: true })
+  await expect(current).toHaveText('S02.13')
+  const finished = page.waitForEvent('requestfinished', request => request === pending.request())
+  await pending.fulfill({ status: 204 })
+  await finished
+  await paintSettled(page)
+  await expect(current).toHaveText('S02.13')
+  await expect(page.locator('.notice').getByRole('button', { name: /Undo/ })).toHaveCount(0)
 })
 
 test('filing systems ignores a late share response and its clipboard effects after switching', async ({ page }) => {

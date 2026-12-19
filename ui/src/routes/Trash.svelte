@@ -2,6 +2,8 @@
 <script>
   import { t as translate } from "../lib/i18n.svelte.js";
   import { scopedHash as filingHref } from '../lib/systems.svelte.js'
+  import { go, route } from '../lib/router.svelte.js'
+  import DocumentPagination from '../lib/DocumentPagination.svelte'
   import { emptyTrash, listTrash, permanentlyDeleteDocument, restoreDocument } from '../lib/api.js'
   import { fmtDate, fmtBytes, formatDate, formatLabel, formatNumber, plural } from '../lib/format.js'
   import ConfirmDialog from '../lib/ConfirmDialog.svelte'
@@ -18,6 +20,13 @@
   let restoringID = $state(null)
 
   const DAY_SECONDS = 24 * 60 * 60
+  const pageSize = 50
+  const requestedPage = $derived(Number(route.query.get('page')))
+  const page = $derived(Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1)
+  const pages = $derived(Math.max(1, Math.ceil(total / pageSize)))
+  const busy = $derived(restoringID !== null || deleteBusy)
+  const pageHash = target => target > 1 ? `#/trash?page=${target}` : '#/trash'
+  let revision = $state(0)
 
   function filingLabel(document) {
     return [document.jd_address || document.jd_category_code, document.jd_category_name].filter(Boolean).join(' ')
@@ -52,26 +61,44 @@
     }
   }
 
-  async function load() {
+  $effect(() => {
+    revision
+    const controller = new AbortController()
+    void load(page, controller.signal)
+    return () => controller.abort()
+  })
+
+  async function load(target, signal) {
     loading = true
     err = ''
     try {
-      const response = await listTrash()
-      rows = response?.results || response || []
-      total = response?.count ?? rows.length
+      const response = await listTrash({ page: target, page_size: pageSize }, signal)
+      if (signal.aborted) return
+      total = response.count
+      if (target > pages) {
+        go(pageHash(pages), { replace: true })
+        return
+      }
+      rows = response.results
     } catch (ex) {
-      err = ex.message || translate("trash.couldNotLoadTheTrash")
+      if (!signal.aborted) err = ex.message || translate("trash.couldNotLoadTheTrash")
     } finally {
-      loading = false
+      if (!signal.aborted) loading = false
     }
+  }
+
+  function removeRow(id) {
+    rows = rows.filter(row => row.id !== id)
+    total--
+    if (page > pages) go(pageHash(pages), { replace: true })
+    else if (page * pageSize <= total) revision++ // Refill from the next page.
   }
 
   async function restore(d) {
     restoringID = d.id
     try {
       await restoreDocument(d.id)
-      rows = rows.filter(x => x.id !== d.id)
-      total = Math.max(0, total - 1)
+      removeRow(d.id)
       notify?.(translate("trash.restored"))
     } catch (ex) {
       notify?.(ex.message || translate("trash.couldNotRestore"))
@@ -87,15 +114,15 @@
     try {
       if (request.kind === 'document') {
         await permanentlyDeleteDocument(request.document.id)
-        rows = rows.filter(x => x.id !== request.document.id)
-        total = Math.max(0, total - 1)
+        removeRow(request.document.id)
         notify?.(translate("trash.permanentlyDeleted"))
       } else {
         const response = await emptyTrash()
         const purged = response?.purged ?? total
         rows = []
         total = Math.max(0, total - purged)
-        if (total > 0) await load()
+        if (page > pages) go(pageHash(pages), { replace: true })
+        else if (total > 0) revision++
         notify?.(plural("trash.permanentlyDeletedDocumentCount", purged))
       }
       deleteRequest = null
@@ -105,8 +132,6 @@
       deleteBusy = false
     }
   }
-
-  load()
 </script>
 
 <div class="trash-page">
@@ -117,17 +142,21 @@
     headingId="trash-workspace-heading">
     {#snippet actions()}
       <button class="btn sm empty-trash"
-              disabled={loading || total === 0}
-              title={total === 0 ? translate("trash.trashIsEmpty2") : plural("trash.permanentlyDeleteDocumentCount", total)}
+              disabled={loading || !!err || busy || total === 0}
+              title={loading || err ? undefined : total === 0 ? translate("trash.trashIsEmpty2") : plural("trash.permanentlyDeleteDocumentCount", total)}
               onclick={() => (deleteRequest = { kind: 'all' })}>
         <Icon name="trash" size={13} />
         {translate("trash.emptyTrash")}
-        <span class="trash-count">{formatNumber(total)}</span>
+        <span class="trash-count">{err || loading ? '—' : formatNumber(total)}</span>
       </button>
     {/snippet}
 
-    {#if err}<div class="err trash-error">{err}</div>{/if}
-    {#if loading}
+    {#if err}
+      <div class="err trash-error" role="alert">
+        {err}
+        <button class="btn sm" onclick={() => revision++}>{translate("common.retry")}</button>
+      </div>
+    {:else if loading}
       <div class="trash-list" aria-label={translate("common.loading")}>
         {#each Array(3) as _}
           <div class="trash-row trash-row-loading"><div class="skel" style="width:55%"></div></div>
@@ -143,7 +172,7 @@
         {#each rows as d (d.id)}
           {@const deadline = deletionStatus(d)}
           <article class="trash-row">
-            <a class="trash-document filing-row" href={filingHref(`#/doc/${d.id}`)}
+            <a class="trash-document filing-row" href={filingHref(`#/doc/${d.id}${page > 1 ? `?trash_page=${page}` : ''}`)}
                aria-label={d.title || translate("trash.documentValue", { "id": d.id })}>
               <div class="trash-info">
                 <span class="filing-code filing-code-column"
@@ -161,11 +190,11 @@
               <span class="deletion-chip" class:urgent={deadline.urgent} title={deadline.date}>{deadline.label}</span>
               <div class="trash-actions">
                 {#if d.deletes_at > Math.floor(Date.now() / 1000)}
-                  <button class="btn sm restore-action" disabled={restoringID !== null} onclick={() => restore(d)}>
+                  <button class="btn sm restore-action" disabled={busy} onclick={() => restore(d)}>
                     {restoringID === d.id ? translate("trash.restoring") : translate("trash.restore")}
                   </button>
                 {/if}
-                <button class="btn sm" onclick={() => (deleteRequest = { kind: 'document', document: d })}>
+                <button class="btn sm" disabled={busy} onclick={() => (deleteRequest = { kind: 'document', document: d })}>
                   {translate("trash.deletePermanently")}
                 </button>
               </div>
@@ -175,6 +204,9 @@
       </div>
     {/if}
   </RuleWorkspace>
+  {#if !err && !loading}
+    <DocumentPagination {page} {pages} count={total} {pageHash} loading={busy} />
+  {/if}
 </div>
 
 {#if deleteRequest}
@@ -192,7 +224,7 @@
 
 <style>
   .trash-page { width:min(100%,1400px);margin:0 auto }
-  .trash-error { margin:14px 20px 0 }
+  .trash-error { display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 20px }
   .empty-trash { gap:7px }
   .trash-count {
     display:inline-grid;place-items:center;min-width:21px;height:21px;padding:0 6px;

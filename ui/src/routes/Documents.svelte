@@ -8,7 +8,8 @@
   import { route, go } from '../lib/router.svelte.js'
   import { uploadBus } from '../lib/upload_bus.svelte.js'
   import { processingBus } from '../lib/processing_bus.svelte.js'
-  import { SENSITIVITY_OPTIONS, documentTagName, fmtDate, formatNumber, isHighSensitivity, plural, sensDot, textPrefix } from '../lib/format.js'
+  import { SENSITIVITY_OPTIONS, documentTagName, fmtDate, isHighSensitivity, plural, sensDot, textPrefix } from '../lib/format.js'
+  import DocumentPagination from '../lib/DocumentPagination.svelte'
   import { session } from '../lib/session.svelte.js'
   import { hasCapability } from '../lib/capabilities.js'
   import Icon from '../lib/Icon.svelte'
@@ -794,12 +795,6 @@
   })
 
   const pages = $derived(Math.max(1, Math.ceil(count / pageSize)))
-  const pageNumbers = $derived.by(() => {
-    if (pages <= 5) return Array.from({ length: pages }, (_, index) => index + 1)
-    const start = Math.max(1, Math.min(page - 1, pages - 2))
-    return [...new Set([1, start, Math.min(start + 1, pages), Math.min(start + 2, pages), pages])]
-      .sort((a, b) => a - b)
-  })
 </script>
 
 <svelte:window onkeydown={onKey} onmousedown={closeDateFilterOutside} />
@@ -1147,24 +1142,7 @@
     {/each}
   </div>
   {/if}
-  {#if pages > 1}
-    <nav class="pager document-pagination" inert={loading} aria-label={translate("documents.documentPages")}>
-      <span>{translate("documents.pageSummary", { page, pages, documents: plural("documents.documentCount", count) })}</span>
-      <div class="page-links">
-        <button class="btn sm page-direction" disabled={page <= 1} onclick={() => go(pageHash(page - 1))} aria-label={translate("documents.previousPage")}>
-          <span aria-hidden="true">‹</span><span class="direction-label">{translate("documents.prev")}</span>
-        </button>
-        {#each pageNumbers as number, index (number)}
-          {#if index > 0 && number > pageNumbers[index - 1] + 1}<span class="page-gap" aria-hidden="true">…</span>{/if}
-          <a class="btn sm page-number" class:primary={number === page} href={filingHref(pageHash(number))}
-             aria-label={translate("documents.pageValue", { "number": number })} aria-current={number === page ? 'page' : undefined}>{formatNumber(number)}</a>
-        {/each}
-        <button class="btn sm page-direction" disabled={page >= pages} onclick={() => go(pageHash(page + 1))} aria-label={translate("documents.nextPage")}>
-          <span class="direction-label">{translate("documents.next")}</span><span aria-hidden="true">›</span>
-        </button>
-      </div>
-    </nav>
-  {/if}
+  <DocumentPagination {page} {pages} {count} {pageHash} {loading} />
 {/if}
 
 {#snippet thumbnail(d, i, grid)}

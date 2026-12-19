@@ -83,7 +83,7 @@ export const createShareLink = ({ doc_ids, label = '', visibility = 'network', e
 export const deleteShareLink = (id) => api.del(`/api/share_links/${id}`)
 
 
-export const listTrash = () => api.get('/api/trash/')
+export const listTrash = (params, signal) => api.get(`/api/trash/${qs(params)}`, { signal })
 export const permanentlyDeleteDocument = (id) => api.del(`/api/trash/${id}`)
 export const emptyTrash = () => api.del('/api/trash/')
 

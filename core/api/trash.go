@@ -31,7 +31,7 @@ type TrashRow struct {
 }
 
 // ListTrash returns the caller's recoverable documents. Members see their own
-// Trash; administrators see every trashed document in the archive. Retention is
+// Trash; admins see all Trash in the selected filing system. Retention is
 // fixed, so the oldest trashed document is the next to be deleted and comes
 // first.
 func (s *Server) ListTrash(w http.ResponseWriter, r *http.Request) {

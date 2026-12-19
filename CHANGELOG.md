@@ -44,6 +44,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Fixed
 
+- **Trash** lets you browse and restore documents beyond the first 50.
+  If it can't load, you can retry instead of seeing an empty list.
 - **Recent** updates when you rename an open document or make it confidential.
   API responses now default to `no-store` without disabling thumbnail revalidation.
 - **Coming up** counts deadlines even when many unrelated dates come first.
