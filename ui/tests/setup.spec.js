@@ -901,6 +901,7 @@ async function mockAPI(page, options = {}) {
       filing_tree_chosen: taxonomyApplied || (options.filingTreeChosen ?? false),
       started_at: options.setupStartedAt ?? Math.floor(Date.now() / 1000),
     }
+    else if (path === '/api/admin/users' && new URL(request.url()).searchParams.get('counts') === '1') body = { count: 2 }
     else if (path === '/api/admin/users') body = {
       results: [
         { id: 1, email: 'admin@example.test', display_name: 'Admin', role: 'admin', capabilities: [] },
@@ -911,6 +912,9 @@ async function mockAPI(page, options = {}) {
       const payload = request.postDataJSON()
       options.automationRequests?.push(payload)
       body = { ...payload, id: 99 }
+    }
+    else if (path === '/api/automations/' && new URL(request.url()).searchParams.get('counts') === '1') body = {
+      enabled_count: options.automations?.filter(rule => rule.enabled).length ?? 1,
     }
     else if (path === '/api/automations/') body = {
       results: options.automations ?? [{
@@ -1142,6 +1146,10 @@ async function mockAPI(page, options = {}) {
         mailboxErrors = 0
       }
       body = options.mailboxTestResult
+    }
+    else if (path === '/api/email-accounts' && new URL(request.url()).searchParams.get('counts') === '1') body = {
+      count: emailAccounts?.length ?? 3,
+      enabled_count: emailAccounts?.filter(account => account.enabled).length ?? 3,
     }
     else if (path === '/api/email-accounts') body = {
       accounts: emailAccounts || [
@@ -1422,6 +1430,8 @@ test('opens Archive configuration after choosing a filing tree', async ({ page }
   await mockAPI(page, {
     filingTreeChosen: true,
     currentPreset: 'solo',
+    emailAccounts: [{ enabled: true }, { enabled: false }],
+    automations: [{ enabled: true }, { enabled: true }, { enabled: false }],
   })
   await page.goto('/#/settings?tab=archive')
 
@@ -1434,10 +1444,24 @@ test('opens Archive configuration after choosing a filing tree', async ({ page }
   await expect(configuration.getByRole('link', { name: /Folder layouts/ }).last()).toBeVisible()
   await expect(configuration.getByRole('link', { name: /Scan processing/ }).last()).toBeVisible()
   await expect(configuration.getByRole('link', { name: /OCR and backups/ }).last()).toBeVisible()
+  const overview = configuration.getByLabel('Configuration content', { exact: true })
+  await expect(overview.getByRole('link', { name: /People/ })).toContainText('2 users')
+  await expect(overview.getByRole('link', { name: /Automations/ })).toContainText('2 active')
+  const intake = overview.getByRole('link', { name: /Email intake/ })
+  await expect(intake).toContainText('2 connected mailboxes')
+  await expect(intake).toContainText('1 active')
   const advanced = configuration.locator('.archive-rail .rail-group').filter({ hasText: 'Advanced' })
   await expect(advanced.getByRole('link').nth(0)).toHaveText('Folder layouts')
   await expect(advanced.getByRole('link').nth(1)).toHaveText('Scan processing')
   await expect(advanced.getByRole('link').nth(2)).toHaveText('OCR and backups')
+})
+
+test('Archive configuration keeps other counts visible when a badge fails', async ({ page }) => {
+  await mockAPI(page, { filingTreeChosen: true, automations: [], failPaths: ['/api/email-accounts'] })
+  await page.goto('/#/settings?tab=archive')
+  const overview = page.getByLabel('Configuration content', { exact: true })
+  await expect(overview.getByRole('link', { name: /Email intake/ })).toContainText('Unavailable')
+  await expect(overview.getByRole('link', { name: /Automations/ })).toContainText('0 active')
 })
 
 async function mockOCRSettings(page, preferences) {
@@ -8964,6 +8988,7 @@ test('filing systems membership editing preserves complete and inactive grants a
   await page.goto('/#/settings?tab=archive&system=S01')
   const panel = page.getByRole('region', { name: 'Filing system access', exact: true })
   await expect(panel.getByRole('checkbox', { name: 'System access for user1@example.test', exact: true })).toBeDisabled()
+  await expect(page.getByLabel('Configuration content', { exact: true }).getByRole('link', { name: /People/ })).toContainText('42 users')
   await panel.getByRole('checkbox', { name: 'System access for user3@example.test', exact: true }).check()
   await panel.getByRole('button', { name: 'Next members' }).click()
   await expect(panel.getByRole('checkbox', { name: 'System access for user22@example.test', exact: true })).toBeChecked()

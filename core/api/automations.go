@@ -22,6 +22,16 @@ func (s *Server) ListAutomations(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if r.URL.Query().Get("counts") == "1" {
+		var enabled int
+		if err := s.DB.Read.QueryRowContext(r.Context(),
+			`SELECT COUNT(*) FROM automations WHERE system_id = ? AND enabled = 1`, systemID).Scan(&enabled); err != nil {
+			s.serverErr(w, "automations.count", err)
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]int{"enabled_count": enabled})
+		return
+	}
 	store := automations.New(s.DB, s.Actions)
 	atms, err := store.List(r.Context(), systemID)
 	if err != nil {

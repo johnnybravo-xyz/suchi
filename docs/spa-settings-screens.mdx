@@ -65,8 +65,9 @@ session; mobile tokens cannot use it. See [Filing trees](/jd).
 only for the selected section. The filing-tree badge uses the same per-system
 setup state as the shell reminder, refreshed after taxonomy changes. Other
 badges resolve independently; leaving the overview invalidates late results.
-The admin directory shares in-flight reads with the system membership editor,
-not a persistent user cache.
+The users, mailbox and automation badges request counts only (`counts=1`).
+When the system membership editor needs the full directory, the users badge
+shares that in-flight read instead.
 `Settings.svelte` fills the shell's remaining dynamic viewport height, keeping
 Settings tabs and the build footer outside its scrolling content row.
 The archive frame fills that row: its right pane scrolls independently with a

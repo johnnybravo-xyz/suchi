@@ -79,6 +79,55 @@ func TestModelSafe(t *testing.T) {
 	}
 }
 
+func TestArchiveOverviewCountsRespectVisibility(t *testing.T) {
+	s, mux := newSystemsBoundaryServer(t)
+	seedMember(t, s, 7, `[]`)
+	if _, err := s.DB.Write.ExecContext(t.Context(), `
+		UPDATE users SET disabled=1 WHERE id=6;
+		UPDATE jd_systems SET code='S01' WHERE id=1;
+		INSERT INTO jd_systems(id, code, name, taxonomy, created_at, updated_at)
+		VALUES (2, 'S02', 'Second', 'jd', 0, 0);
+		INSERT OR IGNORE INTO jd_system_members(system_id, user_id, created_at) VALUES (1, 5, 0), (1, 7, 0);
+		INSERT INTO automations(system_id, name, enabled, suspended, created_at, updated_at)
+		VALUES (1, 'on', 1, 0, 0, 0), (1, 'off', 0, 0, 0, 0), (1, 'paused', 1, 1, 0, 0), (2, 'other', 1, 0, 0, 0);
+		INSERT INTO email_accounts(system_id, name, owner_id, provider, host, port, auth_method, username,
+			sealed_secret, enabled, created_at, updated_at)
+		VALUES (1, 'mine', 5, 'custom', 'mail', 993, 'password', 'a', x'01', 1, 0, 0),
+		       (1, 'off', 5, 'custom', 'mail', 993, 'password', 'b', x'01', 0, 0, 0),
+		       (1, 'admin', 1, 'custom', 'mail', 993, 'password', 'c', x'01', 1, 0, 0),
+		       (2, 'other', 1, 'custom', 'mail', 993, 'password', 'd', x'01', 1, 0, 0)
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		path   string
+		actor  *pluginapi.Principal
+		status int
+		want   map[string]int
+	}{
+		{"/api/admin/users?counts=1", adminPrincipal(1), 200, map[string]int{"count": 4}},
+		{"/api/admin/users?counts=1", memberPrincipal(5), 403, nil},
+		{"/api/automations/?counts=1&system=S01", memberPrincipal(5), 200, map[string]int{"enabled_count": 2}},
+		{"/api/automations/?counts=1&system=S02", memberPrincipal(5), 404, nil},
+		{"/api/email-accounts?counts=1&system=S01", adminPrincipal(1), 200, map[string]int{"count": 3, "enabled_count": 2}},
+		{"/api/email-accounts?counts=1&system=S01", memberPrincipal(5), 200, map[string]int{"count": 2, "enabled_count": 1}},
+		{"/api/email-accounts?counts=1&system=S01", memberPrincipal(7), 403, nil},
+		{"/api/email-accounts?counts=1&system=S02", memberPrincipal(5), 404, nil},
+	} {
+		w := systemsBoundaryRequest(mux, http.MethodGet, tc.path, "", tc.actor)
+		if w.Code != tc.status {
+			t.Fatalf("%s user %d: status=%d, want %d: %s", tc.path, tc.actor.UserID, w.Code, tc.status, w.Body.String())
+		}
+		if tc.want != nil {
+			var got map[string]int
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || !maps.Equal(got, tc.want) {
+				t.Fatalf("%s user %d: got %s, want %v: %v", tc.path, tc.actor.UserID, w.Body.String(), tc.want, err)
+			}
+		}
+	}
+}
+
 func TestSetupStateReturnsOnlyFilingTreeReminderState(t *testing.T) {
 	d := openTestDB(t)
 	seedUser(t, d, 1)

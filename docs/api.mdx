@@ -668,8 +668,9 @@ flows are invalidated only after a disable commits; rejected disables preserve
 them. Resource logs, external audit delivery and runtime reloads happen after
 commit.
 
-`GET /api/admin/users` includes `two_factor_enabled` for each row. A live local
-administrator session may reset another enabled user:
+`GET /api/admin/users` includes `two_factor_enabled` for each row. Add `?counts=1`
+to return only `{"count": N}`, including disabled users. A live local administrator
+session may reset another enabled user:
 
 ```http
 POST /api/admin/users/{id}/two-factor/reset
@@ -2487,6 +2488,9 @@ require a browser/OIDC session. Full guide at
 | PATCH  | `/api/automations/{id}`   | admin  |
 | DELETE | `/api/automations/{id}`   | admin  |
 
+`GET /api/automations/?counts=1` returns only `{"enabled_count": N}` across
+the selected filing system, irrespective of page size.
+
 `PATCH` is sparse — send only the fields you want to change. The SPA's
 Enable/Disable button posts `{"enabled": false}`; a full-edit form posts
 name + order + enabled + triggers + optional `ask` + actions. When `triggers` or
@@ -3130,7 +3134,8 @@ Representative account row:
 ### `GET /api/email-accounts`
 
 Requires the `mailboxes` capability and system entry. Within the selected system,
-admins see every configured row; members see only rows they own. Response:
+admins see every configured row; members see only rows they own. Add `?counts=1`
+for just `{"count": N, "enabled_count": M}` over those same rows. Default response:
 
 ```json
 {

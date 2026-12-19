@@ -225,11 +225,19 @@ type AdminUser struct {
 	Capabilities     []string `json:"capabilities"`
 }
 
-// ListUsers serves GET /api/admin/users. Admin-only. Returns every
-// row in users, ordered by id, wrapped in {results:[]} to match the
-// shape groups / group-members / tokens use.
+// ListUsers serves GET /api/admin/users. Admin-only. Returns every row
+// ordered by id in {results:[]}, or just the total with ?counts=1.
 func (s *Server) ListUsers(w http.ResponseWriter, r *http.Request) {
 	if s.requireAdmin(w, r) == nil {
+		return
+	}
+	if r.URL.Query().Get("counts") == "1" {
+		var count int
+		if err := s.DB.Read.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+			s.serverErr(w, "users.count", err)
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]int{"count": count})
 		return
 	}
 	rows, err := s.DB.Read.QueryContext(r.Context(),

@@ -26,10 +26,6 @@
     return String(value || '').replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
   }
 
-  function rows(response, key = 'results') {
-    return response?.[key] || response || []
-  }
-
   function status(label, detail, tone = '') {
     return { label, detail, tone }
   }
@@ -60,8 +56,9 @@
       }
     }
 
-    show('users', adminListUsers(), value =>
-      status(plural("archiveSettings.userCount", rows(value).length), translate("archiveSettings.rolesAndArchiveCapabilities")))
+    // Share the membership editor's in-flight directory read when it is visible.
+    show('users', adminListUsers(systems.introduced ? undefined : { counts: 1 }), ({ count, results }) =>
+      status(plural("archiveSettings.userCount", count ?? results.length), translate("archiveSettings.rolesAndArchiveCapabilities")))
     show('folder-layouts', listRenderedLayouts({ page_size: 1 }), value =>
       status(translate("archiveSettings.valueSaved", { count: formatNumber(value.count) }), translate("archiveSettings.localRenderedFilesystemPaths")))
     show('sources', getIngestSettings(), value => {
@@ -69,19 +66,14 @@
       return status(translate(directory ? "archiveSettings.active" : "archiveSettings.notSet"),
         directory || translate("archiveSettings.browserUploadsAndConnectedAppsRemainAvailable"), directory ? 'ok' : 'warn')
     })
-    show('mail', listEmailAccounts(), value => {
-      const accounts = rows(value, 'accounts')
-      const enabled = accounts.filter(account => account.enabled).length
-      return status(enabled ? translate("archiveSettings.valueActive", { enabled: formatNumber(enabled) }) : translate("archiveSettings.notSet"),
-        enabled ? plural("archiveSettings.connectedMailboxCount", accounts.length) : translate("archiveSettings.noMailboxesConnected"), enabled ? 'ok' : 'warn')
-    })
+    show('mail', listEmailAccounts({ counts: 1 }), ({ count, enabled_count: enabled }) =>
+      status(enabled ? translate("archiveSettings.valueActive", { enabled: formatNumber(enabled) }) : translate("archiveSettings.notSet"),
+        enabled ? plural("archiveSettings.connectedMailboxCount", count) : translate("archiveSettings.noMailboxesConnected"), enabled ? 'ok' : 'warn'))
     show('llm', getLLMSettings(), value =>
       status(translate(value.active ? "archiveSettings.modelActive" : value.archive_enabled ? "archiveSettings.localMatching" : "archiveSettings.manual"),
         value.active ? value.model || translate("archiveSettings.configuredModel") : translate("archiveSettings.noExternalModel"), value.active || value.archive_enabled ? 'ok' : ''))
-    show('automations', listAutomations(), value => {
-      const active = rows(value).filter(automation => automation.enabled).length
-      return status(translate("archiveSettings.valueActive2", { active: formatNumber(active) }), translate("archiveSettings.filingAndMetadataRules"))
-    })
+    show('automations', listAutomations({ counts: 1 }), ({ enabled_count: active }) =>
+      status(translate("archiveSettings.valueActive2", { active: formatNumber(active) }), translate("archiveSettings.filingAndMetadataRules")))
     show('scan-processing', getScanSettings(), value => {
       const mode = value.scan_asn_mode || 'off'
       const modeLabel = mode === 'split' ? 'archiveSettings.splitByAsn' : mode === 'assign' ? 'archiveSettings.assignAsn' : 'archiveSettings.asnOff'

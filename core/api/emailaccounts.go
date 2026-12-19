@@ -230,6 +230,19 @@ func (s *Server) ListEmailAccounts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if r.URL.Query().Get("counts") == "1" {
+		var total, enabled int
+		err := s.DB.Read.QueryRowContext(r.Context(), `
+			SELECT COUNT(*), COUNT(*) FILTER (WHERE enabled = 1)
+			FROM email_accounts WHERE system_id = ? AND (? OR owner_id = ?)`,
+			systemID, isAdmin, p.UserID).Scan(&total, &enabled)
+		if err != nil {
+			s.serverErr(w, "email_accounts.count", err)
+			return
+		}
+		s.writeJSON(w, http.StatusOK, map[string]int{"count": total, "enabled_count": enabled})
+		return
+	}
 	var (
 		rows []emailaccounts.Account
 		err  error

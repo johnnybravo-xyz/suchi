@@ -72,7 +72,7 @@ export const resolveApprovalTask = (id, body) => api.post(`/api/approvals/tasks/
 export const retryDeadJob = (id) => api.post(`/api/tasks/${id}/retry`)
 export const dismissDeadJob = (id) => api.post(`/api/tasks/${id}/dismiss`)
 
-export const listAutomations = () => api.get('/api/automations/')
+export const listAutomations = (params) => api.get(`/api/automations/${qs(params)}`)
 export const createAutomation = (b) => api.post('/api/automations/', b)
 export const patchAutomation = (id, b) => api.patch(`/api/automations/${id}`, b)
 export const deleteAutomation = (id) => api.del(`/api/automations/${id}`)
@@ -130,7 +130,7 @@ export const deleteRenderedLayout = (id) => api.del(`/api/rendered_layouts/${id}
 export const previewRenderedLayout = (template) => api.post('/api/rendered_layouts/preview', { template })
 
 // Mailbox secrets remain sealed server-side; list visibility is capability-scoped.
-export const listEmailAccounts = () => api.get('/api/email-accounts')
+export const listEmailAccounts = (params) => api.get(`/api/email-accounts${qs(params)}`)
 export const createEmailAccount = (b) => api.post('/api/email-accounts', b)
 export const patchEmailAccount = (id, b) => api.patch(`/api/email-accounts/${id}`, b)
 export const deleteEmailAccount = (id) => api.del(`/api/email-accounts/${id}`)
