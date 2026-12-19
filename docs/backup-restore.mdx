@@ -3,7 +3,12 @@ title: "Backup and restore"
 description: "Create a consistent backup of the database, blobs, and credential key, then test recovery."
 ---
 
-Suchi keeps persistent application state under `DATA_DIR`:
+**Automatic snapshots protect the database only.** For disaster recovery,
+[stop and copy](#stop-and-copy) the whole archive or take an
+[atomic filesystem snapshot](#atomic-filesystem-snapshot). Keep an encrypted
+copy off-host and [test the restore](#restore).
+
+`DATA_DIR` (`/data` in the images) contains:
 
 ```text
 $DATA_DIR/
@@ -14,21 +19,22 @@ $DATA_DIR/
   rendered/             rebuildable filing-tree projection
   backups/              built-in database snapshots
   .decrypt-key          key for sealed database credentials
-  config.toml           optional file configuration
 ```
 
 ## What a complete backup needs
 
-Back up a consistent `suchi.db` snapshot together with `blobs/`,
-`.decrypt-key`, and any operator configuration stored in the
-directory. The database without `blobs/` has metadata but no document bytes.
+Keep `suchi.db`, `blobs/` and `.decrypt-key` together. Save your deployment
+settings, [configuration file](/config#search-paths) and external secrets
+separately if they live outside `DATA_DIR`. Suchi does not automatically load
+`$DATA_DIR/config.toml`; set `SUCHI_CONFIG` to use that path.
+
+The database without `blobs/` has metadata but no document bytes.
 The database without `.decrypt-key` cannot open sealed mailbox, OAuth,
 PDF-password, LLM, or authenticator TOTP credentials. Recovery-code storage is
 one-way digested and cannot recreate the codes shown during setup.
 
 If `DECRYPT_KEY_FILE` points outside `DATA_DIR`, back up that file separately.
-On restore, run `suchi doctor` before starting the server. Suchi will not
-generate a new key if sealed credentials exist. Restore the original key,
+Suchi will not generate a new key if sealed credentials exist. Restore the original key,
 readable by the service account only (mode `0600` or `0400` on Unix). A
 correct length and permissions do not prove a key belongs to this backup.
 
@@ -47,16 +53,16 @@ A complete backup is **whole-instance**: systems share SQLite, CAS and credentia
 keys. It preserves membership, ACLs, document/version/link relationships and the
 global document-ID high-water state. Host/backup operators can access every system
 and remain trusted; a filing prefix is not backup isolation or per-system encryption.
-Native takeout manifest v2 selects one system and is deliberately partial; source
-addresses do not request preservation of IDs when documents are ingested again.
+[Native takeout](/guides/export-import) exports selected data from one system.
+Reingesting those documents can assign new IDs.
 
 The mbsync deployment keeps credentials and Maildir state outside `DATA_DIR`;
 back up its deployment directory separately when that path is used.
 
 ## Built-in database snapshots
 
-Every `BACKUP_INTERVAL` (default `24h`), Suchi creates a consistent SQLite
-snapshot and records it in:
+The first SQLite snapshot runs one full `BACKUP_INTERVAL` (default `24h`)
+after startup or a schedule change, not immediately. Look in:
 
 ```text
 $DATA_DIR/backups/
@@ -71,34 +77,40 @@ retention updates that manifest before deleting old files. The digest detects
 accidental corruption but is not a signature: protect the manifest and snapshots
 together.
 
-Suchi retains the newest `BACKUP_KEEP` snapshots, defaulting to seven.
-`BACKUP_INTERVAL=0` disables the loop. These snapshots include only the
-database. A complete backup also needs document files, the credential key, and
-configuration. Offline GC consults the live database, not these older snapshots,
-so it can reclaim bytes that an older snapshot still references. Keep a complete
-backup for disaster recovery.
+`BACKUP_KEEP` defaults to seven; `0` keeps all snapshots. `BACKUP_INTERVAL=0`
+disables both snapshots and scheduled audit pruning. Run
+[`suchi doctor`](/cli#suchi-doctor) to see snapshot age, not to verify contents.
+Offline GC consults the live database and can reclaim blobs an older snapshot needs.
+
+There is no `suchi restore` command. The internal database restore routine
+accepts only manifest-listed regular files, checks size and SHA-256, and
+replaces `suchi.db` after removing stale WAL and shared-memory files. It
+does not restore blobs, the credential key or configuration.
 
 ## Backup methods
 
 ### Stop and copy
 
-Stopping Suchi before copying the directory is the simplest consistent method.
-Stop CLI imports and other archive writers too; do not run GC during the copy:
+Stop CLI imports and all other writers. Do not run GC during the copy.
+For the supplied systemd layout, run as root outside `DATA_DIR`:
 
 ```sh
-systemctl stop suchi
-tar -czf suchi-backup-$(date -u +%F).tar.gz -C /var/lib suchi
-systemctl start suchi
+backup=$(mktemp ./suchi-backup-XXXXXXXX.tar.gz) &&
+  systemctl stop suchi &&
+  tar -czf "$backup" -C /var/lib suchi &&
+  printf 'Backup: %s\n' "$backup"
 ```
 
-Only one Suchi process can open an archive at a time. The server, and offline
-commands such as `suchi export`, `suchi gc` and `suchi rescan`, take an
-operating-system lock on `DATA_DIR/.suchi.lock`; a second process fails with
-`archive_in_use` instead of opening the database. `suchi doctor` is the
-exception: when the lock is held it reads the live database read-only. The lock is released when
-the process exits, including after a crash, so the leftover `.suchi.lock` file
-is harmless: leave it in place and include it in backups like any other file.
-Shared network filesystems are not supported storage, even with the lock.
+After a successful copy, run `systemctl start suchi` unless you are about
+to upgrade. Encrypt the tarball before moving it off-host: compression does
+not protect the documents or key.
+
+The server and offline commands (`export`, `gc`, `refile`, `rescan`) take
+an exclusive lock on `DATA_DIR/.suchi.lock`. A second writer fails with
+`archive_in_use`. Leave the lock file in place: the OS releases the lock
+on exit, even after a crash. Shared network filesystems are not supported.
+`suchi doctor` can read a running server's database read-only, except with
+`--quarantine-corrupt`, which requires exclusive access.
 
 ### Atomic filesystem snapshot
 
@@ -114,37 +126,49 @@ Do not copy only a live `suchi.db`, copy WAL files separately, or omit blobs.
 
 ## Restore
 
-1. Stop the target process.
-2. Move the existing `DATA_DIR` aside rather than deleting it immediately.
-3. Restore the database, blobs, credential key, and configuration into an empty directory.
-4. Set ownership and restrictive key permissions.
-5. Start the exact target Suchi version. It accepts only the source database
-   states in the [release compatibility table](/release-process#stable-v1-database-compatibility).
-6. Check `/readyz`, open known documents, run a search, and test one sealed
-   integration such as a mailbox connection.
+For a recovery drill, use an isolated host with no access to production
+mailboxes, watched folders or other integrations. A restored server can
+resume jobs and intake. Start with the version that wrote the backup.
+
+1. Stop all target writers. Move any existing `DATA_DIR` aside. Never
+   extract over an existing database or mix in another database's WAL.
+2. Restore the complete archive into an empty location, including any external
+   key, configuration and secrets. Restore service ownership and key permissions.
+3. Confirm `suchi.db` exists **before** running doctor: opening the wrong
+   directory can create an empty database. Run `suchi doctor --scrub-cas`
+   as the service user with the server's configuration. This reads every
+   blob and reports missing or corrupt content. Review the schema and key
+   report even on a successful exit.
+
+For example, to replace an existing systemd installation as root, set `backup`
+to the saved tarball path. This assumes the default key path, no existing
+`/var/lib/suchi.old`, and the sample unit's settings. Substitute your real
+`PUBLIC_URL` and pass any other service environment overrides:
 
 ```sh
-systemctl stop suchi
-mv /var/lib/suchi /var/lib/suchi.old
-mkdir -p /var/lib/suchi
-tar -xzf suchi-backup-2026-08-19.tar.gz -C /var/lib
-chown -R suchi:suchi /var/lib/suchi
-chmod 750 /var/lib/suchi
-chmod 600 /var/lib/suchi/.decrypt-key
-systemctl start suchi
+test -s "$backup" &&
+  test ! -e /var/lib/suchi.old &&
+  systemctl stop suchi &&
+  mv -T /var/lib/suchi /var/lib/suchi.old &&
+  tar -xzf "$backup" -C /var/lib &&
+  test -s /var/lib/suchi/suchi.db &&
+  chown -R suchi:suchi /var/lib/suchi &&
+  chmod 750 /var/lib/suchi &&
+  chmod 600 /var/lib/suchi/.decrypt-key &&
+  sudo -u suchi env DATA_DIR=/var/lib/suchi PUBLIC_URL=https://suchi.example.com \
+    LISTEN_ADDR=127.0.0.1:8000 /usr/local/bin/suchi doctor --scrub-cas
 ```
 
-Built-in snapshot restore accepts only a manifest-listed snapshot ID. It rejects
-path traversal and non-regular files, verifies the recorded SHA-256 and size,
-copies to a mode-0600 temporary file in `DATA_DIR`, fsyncs it, removes stale
-`suchi.db-wal` and `suchi.db-shm`, then atomically renames it to `suchi.db`.
-Every archive writer must still be stopped. A database-only restore does not
-restore blobs, the credential key, or configuration.
+If `rendered/` was omitted or the data directory moved, run
+`suchi refile --skip-automations` **while stopped**, with the same user and
+environment. Repeat with `--system CODE` for each additional filing system.
+Startup refreshes indexes and pending moves, not every link. The server
+processes the queued rebuilds when processing is enabled.
 
-If `rendered/` was omitted or the data directory moved, queue link rebuilding
-with `suchi refile --skip-automations`; add `--system S01` for each additional
-system. The running server processes those jobs. Startup itself refreshes
-filing indexes and pending moves, not every document link.
+After resolving any errors, start the service (`systemctl start suchi`).
+Check `/readyz`, download a known original, search for its text and verify
+a sealed credential in a controlled environment. Keep the old directory
+until recovery succeeds.
 
 The restore drill in the manually dispatched `checks` workflow verifies a
 built-in database snapshot, then stops and copies a synthetic archive into a
@@ -155,12 +179,16 @@ or external credentials; restore those into a scratch instance periodically.
 
 ## Upgrade and rollback
 
-Before an upgrade, confirm that the current database state appears in the
-[target release's compatibility table](/release-process#stable-v1-database-compatibility).
-Take a complete backup using one of the methods above, stop every archive
-writer, and keep the deployment pinned to an explicit version. Pull or install
-the target version, recreate or restart the single Suchi instance, then verify
-`/readyz` and run `suchi doctor`.
+1. Check the [target release's compatibility table](/release-process#stable-v1-database-compatibility).
+   `suchi doctor` reports the schema number, but admission also depends on
+   the schema fingerprint and lineage.
+2. Keep the previous binary or image. Stop all writers, take a complete
+   backup and [test the restore](#restore) separately.
+3. Install the target binary or pin the image by its published digest. Start
+   one instance. For Compose, change `SUCHI_IMAGE` and run `docker compose up -d`;
+   restarting the old container does not change its image.
+4. Check `/readyz`, run `suchi doctor` and verify a known document before
+   reopening access.
 
 Database migrations are one-way. To roll back after a migration, stop Suchi,
 restore the complete pre-upgrade data directory, install the previous binary or
@@ -187,7 +215,7 @@ document does not remove bytes from existing snapshots or external backups.
 Trash and its automatic 30-day retention permanently remove document rows and
 rendered files, but leave original and derived CAS bytes in place. `suchi gc`
 reports unreferenced blobs; `suchi gc --apply` removes them only during offline
-maintenance. Stop the server and all other archive writers before applying GC,
+maintenance. Stop the server and all other archive writers even for a dry run,
 and take a complete recoverable backup first. See [CLI](/cli#suchi-gc-flags).
 
 Moving to another host uses the same procedure: create a consistent backup,

@@ -39,6 +39,11 @@ Notable user-visible changes to Suchi are recorded here.
   when it's idle. The button shows **Processing** in blue and **Paused** or
   **Mail error** in amber. Mailbox failures are highlighted inside the queue.
 
+### Fixed
+
+- Backup retention and backup-age checks ignore symlinks and other files
+  that aren't regular snapshots. Restore checks each blob as it copies it.
+
 ## [0.7.0] - 2026-12-14
 
 **Before upgrading:** Back up the complete data directory. On first startup,

@@ -175,8 +175,18 @@ func TestSnapshotNamesAndRestoreAreGuarded(t *testing.T) {
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if err := Restore(t.Context(), dataDir, id); err == nil || !strings.Contains(err.Error(), "size") {
+		t.Fatalf("oversized restore error = %v", err)
+	}
+	// Replace the snapshot with zeroes of the expected size.
+	if err := os.Truncate(backupPath, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(backupPath, size); err != nil {
+		t.Fatal(err)
+	}
 	if err := Restore(t.Context(), dataDir, id); err == nil || !strings.Contains(err.Error(), "SHA-256") {
-		t.Fatalf("tampered restore error = %v", err)
+		t.Fatalf("same-size tampered restore error = %v", err)
 	}
 	after, _, err := digestFile(target)
 	if err != nil {
@@ -246,6 +256,27 @@ func TestSnapshotRetention(t *testing.T) {
 	}
 	if len(entries) != 2 {
 		t.Fatalf("expected 2 backups after Keep=2 prune, got %d: %v", len(entries), entries)
+	}
+}
+
+func TestRetentionIgnoresSnapshotSymlink(t *testing.T) {
+	dataDir := t.TempDir()
+	dir := backupDir(dataDir)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name := "suchi-20000101T000001Z.db"
+	if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(name, filepath.Join(dir, "suchi-20000101T000002Z.db")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, err := pruneOld(dataDir, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+		t.Fatalf("lost the only regular snapshot: %v", err)
 	}
 }
 

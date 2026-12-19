@@ -61,8 +61,8 @@ for freelancers and smaller teams.
   to the documents used.
 
 > [!NOTE]
-> Suchi is early (v0.7.0). Back up the data
-> directory, test a restore before relying on it, and read the
+> Suchi is early (v0.7.0). [Back up the whole archive and test a restore](docs/backup-restore.mdx)
+> before relying on it. Automatic snapshots cover only the database. Read the
 > [database compatibility policy](docs/release-process.mdx#stable-v1-database-compatibility)
 > before upgrading.
 
@@ -101,34 +101,31 @@ Reproducible binary-size and startup measurements live under
 
 ## Quick Start
 
-The versioned standard image is a convenient local evaluation starting point:
+Run the standard image on this computer only:
 
 ```sh
 docker volume create suchi-data
 docker run -d --name suchi --restart unless-stopped \
+  --read-only --tmpfs /tmp --security-opt no-new-privileges --cap-drop ALL \
   -p 127.0.0.1:8000:8000 \
   -e PUBLIC_URL=http://127.0.0.1:8000 \
   -v suchi-data:/data \
   ghcr.io/johnnybravo-xyz/suchi:v0.7.0
-docker logs suchi 2>&1 | grep token_minted
+docker logs suchi 2>&1 | grep token_minted | tail -1
 ```
 
-Open `http://127.0.0.1:8000`, enter the one-time setup token, and create the
-first admin account. The token expires after 24 hours; attempting to use an
-expired token writes a replacement to the server log. A minimal
-[`compose.yaml`](compose.yaml) is also provided
-for operators who want editable mounts, networks, and image pins. See [Getting
-started](docs/getting-started.mdx) for direct binary, reverse-proxy, NAS, and
-production deployment paths.
+1. Open `http://127.0.0.1:8000` and create the first administrator with the
+   latest setup token. If startup is still in progress, repeat the logs command.
+   Tokens expire after 24 hours; submitting an expired token logs a replacement.
+2. In **Settings > Archive configuration > Filing tree**, apply a preset,
+   import a tree or confirm **Blank**. This is the only required archive setup step.
+3. Upload a document, then run `docker exec suchi suchi doctor` to inspect
+   the installation.
 
-After creating the administrator, choose a filing tree in **Settings > Archive
-configuration > Filing tree**. This is the only required archive setup step;
-the reminder remains until a preset, imported tree, or explicit Blank choice is
-saved.
-
-This quick start is bound to loopback and pins the v0.7.0 image. A production
-server, including one reached by the mobile app, must use HTTPS and pin the
-selected release by its published image digest.
+For editable mounts and networks, use [`compose.yaml`](compose.yaml).
+See [Getting started](docs/getting-started.mdx) for Compose, direct binaries,
+reverse proxies and NAS storage. Production deployments, including servers
+reached by the mobile app, require HTTPS and images pinned by published digest.
 
 ## Images
 
@@ -152,10 +149,10 @@ git clone https://github.com/johnnybravo-xyz/suchi.git
 cd suchi
 make install-hooks
 make check
-make run
+LISTEN_ADDR=127.0.0.1:8000 make run
 ```
 
-`make run` uses `/tmp/suchi-dev` and listens on `http://127.0.0.1:8000`.
+This runs Suchi at `http://127.0.0.1:8000` with data in `/tmp/suchi-dev`.
 Useful verification commands:
 
 ```sh
@@ -189,10 +186,7 @@ The root module contains the shipped application; `plugin-api` stays separate
 for external plugins and the utilities under `hack/` keep isolated dependency
 graphs. The empty `ui` module keeps Go tooling out of frontend dependencies.
 `make build` uses Bun to install locked frontend dependencies, generates the
-ignored SPA bundle, and produces `dist/suchi`; `suchi doctor` inventories
-configured egress, pipeline tools, schema and taxonomy state, data-directory
-writability and permissions, and selected job, backup, audit, upload-limit, and
-CAS indicators.
+ignored SPA bundle, and produces `dist/suchi`.
 
 ## Documentation
 

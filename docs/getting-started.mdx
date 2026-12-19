@@ -5,7 +5,9 @@ description: "Install Suchi and complete the first-run setup."
 
 ## Docker
 
-The versioned standard image is a convenient local evaluation starting point:
+Choose Docker, [Compose](#docker-compose) or a [direct binary](#direct-binary).
+For a local Docker install, keep the archive in a named volume and bind the
+host port to loopback:
 
 ```sh
 docker volume create suchi-data
@@ -15,34 +17,32 @@ docker run -d --name suchi --restart unless-stopped \
   -e PUBLIC_URL=http://127.0.0.1:8000 \
   -v suchi-data:/data \
   ghcr.io/johnnybravo-xyz/suchi:v0.7.0
-docker logs suchi 2>&1 | grep token_minted
+docker logs suchi 2>&1 | grep token_minted | tail -1
 ```
 
-Open `http://127.0.0.1:8000`, enter the one-time setup token from the log, and
-create the first administrator.
+For production, including access from the mobile app, use an HTTPS reverse
+proxy, set `PUBLIC_URL` to the external origin (no subpath), and pin the
+image by its published digest. On a NAS, use local persistent storage for
+`/data`, not a network share. Run only one Suchi instance per archive.
 
-This command accepts connections from the local machine only and pins v0.7.0.
-A production server, including one reached by the mobile app, must use HTTPS and
-the published image digest for the selected release.
+## Create the first administrator
 
-Open **Settings > Archive configuration > Filing tree** and compare every
-built-in tree, or choose **Import a file** for TOML/HuML and preview the named
-tree. Later imports
-merge additively rather than reset existing filing. See [Filing trees](/jd).
+1. Open `http://127.0.0.1:8000` or your configured `PUBLIC_URL`. Use the
+   latest `token` from the `localauth.setup.token_minted` log entry. If the
+   server is still starting, repeat the logs command. Keep the token private:
+   it grants one-time administrator setup. Submitting an expired token after
+   24 hours writes a replacement to the log.
+2. Select **Continue setup** on Dashboard or open **Settings > Archive
+   configuration > Filing tree**. Choose a preset or confirm **Blank** to
+   build your own. Select **Review change**, then **Apply reviewed change**.
+   Alternatively, choose **Import a file** to preview and apply a TOML or
+   HuML tree. Later imports merge rather than reset existing filing.
+3. Choose **Add your first document** on Dashboard. Try a document you can
+   recognize, then check its title, filing and searchable text.
 
-Until a filing tree is chosen, Suchi keeps only its protected System/Inbox
-baseline and does not show a filing Index. Filing tree is the only required
-archive setup step: apply a preset or import a tree, or explicitly choose and
-confirm **Blank** to build your own. Until that choice is made, Dashboard keeps
-**Continue setup** visible across navigation and browser reloads. The action
-opens the Filing tree section directly; visiting it does not dismiss the
-reminder.
-
-After setup, Dashboard guides an empty archive to **Add your first document**,
-then to review, file, or recover that first document when needed. The guide
-disappears once the first document is ready. All Archive Configuration sections
-remain available throughout. See [Archive setup](/web-app-configuration#archive-setup)
-for the steps and reminders.
+The filing tree is the only required [archive setup](/web-app-configuration#archive-setup)
+step. Until you save a choice, the reminder stays visible and Suchi has
+only System/Inbox, with no filing Index. See [Filing trees](/jd).
 
 ## More than one filing archive
 
@@ -56,18 +56,19 @@ importing entity-specific templates; shared admins/host/backups remain trusted.
 
 ## Docker Compose
 
-The repository includes a minimal `compose.yaml`:
+The repository's `compose.yaml` defaults to the moving `latest` tag. For
+the same release as the Docker example, set
+`SUCHI_IMAGE=ghcr.io/johnnybravo-xyz/suchi:v0.7.0` in `.env` before starting.
+For production, use the published digest instead.
 
 ```sh
 docker compose up -d
-docker compose logs suchi | grep token_minted
+docker compose logs suchi | grep token_minted | tail -1
 ```
 
-Set `PUBLIC_URL`, `SUCHI_PORT`, or `SUCHI_IMAGE` in `.env` before starting.
-Edit the volume and network definitions when integrating an existing reverse
-proxy or storage layout. The default host binding is `127.0.0.1`; set
-`SUCHI_BIND_ADDRESS` deliberately if the proxy is on another host. Set
-`SUCHI_IMAGE` to the selected release's published digest before production.
+If you change the host port (`SUCHI_PORT`), set `PUBLIC_URL` to the origin
+users actually open. Keep `SUCHI_BIND_ADDRESS` at `127.0.0.1` unless a proxy
+on another host needs to reach Suchi. Then [create the administrator](#create-the-first-administrator).
 
 The example caps the container at 2 GiB of memory and 256 tasks (processes
 and threads), with a 512 MiB `/tmp` that counts toward the memory limit.
@@ -79,34 +80,38 @@ These limits do not isolate parsers from the archive or the network.
 ## Direct binary
 
 Download the binary for your platform from
-[GitHub Releases](https://github.com/johnnybravo-xyz/suchi/releases), then run:
-
-```sh
-install -m 0755 suchi /usr/local/bin/suchi
-mkdir -p -m 0700 "$HOME/.local/share/suchi"
-PUBLIC_URL=http://127.0.0.1:8000 \
-DATA_DIR="$HOME/.local/share/suchi" \
-suchi serve
-```
-
-The binary does not bundle the PDF and OCR tools that the images include.
-Without them, uploads still succeed but their text is never extracted, so search
-finds PDFs only by title. Install them before adding documents:
+[GitHub Releases](https://github.com/johnnybravo-xyz/suchi/releases).
+The binary does not bundle the images' PDF and OCR tools. Install them for
+PDF normalization, text extraction and scan recognition:
 
 ```sh
 sudo apt-get install qpdf poppler-utils tesseract-ocr   # Debian/Ubuntu
 brew install qpdf poppler tesseract                     # macOS
 ```
 
-`suchi doctor` lists each tool as present or missing. If you added documents
-before installing them, stop Suchi, run `suchi rescan --only-no-ocr`, and start
-it again; the server extracts the queued documents when it starts.
-See [Supported formats](/formats) for the tools other formats need.
+Install the downloaded file (Linux amd64 shown) and start a local server:
+
+```sh
+sudo install -m 0755 suchi-v0.7.0-linux-amd64 /usr/local/bin/suchi
+export DATA_DIR="$HOME/.local/share/suchi"
+export PUBLIC_URL=http://127.0.0.1:8000 LISTEN_ADDR=127.0.0.1:8000
+mkdir -p -m 0700 "$DATA_DIR"
+suchi serve
+```
+
+`PUBLIC_URL` does not restrict the listener. Without `LISTEN_ADDR`, the
+default `:8000` listens on all interfaces. Use the terminal log to
+[create the administrator](#create-the-first-administrator). Run other
+commands with the same exports, including in a new terminal.
+
+If you installed the tools after uploading documents, stop Suchi, run
+`suchi rescan --only-no-ocr` to queue documents with empty text, then
+restart the server to process them. See [Supported formats](/formats) for
+other dependencies.
 
 Production templates for systemd, Caddy, nginx, Traefik, Kubernetes, and the
 optional mbsync helper live under
 [`deploy/`](https://github.com/johnnybravo-xyz/suchi/tree/main/deploy).
-Use one application replica because SQLite has one writer.
 
 ## Image choice
 
@@ -125,12 +130,18 @@ for exact routing, image sizes, and direct-install dependencies.
 ```sh
 curl -fsS http://127.0.0.1:8000/healthz
 curl -fsS http://127.0.0.1:8000/readyz
-suchi doctor
 ```
 
 `/healthz` confirms the process is alive. `/readyz` also checks database and
-schema readiness. `suchi doctor` reports the schema, filesystem, optional
-tools, taxonomy, job health, and configured egress without exposing secrets.
+schema readiness. Run [doctor](/cli#suchi-doctor) against the same archive:
+
+- Docker: `docker exec suchi suchi doctor`
+- Compose: `docker compose exec suchi suchi doctor`
+- Direct binary: `suchi doctor` with the server's environment and service account.
+
+Read the report even if the command succeeds. Missing optional tools, OCR
+languages and overdue snapshots do not cause a failing exit status. Doctor
+lists configured destinations, not whether the remote services work.
 
 Before storing important documents, configure TLS, create a complete backup,
 and test a restore. Follow the [upgrade and rollback checklist](/backup-restore#upgrade-and-rollback)

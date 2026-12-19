@@ -360,16 +360,8 @@ func Restore(ctx context.Context, dataDir, id string) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("backup %q is not a regular file", id)
 	}
-	hash := sha256.New()
-	size, err := io.Copy(hash, source)
-	if err != nil {
-		return err
-	}
-	if size != entry.Bytes || hex.EncodeToString(hash.Sum(nil)) != entry.SHA256 {
-		return fmt.Errorf("backup %q failed SHA-256 verification", id)
-	}
-	if _, err := source.Seek(0, io.SeekStart); err != nil {
-		return err
+	if info.Size() != entry.Bytes {
+		return fmt.Errorf("backup %q failed size verification", id)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -385,11 +377,18 @@ func Restore(ctx context.Context, dataDir, id string) error {
 		_ = temporary.Close()
 		return err
 	}
-	copied, copyErr := io.Copy(temporary, source)
-	if copyErr == nil && copied != entry.Bytes {
-		copyErr = fmt.Errorf("copied %d bytes, want %d", copied, entry.Bytes)
+	// Verify the bytes actually staged for publication, not a separate read.
+	hash := sha256.New()
+	copied, err := io.Copy(io.MultiWriter(temporary, hash), source)
+	if err != nil {
+		_ = temporary.Close()
+		return err
 	}
-	if err := errors.Join(copyErr, temporary.Sync(), temporary.Close()); err != nil {
+	if copied != entry.Bytes || hex.EncodeToString(hash.Sum(nil)) != entry.SHA256 {
+		_ = temporary.Close()
+		return fmt.Errorf("backup %q failed SHA-256 verification", id)
+	}
+	if err := errors.Join(temporary.Sync(), temporary.Close()); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -491,18 +490,14 @@ func listSnapshots(dataDir string) ([]string, error) {
 		}
 		return nil, err
 	}
+	// ReadDir already sorts by name. Only count files Restore can open;
+	// a symlink must not displace a real snapshot from the retention window.
 	out := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if e.IsDir() {
-			continue
+		if e.Type().IsRegular() && validBackupID(e.Name()) {
+			out = append(out, e.Name())
 		}
-		name := e.Name()
-		if !validBackupID(name) {
-			continue
-		}
-		out = append(out, name)
 	}
-	sort.Strings(out)
 	return out, nil
 }
 
