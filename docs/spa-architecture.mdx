@@ -158,9 +158,9 @@ system, otherwise the first enterable system, and writes `system=CODE` before
 collection reads. An explicit unavailable system never falls back. No-access
 screens offer profile/sign-out without document-bearing settings requests.
 
-An unqualified numeric document link loads the authorized document intrinsically;
-its returned `system_code` binds the route, sidebar and subsequent metadata/blob
-requests. Search and Omnibox alone recognize canonical `SYS.AC`
+An unqualified numeric document link first reads authorized metadata without
+extracted text (`include_content=0`). Its `system_code` binds the route, sidebar
+and subsequent document and blob requests. Search and Omnibox alone recognize canonical `SYS.AC`
 category addresses through `filing-address.js`, call `/api/jd/resolve`, and route
 to Documents with the returned runtime category ID. A 404 and noncanonical text
 both follow ordinary Search.

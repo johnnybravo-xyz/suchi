@@ -4,7 +4,7 @@
   import { captureScope, scopeCurrent, scopedHash as filingHref } from './systems.svelte.js'
   import { onMount, onDestroy, untrack } from 'svelte'
   import { session } from './session.svelte.js'
-  import { uploadDocument, getDocument, listDocuments, listTasks } from './api.js'
+  import { uploadDocument, getDocument, getDocumentMetadata, listDocuments, listTasks } from './api.js'
   import { fmtBytes, plural } from './format.js'
   import { markUploaded } from './upload_bus.svelte.js'
   import { processingBus } from './processing_bus.svelte.js'
@@ -20,10 +20,9 @@
   let fileInput
   let mounted = true
   let workerRunning = false
-  let checking = false
-  let recheck = false
   const scope = captureScope()
   const processingQueue = new Set()
+  const checking = new Set()
   // Rejected ASN scans end their job error with "<code>[ page=N][ asn=M][ doc=ID]";
   // see terminalASNError and terminalASNConflict in core/pipeline/postingest.
   const SCAN_ISSUE_KEYS = {
@@ -80,7 +79,12 @@
   // that work may have finished; this page runs no timer of its own.
   $effect(() => {
     processingBus.revision
-    untrack(() => void checkQueue())
+    untrack(() => {
+      for (const entry of queue) {
+        if (entry.state === 'processing' || entry.state === 'status_unknown') processingQueue.add(entry)
+      }
+      checkQueue()
+    })
   })
 
   function current(user) {
@@ -109,10 +113,9 @@
         receipt: '',
         error: '',
         statusCode: 0,
-        doc: null,
+        title: '',
         id: null,
         children: [],
-        address: '',
       })
     }
     if (!additions.length) return
@@ -158,33 +161,23 @@
   function watchProcessing(entry) {
     entry.state = 'processing'
     processingQueue.add(entry)
-    void checkQueue()
+    checkQueue()
   }
 
-  async function checkQueue() {
-    if (checking) {
-      recheck = true
-      return
-    }
-    if (!mounted || !processingQueue.size) return
-    checking = true
-    const user = session.user
-    const entries = [...processingQueue]
-    for (let start = 0; start < entries.length; start += CHECK_CONCURRENCY) {
-      await Promise.all(entries.slice(start, start + CHECK_CONCURRENCY).map(entry => checkProcessing(entry, user)))
-    }
-    checking = false
-    if (recheck) {
-      recheck = false
-      void checkQueue()
+  function checkQueue() {
+    if (!mounted || !scopeCurrent(scope)) return
+    for (const entry of processingQueue) {
+      if (checking.size === CHECK_CONCURRENCY) break
+      // A stats change during a check queues one more pass unless the
+      // current check sees a terminal result and removes it first.
+      if (checking.has(entry)) continue
+      processingQueue.delete(entry)
+      checking.add(entry)
+      void checkProcessing(entry, session.user)
     }
   }
 
   async function checkProcessing(entry, user) {
-    if (!current(user)) {
-      processingQueue.delete(entry)
-      return
-    }
     try {
       const tasks = await listTasks({ include: 'jobs', doc_id: entry.id, kind: 'post-', limit: 200 })
       if (!current(user)) return
@@ -195,7 +188,7 @@
         entry.state = 'processing'
         return
       }
-      const doc = await getDocument(entry.id)
+      const doc = failedJob ? await getDocumentMetadata(entry.id) : await getDocument(entry.id)
       if (!current(user)) return
       if (doc?.trashed_at != null) {
         const split = await listDocuments({ split_origin_id: entry.id, page_size: 200 })
@@ -205,7 +198,7 @@
           : []
         if (children.length) {
           processingQueue.delete(entry)
-          entry.doc = doc
+          entry.title = doc.title
           entry.children = children
           entry.state = 'split'
           markUploaded()
@@ -215,13 +208,16 @@
       const issue = failedJob ? await scanIssue(failedJob.last_error) : ''
       if (!current(user)) return
       processingQueue.delete(entry)
-      entry.doc = doc
+      entry.title = doc.title
       entry.state = failedJob ? 'processing_failed' : doc?.content?.trim() ? 'ready' : 'no_text'
       entry.error = issue
       markUploaded()
     } catch {
       if (!current(user)) return
       entry.state = 'status_unknown'
+    } finally {
+      checking.delete(entry)
+      checkQueue()
     }
   }
 
@@ -232,7 +228,7 @@
     const values = { page: match[2] || '', asn: match[3] || '' }
     if (match[4]) {
       // The holder is named only when this uploader may open it.
-      const holder = await getDocument(match[4]).catch(() => null)
+      const holder = await getDocumentMetadata(match[4]).catch(() => null)
       if (holder?.title) return translate("uploadBox.scanIssueASNConflictWithTitle", { ...values, id: match[4], title: holder.title })
     }
     return translate(key, values)
@@ -377,8 +373,8 @@
               <span class="row-status">{statusLabel(entry)}</span>
               <span>{fmtBytes(entry.size)}</span>
             </div>
-            {#if entry.doc?.title && entry.doc.title !== entry.name}
-              <span title={entry.doc.title}>{translate("uploadBox.filedAsValue", { "title": entry.doc.title })}</span>
+            {#if entry.title && entry.title !== entry.name}
+              <span title={entry.title}>{translate("uploadBox.filedAsValue", { "title": entry.title })}</span>
             {/if}
             {#if entry.children.length}
               <div class="split-results" role="group" aria-label={translate("uploadBox.documentsCreatedFromThisScan")}>

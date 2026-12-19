@@ -4,7 +4,7 @@
   import { scopedHash as filingHref, captureScope, scopeCurrent } from '../lib/systems.svelte.js'
   import { rememberDocument } from '../lib/recentDocuments.js'
   import { onDestroy, tick, untrack } from 'svelte'
-  import { listIntelligence, getDocument, getDocumentIntrinsic, patchDocument, deleteDocument, restoreDocument, permanentlyDeleteDocument, documentVersions, documentBacklinks, documentEmailAttachments, uploadDocumentVersion, setDocumentCustomField, clearDocumentCustomField, createDocumentNote, updateDocumentNote, deleteDocumentNote, createShareLink, listShareLinks, deleteShareLink, previewPath, downloadPath, similarDocs, listGrants, putGrant, deleteGrant, listAllTags, listCorrespondents, listCustomFields, listDocuments, bulkEdit } from '../lib/api.js'
+  import { listIntelligence, getDocument, getDocumentMetadata, patchDocument, deleteDocument, restoreDocument, permanentlyDeleteDocument, documentVersions, documentBacklinks, documentEmailAttachments, uploadDocumentVersion, setDocumentCustomField, clearDocumentCustomField, createDocumentNote, updateDocumentNote, deleteDocumentNote, createShareLink, listShareLinks, deleteShareLink, previewPath, downloadPath, similarDocs, listGrants, putGrant, deleteGrant, listAllTags, listCorrespondents, listCustomFields, listDocuments, bulkEdit } from '../lib/api.js'
   import { go } from '../lib/router.svelte.js'
   import { SENSITIVITY_OPTIONS, compareLocalized, customFieldLabel, documentTagName, fmtDate, fmtBytes, formatDaysAway, formatLabel, isHighSensitivity, plural, sensDot, sensitivityLabel, textPrefix } from '../lib/format.js'
   import { displayLanguage, languageCode, languageNames } from '../lib/locale-options.js'
@@ -295,10 +295,9 @@
     } catch {}
   }
 
-  async function load(preserveRelatedTab = false, request) {
+  async function load(request) {
     reads?.abort()
     reads = new AbortController()
-    const selectedRelatedTab = preserveRelatedTab ? relatedTab : 'similar'
     const version = ++loadVersion
     const scope = captureScope()
     tagRefreshVersion++
@@ -340,7 +339,7 @@
     newReferenceFieldID = ''
     similarLoading = true
     similarError = ''
-    relatedTab = selectedRelatedTab
+    relatedTab = 'similar'
     access = null
     accessLoading = false
     accessOpen = false
@@ -658,6 +657,29 @@
     return String(editor.value ?? '').trim() !== ''
   }
 
+  // Only the edited field belongs to this response. Other edits and a
+  // processing refresh may already have changed the rest of the document.
+  async function writeCustomField(scope, fieldID, value) {
+    const documentID = id
+    const { signal } = reads
+    let saved
+    if (value === undefined) {
+      await clearDocumentCustomField(documentID, fieldID)
+    } else {
+      await setDocumentCustomField(documentID, fieldID, value)
+      if (signal.aborted) return
+      const fresh = await getDocumentMetadata(documentID, { signal })
+      saved = fresh.custom_fields.find(item => item.field_id === fieldID)
+    }
+    if (signal.aborted || id !== documentID || !scopeCurrent(scope)) return
+    const fields = doc.custom_fields
+    const index = fields.findIndex(item => item.field_id === fieldID)
+    if (index >= 0) {
+      if (saved) fields[index] = saved
+      else fields.splice(index, 1)
+    } else if (saved) fields.push(saved)
+  }
+
   async function saveCustomField(event, field) {
     event.preventDefault()
     const editor = customFieldEditors[field.field_id]
@@ -671,10 +693,8 @@
     else if (field.data_type === 'bool') value = value === 'true'
     else if (field.data_type !== 'multi') value = String(value).trim()
     try {
-      await setDocumentCustomField(documentID, field.field_id, value)
-      const loaded = await getDocument(documentID)
+      await writeCustomField(scope, field.field_id, value)
       if (disposed || version !== loadVersion || id !== documentID || !scopeCurrent(scope)) return
-      doc = loaded
       const next = { ...customFieldEditors }
       delete next[field.field_id]
       customFieldEditors = next
@@ -694,9 +714,8 @@
     const scope = captureScope()
     updateCustomFieldEditor(field.field_id, { busy: true, error: '' })
     try {
-      await clearDocumentCustomField(documentID, field.field_id)
+      await writeCustomField(scope, field.field_id)
       if (disposed || version !== loadVersion || id !== documentID || !scopeCurrent(scope)) return
-      doc = { ...doc, custom_fields: (doc.custom_fields || []).filter(value => Number(value.field_id) !== Number(field.field_id)) }
       const next = { ...customFieldEditors }
       delete next[field.field_id]
       customFieldEditors = next
@@ -824,7 +843,7 @@
     try {
       let results
       if (exact?.id) {
-        const target = await getDocumentIntrinsic(exact.id)
+        const target = await getDocumentMetadata(exact.id, { intrinsic: true, signal: reads.signal })
         if (target.trashed_at != null) throw new Error(translate("documentDetail.thatDocumentIsInTrash"))
         results = [target]
       } else {
@@ -850,38 +869,24 @@
     }
   }
 
-  async function saveReference(field) {
+  async function saveReference(field, clear = false) {
     const editor = referenceEditor(field.id)
-    if (!editor.selected || editor.busy) return
+    if ((!clear && !editor.selected) || editor.busy) return
     const version = loadVersion
     const documentID = id
     const scope = captureScope()
     updateReferenceEditor(field.id, { busy: true, error: '' })
     try {
-      await setDocumentCustomField(documentID, field.id, editor.selected.id)
+      await writeCustomField(scope, field.id, clear ? undefined : editor.selected.id)
       if (disposed || version !== loadVersion || id !== documentID || !scopeCurrent(scope)) return
-      notify?.(translate("documentDetail.valueUpdated", { "name": field.name }))
-      await load(true)
+      if (newReferenceFieldID === field.id) cancelNewReference()
+      else delete referenceEditors[field.id]
+      void loadBacklinks()
+      notify?.(clear ? translate("documentDetail.valueCleared", { name: field.name }) : translate("documentDetail.valueUpdated", { name: field.name }))
     } catch (ex) {
       if (!disposed && version === loadVersion && id === documentID && scopeCurrent(scope)) {
-        updateReferenceEditor(field.id, { busy: false, error: ex.message || translate("documentDetail.couldNotUpdateThisReference") })
-      }
-    }
-  }
-
-  async function clearReference(field) {
-    const version = loadVersion
-    const documentID = id
-    const scope = captureScope()
-    updateReferenceEditor(field.id, { busy: true, error: '' })
-    try {
-      await clearDocumentCustomField(documentID, field.id)
-      if (disposed || version !== loadVersion || id !== documentID || !scopeCurrent(scope)) return
-      notify?.(translate("documentDetail.valueCleared", { "name": field.name }))
-      await load(true)
-    } catch (ex) {
-      if (!disposed && version === loadVersion && id === documentID && scopeCurrent(scope)) {
-        updateReferenceEditor(field.id, { busy: false, error: ex.message || translate("documentDetail.couldNotClearThisReference") })
+        const error = clear ? translate("documentDetail.couldNotClearThisReference") : translate("documentDetail.couldNotUpdateThisReference")
+        updateReferenceEditor(field.id, { busy: false, error: ex.message || error })
       }
     }
   }
@@ -932,18 +937,30 @@
     } catch (ex) { if (showsDocument(documentID, scope)) notify?.(ex.message || translate("documentDetail.couldNotRevokeAccess")) }
   }
 
-  async function refreshReviewTags(version, documentID, scope = captureScope()) {
+  // A refile can also clear a classifier-owned review tag. Read both
+  // projections once, but don't let a concurrent tag edit discard the filing.
+  async function refreshMetadata(documentID, scope, filing = false) {
     const refresh = ++tagRefreshVersion
-    if (!doc?.tags?.includes('needs-review')) return
+    const review = doc.tags?.includes('needs-review')
+    if (!filing && !review) return
+    const version = loadVersion
+    let fresh
     try {
-      const latest = await getDocument(documentID)
-      if (!disposed && version === loadVersion && refresh === tagRefreshVersion && scopeCurrent(scope)) {
-        doc = { ...doc, tags: latest.tags || [], tag_names: latest.tag_names }
-      }
-    } catch (ex) {
-      if (!disposed && version === loadVersion && refresh === tagRefreshVersion && scopeCurrent(scope)) {
+      fresh = await getDocumentMetadata(documentID, { signal: reads.signal })
+    } catch {
+      // The write succeeded; keep the selected category and allow Undo.
+      if (review && refresh === tagRefreshVersion && showsDocument(documentID, scope)) {
         notify?.(translate("documentDetail.savedButTagsCouldNotBeRefreshedReload"))
       }
+      return
+    }
+    if (version !== loadVersion || !showsDocument(documentID, scope)) return
+    if (filing && fresh.jd_category_id === doc.jd_category_id) {
+      for (const key of ['jd_category_code', 'jd_category_name', 'jd_area_name', 'jd_address']) doc[key] = fresh[key]
+    }
+    if (review && refresh === tagRefreshVersion) {
+      doc.tags = fresh.tags || []
+      doc.tag_names = fresh.tag_names
     }
   }
 
@@ -981,29 +998,14 @@
       doc.languages_locked = patch.languages !== ''
       editingLanguages = false
     }
-    if (previous) await refreshFiling(documentID, scope)
-    await refreshReviewTags(loadVersion, documentID, scope)
+    await refreshMetadata(documentID, scope, !!previous)
     if (!showsDocument(documentID, scope)) return
     notify?.(label || translate("documentDetail.saved"), previous ? { undo: async () => {
       await patchDocument(documentID, previous)
       if (!showsDocument(documentID, scope)) return
       doc = { ...doc, ...previous }
-      await refreshFiling(documentID, scope)
+      await refreshMetadata(documentID, scope, true)
     } } : undefined)
-  }
-
-  // The filing chip and labels are server projections of jd_category_id.
-  // A failed refresh is non-fatal: the write already succeeded, and the
-  // selector already shows the saved category; labels catch up on next load.
-  async function refreshFiling(documentID, scope) {
-    let fresh
-    try {
-      fresh = await getDocument(documentID)
-    } catch {
-      return
-    }
-    if (!showsDocument(documentID, scope)) return
-    for (const key of ['jd_category_id', 'jd_category_code', 'jd_category_name', 'jd_area_name', 'jd_address']) doc[key] = fresh[key]
   }
 
   async function toggleMoreFields() {
@@ -1113,7 +1115,7 @@
       doc.tags = pendingTags
       if (method === 'add_tag') doc.tag_names = { ...doc.tag_names, [tag.slug]: tag.name }
       pendingTags = null
-      await refreshReviewTags(version, documentID, scope)
+      await refreshMetadata(documentID, scope)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return false
       notify?.(method === 'add_tag' ? translate("documentDetail.tagAdded") : translate("documentDetail.tagRemoved"))
       return true
@@ -1579,7 +1581,7 @@
   // Never render the next preview URL with the previous document's Reveal state.
   $effect.pre(() => {
     id
-    untrack(() => { revealed = false; void load(false, opening.request) })
+    untrack(() => { revealed = false; void load(opening.request) })
   })
 </script>
 
@@ -2208,7 +2210,7 @@
                               </div>
                               <div class="reference-actions">
                                 <button class="btn sm" onclick={() => toggleReferenceEditor(field)}>{translate("documentDetail.changeLink")}</button>
-                                <button class="btn sm" disabled={editor.busy} onclick={() => clearReference(field)}>{translate("documentDetail.removeLink")}</button>
+                                <button class="btn sm" disabled={editor.busy} onclick={() => saveReference(field, true)}>{translate("documentDetail.removeLink")}</button>
                               </div>
                             </div>
                             {#if editor.open}

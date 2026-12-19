@@ -17,7 +17,10 @@ Notable user-visible changes to Suchi are recorded here.
 ### Changed
 
 - Once a filing is confirmed, you can work on the next Inbox document without
-  waiting for the list to reload.
+  waiting for the list to reload. Filing suggestions on the current page no
+  longer disappear behind unrelated decisions in a busy Approvals queue.
+- You can review suggestions while dates and processing issues load. Quick Look
+  opens immediately, and adding a file no longer rechecks every earlier upload.
 
 - Paired apps can show the name of the filing tree for their system, such as
   Household, separately from the archive name.

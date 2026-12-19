@@ -4544,6 +4544,69 @@ test('a refused detail refile restores the original category', async ({ page }) 
   await expect(filing).toHaveValue('1')
 })
 
+test('a refile refreshes filing and review tags in one read without replacing extracted text', async ({ page }) => {
+  await mockAPI(page, {
+    jdCategories: [
+      { id: 1, code: 11, name: 'Receipts', area_code: 10, area_name: 'Money' },
+      { id: 2, code: 12, name: 'Statements', area_code: 10, area_name: 'Money' },
+    ],
+  })
+  let category = 1
+  const reads = []
+  await page.route('**/api/documents/42*', route => {
+    const request = route.request()
+    if (request.method() === 'PATCH') {
+      category = request.postDataJSON().jd_category_id
+      return route.fulfill({ status: 204 })
+    }
+    const include = new URL(request.url()).searchParams.get('include_content')
+    reads.push(include)
+    return route.fulfill({ json: {
+      id: 42, title: 'Receipt', mime_type: 'application/pdf', original_size: 20, created_at: 1780000000,
+      content: include === '0' ? '' : 'Total paid', jd_category_id: category, jd_category_code: 10 + category,
+      tags: category === 1 ? ['needs-review'] : ['paid'], tag_names: { paid: 'Paid in full' },
+    } })
+  })
+  await page.goto('/#/doc/42')
+  const tags = page.locator('.document-tags .pill')
+  await expect(tags).toHaveText(['needs-review'])
+  await page.getByRole('combobox', { name: 'Filed under' }).selectOption('2')
+  await expect(page.locator('.notice')).toContainText('Refiled')
+  await expect(page.locator('.title-address')).toHaveText('12')
+  await expect(tags).toHaveText(['Paid in full'])
+  await expect(page.locator('.extracted')).toHaveText('Total paid')
+  expect(reads).toEqual([null, '0'])
+})
+
+test('a delayed refile refresh keeps a newer tag removal and updates the filing chip', async ({ page }) => {
+  await mockAPI(page, {
+    jdCategories: [
+      { id: 1, code: 11, name: 'Receipts', area_code: 10, area_name: 'Money' },
+      { id: 2, code: 12, name: 'Statements', area_code: 10, area_name: 'Money' },
+    ],
+    documentDetails: { 42: { document: { jd_category_id: 1, jd_category_code: 11, tags: ['needs-review'] } } },
+  })
+  let pending
+  await page.route('**/api/documents/42*', route => {
+    if (route.request().method() === 'PATCH') return route.fulfill({ status: 204 })
+    if (new URL(route.request().url()).searchParams.get('include_content') === '0') pending = route
+    else return route.fallback()
+  })
+  await page.route('**/api/tags/**', route => route.fulfill({ json: {
+    results: [{ id: 9, name: 'Needs review', slug: 'needs-review' }], next: null,
+  } }))
+  await page.route('**/api/documents/bulk_edit', route => route.fulfill({ json: { results: [{ id: 42, ok: true }] } }))
+  await page.goto('/#/doc/42')
+  await page.getByRole('combobox', { name: 'Filed under' }).selectOption('2')
+  await expect.poll(() => !!pending).toBe(true)
+  await page.getByRole('button', { name: 'Edit tags' }).click()
+  await page.getByRole('button', { name: 'Remove tag Needs review' }).click()
+  await expect(page.locator('.notice')).toContainText('Tag removed')
+  await pending.fulfill({ json: { id: 42, jd_category_id: 2, jd_category_code: 12, tags: ['needs-review'] } })
+  await expect(page.locator('.title-address')).toHaveText('12')
+  await expect(page.locator('.document-tags .pill')).toHaveCount(0)
+})
+
 test('reports a refile as saved and undoable when the filing refresh fails', async ({ page }) => {
   await mockAPI(page, {
     filingTreeChosen: true,
@@ -4710,13 +4773,13 @@ test('document edit refreshes a classifier review tag after metadata and tag wri
   let tags = ['needs-review']
   const edits = []
   const reads = []
-  await page.route('**/api/documents/42', route => {
+  await page.route('**/api/documents/42*', route => {
     if (route.request().method() === 'PATCH') {
       edits.push(route.request().postDataJSON())
       tags = []
       return route.fulfill({ json: { id: 42 } })
     }
-    reads.push(tags.slice())
+    reads.push([new URL(route.request().url()).searchParams.get('include_content'), tags.slice()])
     return route.fulfill({ json: {
       id: 42, title: 'Review document', tags, mime_type: 'application/pdf', original_size: 20,
       tag_names: tags.includes('other') ? { other: 'Other label' } : undefined,
@@ -4738,7 +4801,7 @@ test('document edit refreshes a classifier review tag after metadata and tag wri
   await page.getByRole('combobox', { name: 'Sensitivity' }).selectOption('internal')
   await expect(row.locator('.pill')).toHaveCount(0)
   expect(edits).toEqual([{ sensitivity: 'internal' }])
-  expect(reads).toEqual([['needs-review'], []])
+  expect(reads).toEqual([[null, ['needs-review']], ['0', []]])
 
   tags = ['needs-review']
   await page.reload()
@@ -4749,6 +4812,7 @@ test('document edit refreshes a classifier review tag after metadata and tag wri
   await picker.press('Enter')
   await expect(row.locator('.pill')).toHaveText(['Other label'])
   expect(writes).toEqual([{ documents: [42], method: 'add_tag', parameters: { tag_id: 9 } }])
+  expect(reads.slice(2)).toEqual([[null, ['needs-review']], ['0', ['other']]])
 })
 
 test('bulk tag assignment retries partial failure without dropping the selection', async ({ page }) => {
@@ -8762,10 +8826,16 @@ test('filing systems refuses dropped uploads until the selected system is availa
 
 test('filing systems derives a legacy numeric deep link intrinsically, then scopes document and blob links', async ({ page }) => {
   const { requests } = await mockFilingSystems(page)
+  const content = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/documents/148') content.push(url.searchParams.get('include_content'))
+  })
   await page.goto('/#/doc/148')
   await expect(page).toHaveURL(/#\/doc\/148\?system=S02$/)
   await expect(page.getByTitle('Filing category address', { exact: true })).toHaveText('S02.13')
   expect(requests.filter(item => item.path === '/api/documents/148').map(item => item.system)).toEqual([null, 'S02'])
+  expect(content).toEqual(['0', null])
   expect(requests.filter(item => item.path === '/api/jd/categories/').every(item => item.system === 'S02')).toBe(true)
   await expect(page.getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('href', '/download/148?system=S02')
   await page.getByRole('button', { name: 'Open on my phone', exact: true }).click()

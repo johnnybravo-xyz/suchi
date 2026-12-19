@@ -329,9 +329,19 @@ test('keeps outgoing and incoming document links in one compact tab', async ({ p
   let targetID = 70
 
   const writes = []
-  let exactReads = 0
-  await installDetailAPI(page, async ({ route, request, path }) => {
+  const exactReads = []
+  const sourceReads = []
+  await installDetailAPI(page, async ({ route, request, path, url }) => {
+    if (path === '/api/jd/systems') {
+      await route.fulfill({ json: {
+        introduced: true, default_system_code: 'S01',
+        results: [{ code: 'S01', name: 'First' }, { code: 'S02', name: 'Second' }],
+      } })
+      return true
+    }
     if (path === '/api/documents/42' && request.method() === 'GET') {
+      const include = url.searchParams.get('include_content')
+      sourceReads.push([url.searchParams.get('system'), include])
       const custom_fields = [
         { field_id: 4, name: 'Amount', data_type: 'number', value: 12.5 },
       ]
@@ -339,7 +349,9 @@ test('keeps outgoing and incoming document links in one compact tab', async ({ p
         field_id: 9, name: 'Governing record', data_type: 'documentlink',
         value: { id: targetID, title: targetID === 70 ? 'Original record' : 'Replacement target', system_code: 'S02', jd_address: 'S02.13', created_at: 1780000000, is_latest: targetID !== 70 },
       })
-      await route.fulfill({ json: detail(42, { title: 'Amendment', custom_fields }) })
+      await route.fulfill({ json: detail(42, {
+        title: 'Amendment', system_code: 'S01', custom_fields, content: include === '0' ? '' : 'Terms of the amendment',
+      }) })
       return true
     }
     if (path === '/api/documents/42/similar') {
@@ -350,7 +362,7 @@ test('keeps outgoing and incoming document links in one compact tab', async ({ p
       return true
     }
     if (path === '/api/documents/77' && request.method() === 'GET') {
-      exactReads++
+      exactReads.push([url.searchParams.get('system'), url.searchParams.get('include_content')])
       await route.fulfill({ json: detail(77, { title: 'Replacement target', system_code: 'S02', jd_address: 'S02.13' }) })
       return true
     }
@@ -379,7 +391,7 @@ test('keeps outgoing and incoming document links in one compact tab', async ({ p
     return false
   })
 
-  await page.goto('/#/doc/42')
+  await page.goto('/#/doc/42?system=S01')
   const similarDocuments = page.getByRole('tabpanel', { name: 'Similar documents' })
   await page.getByRole('tab', { name: 'Similar documents' }).scrollIntoViewIfNeeded()
   await expect(similarDocuments.getByText('Related receipt', { exact: true })).toBeVisible()
@@ -416,14 +428,14 @@ test('keeps outgoing and incoming document links in one compact tab', async ({ p
   await input.fill('https://remote.example/#/doc/77')
   await linksFrom.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(linksFrom.getByText('Only links from this archive can be used.', { exact: true })).toBeVisible()
-  expect(exactReads).toBe(0)
+  expect(exactReads).toEqual([])
 
   const encodedTargetURL = encodeURIComponent(`${new URL(page.url()).origin}/#/doc/77?system=S02`)
   await input.fill(encodedTargetURL)
   await linksFrom.getByRole('button', { name: 'Search', exact: true }).click()
   await expect(linksFrom.getByRole('button', { name: /Replacement target/ })).toBeVisible()
   await expect(linksFrom.getByText('#77 · S02.13', { exact: true })).toBeVisible()
-  expect(exactReads).toBe(1)
+  expect(exactReads).toEqual([[null, '0']])
   await linksFrom.getByRole('button', { name: 'Use selected document', exact: true }).click()
   await expect(linksFrom.getByText('Replacement target', { exact: true })).toBeVisible()
   await expect(linksFrom.getByText('S02.13', { exact: true })).toBeVisible()
@@ -439,6 +451,8 @@ test('keeps outgoing and incoming document links in one compact tab', async ({ p
   await linkType.selectOption('9')
   await expect(linksFrom.getByLabel('Governing record document')).toBeVisible()
   expect(writes[1].method).toBe('DELETE')
+  expect(sourceReads).toEqual([['S01', null], ['S01', '0']])
+  await expect(page.locator('.extracted')).toHaveText('Terms of the amendment')
 })
 
 test('shows only populated typed metadata and keeps compact add and edit controls', async ({ page }) => {
@@ -448,10 +462,11 @@ test('shows only populated typed metadata and keeps compact add and edit control
     created_at: 1780000100, updated_at: 1780000100, can_edit: true,
   }]
   let invoiceAmount = 125
-  await installDetailAPI(page, async ({ route, request, path }) => {
+  let finishFieldRead
+  await installDetailAPI(page, async ({ route, request, path, url }) => {
     if (path === '/api/documents/42' && request.method() === 'GET') {
-      await route.fulfill({ json: detail(42, {
-        title: 'Electricity bill',
+      const document = detail(42, {
+        title: 'Electricity bill', content: url.searchParams.get('include_content') === '0' ? '' : 'Electricity usage',
         custom_fields: [
           {
             field_id: 11, name: 'Invoice amount', data_type: 'number',
@@ -463,7 +478,11 @@ test('shows only populated typed metadata and keeps compact add and edit control
           },
         ],
         notes,
-      }) })
+      })
+      if (writes.length) {
+        expect(url.searchParams.get('include_content')).toBe('0')
+        finishFieldRead = () => route.fulfill({ json: document })
+      } else await route.fulfill({ json: document })
       return true
     }
     if (path === '/api/custom_fields/') {
@@ -526,7 +545,7 @@ test('shows only populated typed metadata and keeps compact add and edit control
   await fieldRow.getByRole('button', { name: 'Edit' }).click()
   await fieldRow.getByLabel('Invoice amount').fill('250.5')
   await fieldRow.getByRole('button', { name: 'Save' }).click()
-  await expect(fieldRow.getByText('250.5', { exact: true })).toBeVisible()
+  await expect.poll(() => !!finishFieldRead).toBe(true)
 
   await expect(page.getByRole('tab', { name: 'Notes 1' })).toBeVisible()
   const contextTabs = page.getByRole('tablist', { name: 'Document context' }).getByRole('tab')
@@ -539,6 +558,11 @@ test('shows only populated typed metadata and keeps compact add and edit control
   await expect(notesCard.getByText('Call the utility', { exact: true })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Notes 2' })).toBeVisible()
 
+  // This metadata snapshot predates the new note and has no extracted text.
+  await finishFieldRead()
+  await expect(fieldRow.getByText('250.5', { exact: true })).toBeVisible()
+  await expect(notesCard.getByText('Call the utility', { exact: true })).toBeVisible()
+  await expect(page.locator('.extracted')).toHaveText('Electricity usage')
   await expect(page.getByRole('combobox', { name: 'Folder layout' })).toHaveCount(0)
   await expect(page.getByText('Folder layout', { exact: true })).toHaveCount(0)
   expect(writes).toEqual([

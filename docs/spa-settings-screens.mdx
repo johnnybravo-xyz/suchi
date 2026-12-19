@@ -21,7 +21,9 @@ screen-owned assignment callback on Enter/click. `api.js:listAllTags` follows
 paginated tag results rather than borrowing the first-page-only Documents
 filter. Detail edits one document immediately and keeps a refused query; when
 `needs-review` is visible, a successful edit refreshes tags from the server
-because the client cannot infer classifier ownership from slugs alone. Documents
+because the client cannot infer classifier ownership from slugs alone. A refile
+reads filing labels and review tags together, without extracted text. Custom
+field and reference edits merge only the affected field. Documents
 snapshots selected IDs for one `bulk_edit add_tag`, refreshes server-backed pills,
 and retains the selection on partial/total failure. Both invalidate late UI
 updates on route or system changes. Only admins see the **Manage tags** link

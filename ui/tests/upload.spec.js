@@ -202,6 +202,72 @@ test('reports uploaded, duplicate, restored, and failed files distinctly', async
   await expect(page.getByRole('link', { name: 'Open document', exact: true })).toHaveCount(3)
 })
 
+test('checks only new and retried receipts while earlier uploads are still processing', async ({ page }) => {
+  const checks = []
+  let unavailable = true
+  await mockUpload(page, {
+    processing: () => 1,
+    upload: (route, index) => route.fulfill({ json: { id: 40 + index } }),
+  })
+  await page.route('**/api/tasks/**', route => {
+    const id = new URL(route.request().url()).searchParams.get('doc_id')
+    checks.push(id)
+    if (id === '41') return route.fulfill({ json: { results: [{ state: 'running' }] } })
+    if (unavailable) {
+      unavailable = false
+      return route.fulfill({ status: 503, json: { error: 'Offline' } })
+    }
+    return route.fulfill({ json: { results: [] } })
+  })
+  await page.route('**/api/documents/42', route => route.fulfill({ json: { id: 42, title: 'Second receipt', content: 'Paid' } }))
+  await page.goto('/#/upload')
+  await page.locator('input[type=file]').setInputFiles([file('first.png'), file('second.png')])
+  await expect(page.getByText('Could not check processing status', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Check again', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('2 uploaded · 1 ready · 1 processing')
+  await expect(page.locator('.queue-row').last()).toContainText('Second receipt')
+  expect(checks).toEqual(['41', '42', '42'])
+})
+
+test('bounds upload checks and keeps completion signals that arrive during a check', async ({ page }) => {
+  let processing = 6
+  const checks = []
+  const pending = new Map()
+  await mockUpload(page, {
+    processing: () => processing,
+    upload: (route, index) => route.fulfill({ json: { id: 40 + index } }),
+  })
+  await page.route('**/api/tasks/**', route => {
+    const id = Number(new URL(route.request().url()).searchParams.get('doc_id'))
+    checks.push(id)
+    if (processing) pending.set(id, route)
+    else return route.fulfill({ json: { results: [] } })
+  })
+  await page.route(/\/api\/documents\/4[1-6]$/, route => route.fulfill({ json: { title: 'Receipt', content: 'Paid' } }))
+  await page.clock.install()
+  await page.goto('/#/upload')
+  await expect(page.getByRole('button', { name: 'Processing · 6 left' })).toBeVisible()
+  await page.clock.pauseAt(new Date(Date.now() + 1000))
+  await page.locator('input[type=file]').setInputFiles(Array.from({ length: 6 }, (_, i) => file(`scan-${i}.png`)))
+  await expect(page.getByRole('status')).toHaveText('6 uploaded · 6 processing')
+  await expect.poll(() => checks.length).toBe(4)
+  const active = { json: { results: [{ state: 'running' }] } }
+  await pending.get(41).fulfill(active)
+  await expect.poll(() => checks.length).toBe(5)
+  await pending.get(42).fulfill(active)
+  await expect.poll(() => checks.length).toBe(6)
+  expect([...pending.keys()].sort()).toEqual([41, 42, 43, 44, 45, 46])
+
+  processing = 0
+  await page.clock.runFor(1000)
+  await expect(page.getByRole('button', { name: 'Document queue', exact: true })).toBeVisible()
+  // One in-flight check already sees completion. The others need a second pass.
+  await pending.get(43).fulfill({ json: { results: [] } })
+  for (const id of [44, 45, 46]) await pending.get(id).fulfill(active)
+  await expect(page.getByRole('status')).toHaveText('6 uploaded · 6 ready')
+  expect(checks.sort()).toEqual([41, 41, 42, 42, 43, 44, 44, 45, 45, 46, 46])
+})
+
 test('re-checks an upload only when archive status reports finished work', async ({ page }) => {
   let jobs = [{ kind: 'post-ingest', state: 'running' }]
   let taskReads = 0
@@ -284,11 +350,18 @@ for (const [holder, message] of [
       state: 'dead',
       last_error: 'jobs: terminal error; do not retry: archive_serial_number_conflict page=2 asn=4021 doc=7',
     }] } }) })
-    await page.route('**/api/documents/7', route => route.fulfill(holder))
+    const reads = []
+    await page.route(/\/api\/documents\/(7|41)(\?.*)?$/, route => {
+      const url = new URL(route.request().url())
+      reads.push([url.pathname, url.searchParams.get('include_content')])
+      if (url.pathname === '/api/documents/7') return route.fulfill(holder)
+      return route.fulfill({ json: { id: 41, title: 'Rejected scan', content: '' } })
+    })
     await page.goto('/#/upload')
     await page.locator('input[type=file]').setInputFiles(file('batch.png'))
     await expect(page.getByText('Processing needs attention', { exact: true })).toBeVisible()
     await expect(page.getByRole('alert')).toHaveText(message)
+    expect(reads).toEqual([['/api/documents/41', '0'], ['/api/documents/7', '0']])
   })
 }
 
