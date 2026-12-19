@@ -9800,6 +9800,7 @@ test('Omnibox keeps the highlighted command when matching documents arrive', asy
   const command = page.getByRole('option', { name: 'New view', exact: true })
   await expect(command).toHaveAttribute('aria-selected', 'true')
   await expect.poll(() => !!search).toBe(true)
+  expect(new URL(search.request().url()).searchParams.get('include_snippets')).toBe('0')
   await search.fulfill({ json: { count: 1, results: [{ id: 11, title: 'New view receipt' }] } })
   await expect(page.getByRole('option', { name: 'New view receipt' })).toBeVisible()
   await expect(command).toHaveAttribute('aria-selected', 'true')

@@ -24,7 +24,7 @@ func TestSearchRanksBeforeBuildingSnippets(t *testing.T) {
 	s := newChatTestServer(t)
 	query := "EXPLAIN " + searchFTSPageSQL(" WHERE d.trashed_at IS NULL", false)
 	rows, err := s.DB.Read.QueryContext(context.Background(), query,
-		bm25TitleWeight, bm25ContentWeight, "needle*", recencyBoost, float64(recencyHalfLifeS), 25, 0, "needle*")
+		bm25TitleWeight, bm25ContentWeight, "needle*", recencyBoost, float64(recencyHalfLifeS), 25, 0, true, "needle*")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,6 +82,30 @@ func TestSearchFTSPaginationKeepsStableSnippets(t *testing.T) {
 	}
 	if !strings.Contains(out.Results[0].Snippet, "<mark>needle</mark>") {
 		t.Fatalf("snippet=%q", out.Results[0].Snippet)
+	}
+}
+
+func TestSearchWithoutSnippetsKeepsRankedPages(t *testing.T) {
+	s := newChatTestServer(t)
+	seedMultilingualDocs(t, s)
+	path := "/api/search/?q=invoice&recency=off&page_size=1&include_snippets=0"
+	// The word match comes first, then the substring-only match via the next link.
+	for _, id := range []int64{5, 8} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req = req.WithContext(auth.WithPrincipal(req.Context(), adminPrincipal(1)))
+		rec := httptest.NewRecorder()
+		s.Search(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var page Envelope[SearchHit]
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		if page.Count != 2 || len(page.Results) != 1 || page.Results[0].ID != id || page.Results[0].Snippet != "" {
+			t.Fatalf("unexpected page for %s: %+v", path, page)
+		}
+		path = page.Next
 	}
 }
 

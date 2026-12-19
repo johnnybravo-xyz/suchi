@@ -64,7 +64,7 @@
 
 <style>
   dialog { width: min(960px, 96vw); height: 92dvh; max-height: 96dvh; margin: auto; padding: 0; color: var(--ink); }
-  dialog[open] { display: flex; flex-direction: column; }
+  dialog[open] { display: flex; flex-direction: column; animation: none; }
   dialog::backdrop { background: rgba(0, 0, 0, .45); }
   header, footer { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
   h3 { flex: 1; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

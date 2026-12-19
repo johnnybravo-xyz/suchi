@@ -108,6 +108,7 @@ Text results include a content snippet with `<mark>` around the matching span:
 a 20-token word-index snippet when the word index matched, otherwise a
 240-character window of the trigram highlight. Filter-only queries do not join
 FTS; they return an empty snippet and use newest-first ordering.
+The command menu requests `include_snippets=0` to skip both kinds of excerpt.
 The Search language filter works without query text. It shares the `lang:`
 predicate with Documents, saved views and Ask. Each predicate matches whole
 codes, including the equivalent three-letter spelling on older records.

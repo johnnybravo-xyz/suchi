@@ -56,6 +56,7 @@ const searchAddressJoins = ` LEFT JOIN jd_systems sys ON sys.id=d.system_id
 
 // Search — GET /api/search/?q=<terms>&page=<n>&page_size=<n>&recency=off.
 // With no text or language filter, return an empty envelope.
+// Pass include_snippets=0 to skip excerpts without changing the ranked page.
 //
 // Ranking: BM25F (title-weighted) blended with a hyperbolic
 // recency-decay boost. `?recency=off` disables the recency term for
@@ -70,12 +71,13 @@ func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireSystem(w, r, principal); !ok {
 		return
 	}
-	language, err := normalizedScopeLanguage(r.URL.Query().Get("lang"))
+	params := r.URL.Query()
+	language, err := normalizedScopeLanguage(params.Get("lang"))
 	if err != nil {
 		s.writeError(w, http.StatusBadRequest, "bad_lang", "lang must be a 2 or 3 letter language code")
 		return
 	}
-	raw := r.URL.Query().Get("q")
+	raw := params.Get("q")
 	if strings.TrimSpace(raw) == "" && language == "" {
 		s.writeJSON(w, http.StatusOK,
 			BuildEnvelope(r, 0, PageParams{Page: 1, PageSize: 25}, []SearchHit{}))
@@ -89,7 +91,7 @@ func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	versionScope := documentScope{}
-	if rawVersion := strings.TrimSpace(r.URL.Query().Get("version")); rawVersion != "" {
+	if rawVersion := strings.TrimSpace(params.Get("version")); rawVersion != "" {
 		versionScope.Version, err = parseVersionMode(rawVersion)
 		if err != nil {
 			s.writeError(w, http.StatusBadRequest, "bad_version", "version must be latest, all, or older")
@@ -153,7 +155,7 @@ func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 		queryArgs = append(queryArgs, p.PageSize, p.Offset())
 	} else {
 		boost := recencyBoost
-		if r.URL.Query().Get("recency") == "off" {
+		if params.Get("recency") == "off" {
 			boost = 0
 		}
 		trigram := queryPlan.TrigramMatch != ""
@@ -165,7 +167,8 @@ func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 		queryArgs = append(queryArgs, boost, float64(recencyHalfLifeS))
 		queryArgs = append(queryArgs, args...)
 		queryArgs = append(queryArgs, extraArgs...)
-		queryArgs = append(queryArgs, p.PageSize, p.Offset(), queryPlan.Match)
+		includeSnippets := params.Get("include_snippets") != "0"
+		queryArgs = append(queryArgs, p.PageSize, p.Offset(), includeSnippets, queryPlan.Match)
 		if trigram {
 			queryArgs = append(queryArgs, queryPlan.TrigramMatch)
 		}
@@ -188,7 +191,9 @@ func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 			s.serverErr(w, "search.scan", err)
 			return
 		}
-		hit.Snippet = closeMarks(hit.Snippet)
+		if hit.Snippet != "" {
+			hit.Snippet = closeMarks(hit.Snippet)
+		}
 		hit.JDAddress = systems.Address(hit.SystemCode, hit.JDCategoryCode)
 		if archiveNumber.Valid {
 			value := archiveNumber.Int64
@@ -216,8 +221,8 @@ func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 
 // searchFTSPageSQL ranks word-index hits (porter stems, bm25 plus recency)
 // ahead of substring-only trigram hits, then documents matched only by the
-// short-term substring check. Excerpts come from the word index when it
-// matched, else from a highlighted trigram window. A word hit's score always
+// short-term substring check. SQLite's lazy CASE skips both excerpt lookups
+// for sensitive hits and requests without snippets. A word hit's score always
 // wins, so the trigram index only scores documents the word index missed.
 func searchFTSPageSQL(whereSQL string, trigram bool) string {
 	trigramCTE, trigramJoin, trigramScore, trigramPassage := "", "", "NULL", "NULL"
@@ -249,7 +254,7 @@ func searchFTSPageSQL(whereSQL string, trigram bool) string {
 			LIMIT ? OFFSET ?
 		)
 		SELECT d.id, d.title,
-		       CASE WHEN COALESCE(d.sensitivity, '') IN ('confidential', 'restricted') THEN ''
+		       CASE WHEN NOT ? OR COALESCE(d.sensitivity, '') IN ('confidential', 'restricted') THEN ''
 		            ELSE COALESCE(
 		              (SELECT snippet(documents_fts, 1, '<mark>', '</mark>', '…', 20)
 		               FROM documents_fts WHERE documents_fts MATCH ? AND rowid = d.id),

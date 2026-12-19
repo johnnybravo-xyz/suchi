@@ -1559,6 +1559,9 @@ Metadata filters cannot expose foreign names or a document the caller cannot vie
 | `jd_category_id`, `sensitivity`                     | Single-value filters.                                                                                                            |
 | `lang`                                               | Two- or three-letter document language code. `hi` and `hin` match the same documents. Invalid values return `400 bad_lang`. |
 
+Set `include_snippets=0` to skip generating excerpts. The `snippet` field stays
+empty; matches, ranking and pagination do not change.
+
 Ranking uses title-weighted BM25 plus an optional bounded recency term.
 `recency=off` returns raw BM25 ordering. Formula, score direction, weights,
 snippet behavior, and filter-only ordering are documented in

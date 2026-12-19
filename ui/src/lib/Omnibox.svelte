@@ -116,7 +116,7 @@
         const { search } = await import('./api.js')
         if (version !== queryVersion || !scopeCurrent(scope)) return
         searchController = new AbortController()
-        const res = await search(value, { page_size: DOCUMENT_LIMIT }, searchController.signal)
+        const res = await search(value, { page_size: DOCUMENT_LIMIT, include_snippets: 0 }, searchController.signal)
         if (version === queryVersion && scopeCurrent(scope)) documentHits = res?.results || []
       } catch {
         // A partial rich query such as `field:` is still being typed.

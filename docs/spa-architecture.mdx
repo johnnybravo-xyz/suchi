@@ -136,6 +136,8 @@ This never mounts a screen or requests its data. Touch movement and data-saving
 connections skip the hover optimization. The command menu tracks the selected
 item by key, so a late result cannot change the target of Enter. Editing the
 query or closing the menu cancels its pending document search.
+The menu requests titles without excerpts (`include_snippets=0`); full Search
+still requests marked passages.
 
 ### Filing systems and request lifetimes
 
