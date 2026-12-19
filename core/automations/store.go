@@ -67,26 +67,18 @@ func ListTx(ctx context.Context, tx *sql.Tx, systemID int64) ([]Automation, erro
 		return nil, err
 	}
 
-	// Fetch triggers + actions once per automation. Small N; a JOIN would
-	// duplicate rows and complicate scanning for no wins.
+	if len(out) == 0 {
+		return nil, nil
+	}
+
+	// Index only after the slice has stopped growing so pointers stay valid.
+	byID := make(map[int64]*Automation, len(out))
 	for i := range out {
-		trs, err := listTriggers(ctx, tx, out[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		out[i].Triggers = trs
-
-		ask, err := listAsk(ctx, tx, out[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		out[i].Ask = ask
-
-		acts, err := listActions(ctx, tx, out[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		out[i].Actions = acts
+		byID[out[i].ID] = &out[i]
+	}
+	const scope = `automation_id IN (SELECT id FROM automations WHERE system_id = ?)`
+	if err := loadChildren(ctx, tx, scope, systemID, byID); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -137,13 +129,7 @@ func (s *Store) Get(ctx context.Context, systemID, id int64) (*Automation, error
 	}
 	a.Enabled = enabled == 1
 	a.Suspended = suspended == 1
-	if a.Triggers, err = listTriggers(ctx, s.DB.Read, id); err != nil {
-		return nil, err
-	}
-	if a.Ask, err = listAsk(ctx, s.DB.Read, id); err != nil {
-		return nil, err
-	}
-	if a.Actions, err = listActions(ctx, s.DB.Read, id); err != nil {
+	if err := loadChildren(ctx, s.DB.Read, `automation_id = ?`, id, map[int64]*Automation{id: &a}); err != nil {
 		return nil, err
 	}
 	return &a, nil
@@ -154,9 +140,10 @@ type rowQuery interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func listTriggers(ctx context.Context, q rowQuery, atmID int64) ([]Trigger, error) {
+// Read each child table separately to avoid multiplying triggers by actions.
+func loadChildren(ctx context.Context, q rowQuery, scope string, arg int64, byID map[int64]*Automation) error {
 	rows, err := q.QueryContext(ctx, `
-		SELECT id, type,
+		SELECT automation_id, id, type,
 		       COALESCE(filter_path, ''), COALESCE(filter_filename, ''),
 		       COALESCE(filter_mailrule_id, 0),
 		       COALESCE(filter_tag_id, 0), COALESCE(filter_corr_id, 0),
@@ -166,79 +153,83 @@ func listTriggers(ctx context.Context, q rowQuery, atmID int64) ([]Trigger, erro
 		       COALESCE(filter_email_subject, ''),
 		       COALESCE(filter_email_folder, ''),
 		       filter_email_has_attachment
-		FROM automation_triggers WHERE automation_id = ? ORDER BY id
-	`, atmID)
+		FROM automation_triggers WHERE `+scope+` ORDER BY automation_id, id
+	`, arg)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
 
-	var out []Trigger
+	var atmID int64
 	for rows.Next() {
 		var t Trigger
 		var hasAtt sql.NullInt64
-		if err := rows.Scan(&t.ID, &t.Type,
+		if err := rows.Scan(&atmID, &t.ID, &t.Type,
 			&t.FilterPath, &t.FilterFilename, &t.FilterMailRuleID,
 			&t.FilterTagID, &t.FilterCorrID, &t.FilterTitleRE,
 			&t.FilterContentRE,
 			&t.FilterEmailFrom, &t.FilterEmailSubject, &t.FilterEmailFolder,
 			&hasAtt); err != nil {
-			return nil, err
+			return err
 		}
 		if hasAtt.Valid {
 			b := hasAtt.Int64 != 0
 			t.FilterEmailHasAttachment = &b
 		}
 		t.TypeCode = TriggerToCode(t.Type)
-		out = append(out, t)
+		rule := byID[atmID]
+		rule.Triggers = append(rule.Triggers, t)
 	}
-	return out, rows.Err()
-}
+	if err := rows.Err(); err != nil {
+		return err
+	}
 
-func listAsk(ctx context.Context, q rowQuery, atmID int64) (*Ask, error) {
-	var question, answerType, choicesJSON string
-	if err := q.QueryRowContext(ctx, `
-		SELECT question, answer_type, choices
-		FROM automation_asks WHERE automation_id = ?
-	`, atmID).Scan(&question, &answerType, &choicesJSON); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	ask := &Ask{Question: question, Answer: AskAnswer{Type: answerType}}
-	if err := json.Unmarshal([]byte(choicesJSON), &ask.Answer.Choices); err != nil {
-		return nil, fmt.Errorf("decode automation ask %d: %w", atmID, err)
-	}
-	return ask, nil
-}
-
-func listActions(ctx context.Context, q rowQuery, atmID int64) ([]Action, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT id, order_index, kind, COALESCE(when_answer, ''), params_json
-		FROM automation_actions WHERE automation_id = ? ORDER BY order_index, id
-	`, atmID)
+	rows, err = q.QueryContext(ctx, `
+		SELECT automation_id, question, answer_type, choices
+		FROM automation_asks WHERE `+scope, arg)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
+	for rows.Next() {
+		var ask Ask
+		var choicesJSON string
+		if err := rows.Scan(&atmID, &ask.Question, &ask.Answer.Type, &choicesJSON); err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(choicesJSON), &ask.Answer.Choices); err != nil {
+			return fmt.Errorf("decode automation ask %d: %w", atmID, err)
+		}
+		byID[atmID].Ask = &ask
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
 
-	var out []Action
+	rows, err = q.QueryContext(ctx, `
+		SELECT automation_id, id, order_index, kind, COALESCE(when_answer, ''), params_json
+		FROM automation_actions WHERE `+scope+` ORDER BY automation_id, order_index, id
+	`, arg)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
 	for rows.Next() {
 		var a Action
 		var raw string
-		if err := rows.Scan(&a.ID, &a.OrderIndex, &a.Kind, &a.When, &raw); err != nil {
-			return nil, err
+		if err := rows.Scan(&atmID, &a.ID, &a.OrderIndex, &a.Kind, &a.When, &raw); err != nil {
+			return err
 		}
 		a.Params = map[string]any{}
 		if raw != "" {
 			if err := json.Unmarshal([]byte(raw), &a.Params); err != nil {
-				return nil, fmt.Errorf("decode automation action %d: %w", a.ID, err)
+				return fmt.Errorf("decode automation action %d: %w", a.ID, err)
 			}
 		}
-		out = append(out, a)
+		rule := byID[atmID]
+		rule.Actions = append(rule.Actions, a)
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 // Create inserts an automation + its triggers + actions in one write tx.

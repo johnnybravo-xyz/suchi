@@ -90,6 +90,7 @@ func TestListLanguagesCountsOnlyVisibleDocuments(t *testing.T) {
 	for id, languages := range map[int64]string{
 		hidden:  ",de,",
 		older:   ",hi,",
+		head:    ",en,fra,",
 		owned:   ",eng,en,",
 		granted: ",en,fra,",
 	} {
@@ -118,7 +119,7 @@ func TestListLanguagesCountsOnlyVisibleDocuments(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	want := []LanguageCount{{Code: "en", Count: 2}, {Code: "fr", Count: 1}}
+	want := []LanguageCount{{Code: "en", Count: 3}, {Code: "fr", Count: 2}}
 	if !reflect.DeepEqual(response.Languages, want) {
 		t.Fatalf("languages=%v, want %v", response.Languages, want)
 	}

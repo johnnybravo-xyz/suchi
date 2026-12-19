@@ -765,6 +765,46 @@ func TestApplyPropagatesActionFailureAndRollsBack(t *testing.T) {
 	}
 }
 
+func TestListTxKeepsChildrenWithTheirRule(t *testing.T) {
+	ctx := t.Context()
+	d, _ := setup(t, ctx)
+	tx, err := d.Write.BeginTx(ctx, nil)
+	must(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO jd_systems(id, code, name, taxonomy, created_at, updated_at)
+		VALUES (2, 'S02', 'Second', 'jd', 0, 0);
+		INSERT INTO automations(id, system_id, name, order_index, enabled, created_at, updated_at)
+		VALUES (10, 1, 'Ask', 2, 1, 0, 0), (20, 2, 'Other', 0, 1, 0, 0), (30, 1, 'Plain', 1, 0, 0, 0);
+		INSERT INTO automation_triggers(automation_id, type, filter_email_has_attachment, created_at)
+		VALUES (10, 'document_added', NULL, 0), (20, 'document_added', NULL, 0),
+		       (30, 'document_added', 0, 0), (30, 'document_added', 1, 0);
+		INSERT INTO automation_asks(automation_id, question, answer_type, choices)
+		VALUES (10, 'Keep?', 'yes_no', '[]'), (20, 'Other?', 'yes_no', '[]');
+		INSERT INTO automation_actions(automation_id, order_index, kind, when_answer, params_json, created_at)
+		VALUES (10, 2, 'assign_tags', 'no', '{"tag_ids":[2]}', 0),
+		       (20, 0, 'assign_title', NULL, '{}', 0),
+		       (10, 1, 'assign_tags', 'yes', '{"tag_ids":[1]}', 0);
+	`)
+	must(t, err)
+	rules, err := automations.ListTx(ctx, tx, 1)
+	must(t, err)
+	if len(rules) != 2 || rules[0].ID != 30 || rules[1].ID != 10 {
+		t.Fatalf("unexpected rules or order: %+v", rules)
+	}
+	plain, asked := rules[0], rules[1]
+	if plain.Ask != nil || plain.Actions != nil || len(plain.Triggers) != 2 ||
+		plain.Triggers[0].FilterEmailHasAttachment == nil || *plain.Triggers[0].FilterEmailHasAttachment ||
+		plain.Triggers[1].FilterEmailHasAttachment == nil || !*plain.Triggers[1].FilterEmailHasAttachment {
+		t.Fatalf("plain rule: %+v", plain)
+	}
+	if asked.Ask == nil || asked.Ask.Question != "Keep?" || len(asked.Triggers) != 1 ||
+		asked.Triggers[0].FilterEmailHasAttachment != nil || len(asked.Actions) != 2 ||
+		asked.Actions[0].When != "yes" || asked.Actions[1].When != "no" {
+		t.Fatalf("ask rule: %+v", asked)
+	}
+}
+
 func TestRulesAndDocumentLinksStayInTheirSystem(t *testing.T) {
 	ctx := context.Background()
 	d, log := setup(t, ctx)

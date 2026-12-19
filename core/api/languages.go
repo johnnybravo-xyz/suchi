@@ -33,11 +33,8 @@ type LanguagesResponse struct {
 // of language codes present across live documents, with a
 // per-code count. Ordered by count desc, then code asc.
 //
-// Storage format is comma-bracketed CSV per document
-// (,de,en,) so we split in Go — a JOIN-style split in SQLite
-// would need json_each on a JSON-encoded projection, adding
-// hoop-jumping for a small aggregation. At the archive sizes
-// suchi targets (< 1M docs), this is fine.
+// Parse each stored combination once. Different combinations and aliases
+// can still contribute to the same language.
 func (s *Server) ListLanguages(w http.ResponseWriter, r *http.Request) {
 	principal := s.requireAuth(w, r)
 	if principal == nil {
@@ -56,7 +53,7 @@ func (s *Server) ListLanguages(w http.ResponseWriter, r *http.Request) {
 	where += " AND " + visibility + " AND " + latest
 	args = append(args, latestArgs...)
 	rows, err := s.DB.Read.QueryContext(r.Context(),
-		"SELECT d.languages FROM documents d WHERE "+where, args...)
+		"SELECT d.languages, COUNT(*) FROM documents d WHERE "+where+" GROUP BY d.languages", args...)
 	if err != nil {
 		s.serverErr(w, "api.languages.query", err)
 		return
@@ -66,12 +63,13 @@ func (s *Server) ListLanguages(w http.ResponseWriter, r *http.Request) {
 	counts := map[string]int{}
 	for rows.Next() {
 		var stored string
-		if err := rows.Scan(&stored); err != nil {
+		var count int
+		if err := rows.Scan(&stored, &count); err != nil {
 			s.serverErr(w, "languages.scan", err)
 			return
 		}
 		for _, code := range lang.Parse(stored) {
-			counts[code]++
+			counts[code] += count
 		}
 	}
 	if err := rows.Err(); err != nil {
