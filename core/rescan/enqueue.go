@@ -5,15 +5,9 @@
 // constants (whose signature counts as "current?"), and Enqueue lands
 // one post-ingest job per matching doc into the durable outbox.
 //
-// Two callers today: the `suchi rescan` CLI (distro/cmd/suchi/) and
-// the `rescan_enqueue` approvals-engine handler (this package's own
-// handler.go). Sharing the enqueue path is why this package exists —
-// the filter surface and job-payload shape stay in one place.
-//
-// Design principle: this package doesn't import
-// core/pipeline/postingest — postingest imports us (via the handler
-// registration in main.go). Version constants come from the caller
-// as an Options field, breaking the cycle without magic.
+// CLI previews and approval proposals use the same filters and job
+// payloads as transaction-bound document actions. Callers supply pipeline
+// versions so this package need not import the processing owners.
 
 package rescan
 
@@ -36,11 +30,13 @@ import (
 // If postingest.Kind ever changes, this constant must move with it.
 const PostIngestKind = "post-ingest"
 
-// runnableDocumentWhere is shared by automatic proposal counting and the
-// approval handler's eventual selection. Encrypted PDFs cannot advance their
-// pipeline versions until a password is supplied, so proposing them creates a
-// rescan loop with no possible successful outcome.
-const runnableDocumentWhere = `COALESCE(d.encryption_state, '') != 'encrypted'`
+// Recheck the same exclusions when an approved rescan selects its work.
+// A document can have been queued or stopped since the proposal was created.
+const runnableDocumentWhere = `COALESCE(d.encryption_state, '') != 'encrypted' AND NOT EXISTS (
+	SELECT 1 FROM jobs j
+	WHERE j.doc_id = d.id AND j.kind = 'post-ingest'
+	  AND j.state IN ('pending', 'running', 'dead')
+)`
 
 // Options is the filter + version snapshot passed by callers.
 // Every filter field is optional; the empty Options selects every
@@ -63,8 +59,8 @@ type Options struct {
 	// upgrade proposals set this to 1 so enabling the classifier does not
 	// reinterpret never-classified documents as stale results.
 	MinimumVersion int
-	// OnlyRunnable excludes documents parked behind an operator action such as
-	// PDF decryption. Automatic proposals set this; explicit CLI rescans do not.
+	// OnlyRunnable excludes locked documents and unfinished post-ingest jobs
+	// from automatic proposals. Explicit rescans do not set this.
 	OnlyRunnable bool
 
 	// OCRLanguages overrides the archive languages for this rescan only.
@@ -127,7 +123,7 @@ func selectRows(ctx context.Context, q systems.Queryer, opts Options) ([]Row, er
 	rows, err := q.QueryContext(ctx, `
 		SELECT d.id, COALESCE(d.original_blob, ''), COALESCE(d.original_size, 0),
 		       COALESCE(d.mime_type, ''),
-		       CASE WHEN COALESCE(d.content, '') = '' THEN 0 ELSE 1 END
+		       COALESCE(octet_length(d.content), 0) > 0
 		FROM documents d
 		WHERE d.trashed_at IS NULL`+where+`
 		ORDER BY d.id`, args...)
@@ -140,11 +136,9 @@ func selectRows(ctx context.Context, q systems.Queryer, opts Options) ([]Row, er
 	var matched int64
 	for rows.Next() {
 		var r Row
-		var hasContent int
-		if err := rows.Scan(&r.ID, &r.SHA256, &r.Size, &r.MIME, &hasContent); err != nil {
+		if err := rows.Scan(&r.ID, &r.SHA256, &r.Size, &r.MIME, &r.HasContent); err != nil {
 			return nil, err
 		}
-		r.HasContent = hasContent == 1
 		if opts.SampleSize <= 0 {
 			out = append(out, r)
 			continue
@@ -172,28 +166,22 @@ func selectRows(ctx context.Context, q systems.Queryer, opts Options) ([]Row, er
 	return out, nil
 }
 
-// Enqueue selects the doc set and lands one post-ingest job per row
-// in the durable outbox. Batched at 200/tx so a crash mid-run leaves
-// a consistent state — jobs resume from where the last commit
-// landed, matching the outbox invariants a fresh upload relies on.
-//
-// Returns the number of jobs enqueued.
+// Enqueue selects matching documents and queues one post-ingest job per row.
 func Enqueue(ctx context.Context, d *db.DB, opts Options) (int, error) {
 	picks, err := Select(ctx, d, opts)
 	if err != nil {
 		return 0, err
 	}
-	if len(picks) == 0 {
-		return 0, nil
-	}
+	return EnqueueSelected(ctx, d, opts, picks)
+}
+
+// EnqueueSelected queues the exact rows returned by Select with opts, without
+// drawing another sample. On failure the count includes only committed batches.
+func EnqueueSelected(ctx context.Context, d *db.DB, opts Options, picks []Row) (int, error) {
 	const batchSize = 200
 	enqueued := 0
 	for i := 0; i < len(picks); i += batchSize {
-		end := i + batchSize
-		if end > len(picks) {
-			end = len(picks)
-		}
-		batch := picks[i:end]
+		batch := picks[i:min(i+batchSize, len(picks))]
 		if err := d.WriteTx(ctx, func(tx *sql.Tx) error {
 			return enqueueRows(ctx, tx, opts, batch)
 		}); err != nil {
@@ -292,7 +280,7 @@ func buildFilters(opts Options) (string, []any) {
 			WHERE j.doc_id = d.id AND j.kind = 'post-ingest' AND j.state = 'dead')`)
 	}
 	if opts.OnlyNoOCR {
-		b.WriteString(" AND COALESCE(d.content, '') = ''")
+		b.WriteString(" AND COALESCE(octet_length(d.content), 0) = 0")
 	}
 	return b.String(), args
 }
@@ -379,11 +367,5 @@ func proposalWhere(systemID int64, kind string, current int) (string, []any, err
 	if kind == "llm" {
 		where += ` AND d.pipeline_version_llm >= 1`
 	}
-	where += ` AND ` + runnableDocumentWhere + ` AND NOT EXISTS (
-		SELECT 1 FROM jobs j
-		 WHERE j.doc_id = d.id
-		   AND j.kind = 'post-ingest'
-		   AND j.state IN ('pending', 'running', 'dead')
-	)`
-	return where, args, nil
+	return where + ` AND ` + runnableDocumentWhere, args, nil
 }

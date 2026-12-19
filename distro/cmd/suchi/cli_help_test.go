@@ -10,6 +10,14 @@ import (
 	"testing"
 )
 
+func TestRefileRejectsUnintendedAllOwnerSelection(t *testing.T) {
+	for _, args := range [][]string{{"--owner-id", "-1"}, {"5"}, {"extra", "--owner-id", "5"}} {
+		if code := runRefile(args); code != 2 {
+			t.Errorf("refile %v: exit %d, want usage error", args, code)
+		}
+	}
+}
+
 func TestCLIHelpCommandsExitZero(t *testing.T) {
 	if os.Getenv("SUCHI_HELP_HELPER") == "1" {
 		for i, arg := range os.Args {

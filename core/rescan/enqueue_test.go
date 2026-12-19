@@ -204,13 +204,14 @@ func TestCountProposalStale_ExcludesDocumentsAlreadyNeedingProcessing(t *testing
 	ctx := context.Background()
 	d, owner := setupDB(t)
 	queued := seedDoc(t, ctx, d, owner, "sha-queued", 0)
+	running := seedDoc(t, ctx, d, owner, "sha-running", 0)
 	failed := seedDoc(t, ctx, d, owner, "sha-failed", 0)
-	seedDoc(t, ctx, d, owner, "sha-stale", 0)
+	stale := seedDoc(t, ctx, d, owner, "sha-stale", 0)
 
 	for _, job := range []struct {
 		docID int64
 		state string
-	}{{queued, "pending"}, {failed, "dead"}} {
+	}{{queued, "pending"}, {running, "running"}, {failed, "dead"}} {
 		if _, err := d.Write.ExecContext(ctx, `
 			INSERT INTO jobs(system_id, kind, doc_id, state, next_run_at, created_at, updated_at)
 			VALUES (1, 'post-ingest', ?, ?, 0, 0, 0)
@@ -225,6 +226,19 @@ func TestCountProposalStale_ExcludesDocumentsAlreadyNeedingProcessing(t *testing
 	}
 	if got != 1 {
 		t.Fatalf("proposal stale count = %d, want 1", got)
+	}
+
+	run := approvals.Run{SystemID: 1, Vars: map[string]any{"kind": "ocr", "current_version": 1}}
+	h := rescan.NewHandler(d)
+	for _, want := range []int{1, 0} {
+		result, err := h.Handle(ctx, run, approvals.State{}, "")
+		if err != nil || result.Event != "success" || result.Vars["enqueued"] != want {
+			t.Fatalf("handler result=%+v err=%v, want %d newly queued", result, err, want)
+		}
+	}
+	var count int
+	if err := d.Read.QueryRow(`SELECT COUNT(*) FROM jobs WHERE doc_id=? AND state='pending'`, stale).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("pending jobs for stale document=%d err=%v, want 1", count, err)
 	}
 }
 
@@ -279,6 +293,32 @@ func TestEnqueue_StaleOCR(t *testing.T) {
 	}
 	if jobCount != 2 {
 		t.Fatalf("jobs table: got %d rows, want 2", jobCount)
+	}
+}
+
+func TestEnqueueSelectedCountsOnlyCommittedBatches(t *testing.T) {
+	ctx := t.Context()
+	d, owner := setupDB(t)
+	ids := seedDocs(t, ctx, d, owner, "batch", 202)
+	opts := rescan.Options{SystemID: 1}
+	picks, err := rescan.Select(ctx, d, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second batch must roll back even its valid first row.
+	if _, err := d.ExecWrite(ctx, `DELETE FROM documents WHERE id=?`, ids[201]); err != nil {
+		t.Fatal(err)
+	}
+	n, err := rescan.EnqueueSelected(ctx, d, opts, picks)
+	if err == nil || n != 200 {
+		t.Fatalf("committed %d jobs, err=%v; want 200 and a batch failure", n, err)
+	}
+	var count int
+	if err := d.Read.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind='post-ingest'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != n {
+		t.Fatalf("reported %d committed jobs but stored %d", n, count)
 	}
 }
 

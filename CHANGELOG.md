@@ -16,6 +16,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- **CLI:** `suchi rescan` now requires a filter or `--all`. The preview and
+  queued jobs use the same random sample. `suchi refile` rejects negative
+  owner IDs and stray arguments, and exits nonzero on partial failure.
 - Long documents open without downloading all their extracted text. Search
   still opens the matching passage. **Versions** and **Linked documents** show
   counts before you open their lists.

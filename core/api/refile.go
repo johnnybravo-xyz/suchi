@@ -40,6 +40,10 @@ func (s *Server) Refile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if body.OwnerID < 0 {
+		s.writeError(w, http.StatusBadRequest, "bad_owner_id", "owner_id must be nonnegative")
+		return
+	}
 	stats, err := refile.All(r.Context(), s.DB, s.Actions, s.Log, refile.Options{
 		SystemID:        systemID,
 		ActorID:         p.UserID,

@@ -26,32 +26,53 @@ import (
 	llmclassifier "github.com/johnnybravo-xyz/suchi/plugins/llm-classifier"
 )
 
-// rescanConfirmThreshold is the count above which rescan prompts the
-// operator to confirm. Below this we just run — small selections are
-// probably intentional. Above, ask once so a stray filter doesn't
-// silently kick off an hours-long OCR run.
+// Prompt at this many documents unless the operator passed --yes.
 const rescanConfirmThreshold = 100
 
 func runRescan(args []string) int {
 	fs := flag.NewFlagSet("suchi rescan", flag.ContinueOnError)
 	var (
+		all           = fs.Bool("all", false, "rescan every live document in the selected system instead of using filters")
 		stale         = fs.String("stale", "", "target docs whose pipeline_version_<kind> < current; kind: ocr | llm | content")
 		jdCategory    = fs.Int64("jd", 0, "restrict to a single JD category id")
 		tag           = fs.String("tag", "", "restrict to docs carrying this tag (by name)")
-		correspondent = fs.String("correspondent", "", "restrict to docs whose primary correspondent is this (by name)")
+		correspondent = fs.String("correspondent", "", "restrict to docs linked to this correspondent (by name)")
 		olderThan     = fs.Duration("older-than", 0, "restrict to docs created before now-DURATION (e.g. 720h for 30d)")
 		newerThan     = fs.Duration("newer-than", 0, "restrict to docs created after now-DURATION")
-		onlyFailed    = fs.Bool("only-failed", false, "restrict to docs whose last post-ingest job hit state='dead'")
-		onlyNoOCR     = fs.Bool("only-no-ocr", false, "restrict to docs with empty content (never OCR'd or OCR silently failed)")
+		onlyFailed    = fs.Bool("only-failed", false, "restrict to docs with a dead post-ingest job")
+		onlyNoOCR     = fs.Bool("only-no-ocr", false, "restrict to docs with no extracted text")
 		sample        = fs.Int("sample", 0, "randomize + cap to N docs from the matching set (for testing)")
 
 		dryRun     = fs.Bool("dry-run", false, "print the affected count + a sample of IDs, then stop — no enqueues")
 		estimate   = fs.Bool("estimate", false, "in addition to the count, print rough wall-clock + LLM-cost estimates")
-		yes        = fs.Bool("yes", false, fmt.Sprintf("skip the confirmation prompt when the affected count exceeds %d", rescanConfirmThreshold))
+		yes        = fs.Bool("yes", false, fmt.Sprintf("skip confirmation for %d or more documents", rescanConfirmThreshold))
 		systemCode = fs.String("system", "", "system code (default: original archive)")
 	)
 	if err := fs.Parse(args); err != nil {
 		return flagParseExit(err)
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "rescan: expected flags, not positional arguments")
+		return 2
+	}
+	// An explicit zero or empty value must not silently drop a filter.
+	var invalid string
+	fs.Visit(func(f *flag.Flag) {
+		if strings.TrimSpace(f.Value.String()) == "" ||
+			f.Name == "jd" && *jdCategory <= 0 || f.Name == "sample" && *sample <= 0 ||
+			f.Name == "older-than" && *olderThan <= 0 || f.Name == "newer-than" && *newerThan <= 0 {
+			invalid = f.Name
+		}
+	})
+	if invalid != "" {
+		fmt.Fprintf(os.Stderr, "rescan: invalid --%s; provide a nonempty value or a positive number or duration\n", invalid)
+		return 2
+	}
+	filtered := *stale != "" || *jdCategory > 0 || *tag != "" || *correspondent != "" ||
+		*olderThan > 0 || *newerThan > 0 || *onlyFailed || *onlyNoOCR || *sample > 0
+	if *all == filtered {
+		fmt.Fprintln(os.Stderr, "rescan: specify one or more document filters or --all, not both")
+		return 2
 	}
 
 	opts := rescan.Options{
@@ -147,16 +168,13 @@ func runRescan(args []string) int {
 		}
 	}
 
-	// Delegate to the shared helper. It re-runs Select internally so
-	// the sample-shuffle we did above for preview doesn't
-	// double-shuffle; we discard `picks` for the enqueue path. Small
-	// cost (one extra query) for a single source of truth.
-	enqueued, err := rescan.Enqueue(ctx, d, opts)
+	// The archive lock covers both the preview and the write.
+	enqueued, err := rescan.EnqueueSelected(ctx, d, opts, picks)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "enqueue: %v\n", err)
+		fmt.Fprintf(os.Stderr, "rescan: enqueued %d of %d jobs before failure: %v\n", enqueued, count, err)
 		return 1
 	}
-	fmt.Printf("rescan: enqueued %d post-ingest jobs. run `suchi serve` (or the current one will pick them up) to process.\n", enqueued)
+	fmt.Printf("rescan: enqueued %d post-ingest jobs. Start `suchi serve` to process them.\n", enqueued)
 	return 0
 }
 

@@ -73,10 +73,13 @@ The response reports work attempted, not a transactional archive-wide commit:
 }
 ```
 
-Failures on one document are counted and logged while the sweep continues.
-Render work runs asynchronously through the durable queue.
+Check `errors` for failed render requests. An automation error or loss of
+administrator access stops the API sweep. Already queued work remains queued.
 
 ## CLI
+
+Stop `suchi serve` first. The CLI needs exclusive access to the archive.
+To keep the server online, use the [admin API](#admin-api) instead.
 
 ```sh
 suchi refile
@@ -89,9 +92,8 @@ suchi refile --system S02 --skip-automations
 Omitting `--system` (or the API query) selects original system 1; it never sweeps
 all systems. API administration still requires an active session administrator.
 
-The CLI opens the same database directly. It can run while `suchi serve` is
-active: document IDs are snapshotted at the start, and uploads arriving later
-use the current automations and render configuration through normal ingest.
+Restart `suchi serve` to process queued jobs. The CLI logs individual failures,
+continues the sweep and exits nonzero if any document failed.
 
 ## Operational notes
 

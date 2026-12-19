@@ -12,6 +12,22 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 )
 
+func TestRefileRejectsNegativeOwnerInsteadOfRefilingEveryone(t *testing.T) {
+	s := newBulkServer(t)
+	seedStatsDoc(t, s.DB, 1, "refile-sha", "Keep filing", seedStatsJDInbox(t, s.DB), false, 0)
+	r := httptest.NewRequest(http.MethodPost, "/api/admin/refile",
+		strings.NewReader(`{"skip_automations":true,"owner_id":-1}`))
+	w := httptest.NewRecorder()
+	s.Refile(w, r.WithContext(auth.WithPrincipal(r.Context(), adminPrincipal(1))))
+	var jobs int
+	if err := s.DB.Read.QueryRow(`SELECT count(*) FROM jobs WHERE kind='render'`).Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusBadRequest || jobs != 0 {
+		t.Fatalf("negative owner: status=%d render jobs=%d", w.Code, jobs)
+	}
+}
+
 func TestRefileHonorsChunkedOptions(t *testing.T) {
 	s := newBulkServer(t)
 	seedStatsDoc(t, s.DB, 1, "refile-sha", "Keep filing", seedStatsJDInbox(t, s.DB), false, 0)

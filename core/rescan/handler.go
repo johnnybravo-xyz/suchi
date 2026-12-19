@@ -94,7 +94,8 @@ func (h Handler) Handle(ctx context.Context, run approvals.Run, state approvals.
 		return approvals.HandlerResult{
 			Event: "fail",
 			Vars: map[string]any{
-				"error": fmt.Sprintf("rescan enqueue: %v", err),
+				"error":    fmt.Sprintf("rescan enqueue: %v", err),
+				"enqueued": enqueued,
 			},
 		}, nil
 	}

@@ -1,16 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// `suchi refile` — the operator-side kick that says "I changed the
-// preset / template / automations, now make it stick." Iterates every live
-// doc, re-runs document-added automations, enqueues a
-// render/move job so the rendered-view symlinks converge on the
-// current storage-path template.
-//
-// Safe to run against a live server. Uploads that arrive mid-sweep
-// use the normal postingest chain and land under the new tree
-// automatically (see core/refile/refile.go's concurrency invariants).
-//
-// Selling point: "you can always come back to change this."
+// The CLI needs the archive lock. Use the admin API to refile while serving.
 
 package main
 
@@ -39,6 +29,10 @@ func runRefile(args []string) int {
 	)
 	if err := fs.Parse(args); err != nil {
 		return flagParseExit(err)
+	}
+	if fs.NArg() != 0 || *ownerID < 0 {
+		fmt.Fprintln(os.Stderr, "refile: expected flags only; --owner-id must be nonnegative")
+		return 2
 	}
 
 	cfg, err := config.Load()
@@ -89,7 +83,10 @@ func runRefile(args []string) int {
 		stats.DocsScanned, stats.AutomationsApplied, stats.RenderEnqueued,
 		stats.Errors, stats.Elapsed)
 	if stats.RenderEnqueued > 0 {
-		fmt.Println("note: render jobs are enqueued; a running suchi serve will process them, or the next boot will pick them up.")
+		fmt.Println("start suchi serve to process the queued render jobs.")
+	}
+	if stats.Errors > 0 {
+		return 1
 	}
 	return 0
 }

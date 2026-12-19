@@ -67,9 +67,9 @@ application mode does not create a proposal. New ingests and explicitly requeste
 rescans use the current mode and thresholds. Startup and settings saves never
 bulk-accept pending suggestions; rescans preserve accepted/rejected date history.
 
-Password-protected PDFs waiting for decryption are also excluded. A rescan
-cannot advance them while the password gate is closed; supplying a password
-already re-enqueues the document through the current pipeline.
+Both the proposal and the approved rescan skip password-locked PDFs and
+documents with a pending, running or failed `post-ingest` job. Supplying a
+password queues the document. For a stopped job, use **Processing issues**.
 
 The proposal in **Approvals** names the improved processing step and matching
 document count, without displaying internal revision numbers. Its actions are:
@@ -108,7 +108,7 @@ regenerate their archive and indexed text from the immutable original. Upgrading
 alone does not repair previously processed images.
 
 For an ordinary rescan, open a document or select several in **Documents**
-and choose **Rescan**. With a single OCR language, processing starts immediately.
+and choose **Rescan**. With a single OCR language, the job is queued immediately.
 If prompted, keep **Use archive settings** and choose **Start rescan** to use
 the current OCR languages when each job runs. **Choose languages** applies an
 [ordered language selection](/formats#select-languages-and-reprocess-documents)
@@ -116,12 +116,14 @@ to this rescan and its retries, including pages split into new PDFs. It does
 not change archive settings, pipeline revisions, or future rescans. Automatic
 proposals and CLI rescans continue to use archive settings.
 
-The CLI provides narrower filters and dry runs:
+Stop the server before using the [CLI](/cli) and start it again to process
+queued jobs. Choose a filter or use `--all` for every live document in the
+selected system. `--estimate` still queues work unless paired with `--dry-run`.
 
 ```sh
 suchi rescan --stale llm --dry-run
 suchi rescan --stale llm --jd 20 --sample 5 --yes
-suchi rescan --stale ocr --estimate
+suchi rescan --stale ocr --dry-run --estimate
 ```
 
 Unlike automatic LLM upgrade proposals, `--stale llm` includes version-zero
@@ -133,7 +135,9 @@ decision.
 Exhausted or terminal jobs appear in the **Processing issues** tab of **Approvals**.
 Correct the underlying problem, then choose **Retry** to run the same processing
 step again. Choose **Dismiss** when the failure was expected or no longer needs
-attention. Raw job names and error text are available under **Technical details**.
+attention. **Pause queue** also holds retries of reading and classification
+until an administrator resumes the queue. Restarting the server does not spend
+a retry on interrupted work. Raw job names and errors appear under **Technical details**.
 Both actions are administrator-only and audited; dismissing a processing issue
 does not delete its document.
 

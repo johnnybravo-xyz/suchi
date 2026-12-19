@@ -282,7 +282,8 @@ not failed or unprocessed documents. Automatic upgrade proposals exclude
 version-zero documents, while an explicit selected or CLI rescan may include
 them.
 
-For version-driven command-line rescans:
+For a version-driven [CLI rescan](/cli#suchi-rescan-flags), stop the server,
+preview the selection, then queue it and restart the server:
 
 ```sh
 suchi rescan --stale llm --dry-run
