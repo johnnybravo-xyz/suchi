@@ -9955,19 +9955,32 @@ test('keeps Coming up in place with one line when the next 30 days are empty', a
 test('Omnibox cancels pending document searches on edits and dismissal', async ({ page }) => {
   await mockAPI(page)
   const pending = []
+  const views = []
   await page.route('**/api/search/?*', route => { pending.push(route) })
-  await page.goto('/#/dashboard')
+  await page.route('**/api/saved_views/?*', route => { views.push(route.request()) })
+  await page.goto('/#/documents')
   const field = page.getByRole('searchbox', { name: 'Search or run a command' })
+  await field.focus()
+  await field.fill('   ')
+  await expect(page.getByRole('listbox')).toBeVisible()
+  await paintSettled(page)
+  expect(views).toHaveLength(0)
+  await field.fill('r')
+  await expect.poll(() => views.length).toBe(1)
   await field.fill('rent')
   await expect.poll(() => pending.length).toBe(1)
   const canceled = page.waitForEvent('requestfailed', r => r === pending[0].request())
   await field.fill('receipt')
   await canceled
   await expect.poll(() => pending.length).toBe(2)
+  expect(views).toHaveLength(1)
   const dismissed = page.waitForEvent('requestfailed', r => r === pending[1].request())
+  const viewsDismissed = page.waitForEvent('requestfailed', r => r === views[0])
   await field.press('Escape')
-  await dismissed
+  await Promise.all([dismissed, viewsDismissed])
   await expect(page.getByRole('listbox')).toHaveCount(0)
+  await field.fill('bills')
+  await expect.poll(() => views.length).toBe(2)
 })
 
 test('Omnibox keeps the highlighted command when matching documents arrive', async ({ page }) => {

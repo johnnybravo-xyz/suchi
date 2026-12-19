@@ -381,7 +381,7 @@
   function openUpload(files = []) {
     if (!session.user || !scopeReady) return
     uploadFiles = files
-    go(filingHref('#/upload'))
+    go('#/upload')
   }
 
   function onKey(e) {
@@ -612,12 +612,12 @@
     { label: session.theme === 'dark' ? translate("app.switchToLightTheme") : translate("app.switchToDarkTheme"),
       ico: session.theme === 'dark' ? 'sun' : 'moon',
       run: () => setTheme(session.theme === 'dark' ? 'light' : 'dark') },
-    { label: translate("app.newView"), ico: 'plus', href: filingHref('#/views?new=1') },
+    { label: translate("app.newView"), ico: 'plus', href: '#/views?new=1' },
     { label: translate("app.keyboardShortcuts"), ico: 'help', run: () => (shortcutsOpen = true) },
-    ...(demoVisitor ? [] : [{ label: translate("app.pairAPhone"), ico: 'link', href: filingHref('#/settings?pair=1') }]),
-    ...(session.user?.role === 'admin'
-      ? [{ label: translate("app.addAMailbox"), ico: 'mail', href: filingHref('#/settings?tab=archive&section=mail') }]
-      : hasCapability(session.user, 'mailboxes') ? [{ label: translate("app.addAMailbox"), ico: 'mail', href: filingHref('#/settings') }] : []),
+    ...(demoVisitor ? [] : [{ label: translate("app.pairAPhone"), ico: 'link', href: '#/settings?pair=1' }]),
+    ...(session.user?.role === 'admin' || hasCapability(session.user, 'mailboxes')
+      ? [{ label: translate("app.addAMailbox"), ico: 'mail',
+          href: session.user.role === 'admin' ? '#/settings?tab=archive&section=mail' : '#/settings' }] : []),
     { label: translate("app.signOut"), ico: 'out', run: handleSignOut },
   ])
 </script>

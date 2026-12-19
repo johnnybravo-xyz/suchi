@@ -6,7 +6,7 @@
   import { go } from './router.svelte.js'
   import { resolveAddress } from './api-core.js'
   import { isCanonicalFilingAddress, resolvedFilingAddressHash } from './filing-address.js'
-  import { captureScope, scopeCurrent, scopedHash, systems } from './systems.svelte.js'
+  import { captureScope, scopeCurrent, systems } from './systems.svelte.js'
   import { session } from './session.svelte.js'
   import { recentDocuments } from './recentDocuments.js'
   import Icon from './Icon.svelte'
@@ -28,7 +28,8 @@
   const SEARCH_DELAY = 200
   let documentHits = $state([])
   let recent = $state([])
-  let views = $state(null)              // [{ id, name, href }] once loaded
+  let views = $state.raw([])
+  let viewsController
   let settings = $state.raw([])
   let searchTimer
   let searchController
@@ -39,31 +40,26 @@
     searchController?.abort()
     searchController = undefined
   }
-  onDestroy(cancelSearch)
+  onDestroy(close)
 
   const query = $derived(q.trim())
   const needle = $derived(query.toLowerCase())
-  function matches(label) {
-    return label.toLowerCase().includes(needle)
-  }
 
   const documentRows = $derived((query ? documentHits : recent).map(doc => ({
-    key: `doc-${doc.id}`, ico: 'docs', href: scopedHash(`#/doc/${doc.id}`),
+    key: `doc-${doc.id}`, ico: 'docs', href: `#/doc/${doc.id}`,
     label: doc.title || translate("omnibox.documentValue", { id: doc.id }),
   })))
-  const viewRows = $derived(query ? (views || []).filter(view => matches(view.name)).slice(0, 3)
-    .map(view => ({ key: `view-${view.id}`, ico: 'eye', href: view.href, label: view.name })) : [])
-  const commandRows = $derived(commands.filter(c => matches(c.label)).slice(0, 6)
-    .map((c, i) => ({ key: `cmd-${i}`, ico: c.ico, run: c.run, href: c.href, label: c.label })))
-  const pageRows = $derived([...pages, ...settings].filter(p => matches(p.label)).slice(0, query ? 3 : 5)
-    .map(p => ({ key: `page-${p.href}`, ico: p.ico || p.icon, href: p.href, label: p.label })))
+  function matching(rows, limit) {
+    return rows.filter(row => row.label.toLowerCase().includes(needle)).slice(0, limit)
+  }
 
   // Keyboard order is the rendered order: one flat list across the groups.
   const groups = $derived([
     { label: query ? translate("omnibox.documents") : translate("omnibox.recent"), rows: documentRows },
-    { label: translate("omnibox.views"), rows: viewRows },
-    { label: translate("omnibox.commands"), rows: commandRows },
-    { label: translate("omnibox.pages"), rows: pageRows },
+    { label: translate("omnibox.views"), rows: query ? matching(views, 3) : [] },
+    { label: translate("omnibox.commands"), rows: matching(commands, 6).map((c, i) => ({ key: `cmd-${i}`, ...c })) },
+    { label: translate("omnibox.pages"), rows: matching([...pages, ...settings], query ? 3 : 5)
+      .map(p => ({ key: `page-${p.href}`, ico: p.ico || p.icon, href: p.href, label: p.label })) },
   ].filter(group => group.rows.length))
   const items = $derived(groups.flatMap(group => group.rows))
   // Results can arrive above a command the user already chose.
@@ -76,7 +72,6 @@
     if (open) return
     open = true
     recent = session.user ? recentDocuments(session.user.user_id, systems.code).slice(0, DOCUMENT_LIMIT) : []
-    if (!views) void loadViews()
     if (session.user?.role === 'admin' && !settings.length) {
       import('./configuration.js').then(({ ARCHIVE_SETTINGS_ITEMS }) => {
         // Automations already has a direct link in the main navigation.
@@ -85,19 +80,21 @@
     }
   }
 
-  async function loadViews() {
-    const scope = captureScope()
+  // The menu is keyed by filing scope. Closing or unmounting it aborts
+  // both the pending import's follow-up and any in-flight request.
+  async function loadViews(signal) {
     try {
       const [{ listSavedViews }, { savedViewHash }] = await Promise.all([
         import('./api.js'), import('./documentFilters.js'),
       ])
-      const res = await listSavedViews({ include: 'shared' })
-      if (!open || !scopeCurrent(scope)) return
-      views = (res?.results || res || []).map(view => ({
-        id: view.id, name: view.name, href: scopedHash(savedViewHash(view)),
+      if (signal.aborted) return
+      const { results } = await listSavedViews({ include: 'shared' }, signal)
+      if (signal.aborted) return
+      views = results.map(view => ({
+        key: `view-${view.id}`, ico: 'eye', label: view.name, run: () => go(savedViewHash(view)),
       }))
     } catch {
-      views = []
+      // Saved views are optional; try again on the next opening.
     }
   }
 
@@ -109,15 +106,19 @@
     documentHits = []
     const version = queryVersion
     const value = event.currentTarget.value.trim()
-    if (event.isComposing || value.length < 2) return
-    const scope = captureScope()
+    if (event.isComposing || !value) return
+    if (!viewsController) {
+      viewsController = new AbortController()
+      void loadViews(viewsController.signal)
+    }
+    if (value.length < 2) return
     searchTimer = setTimeout(async () => {
       try {
         const { search } = await import('./api.js')
-        if (version !== queryVersion || !scopeCurrent(scope)) return
+        if (version !== queryVersion) return
         searchController = new AbortController()
         const res = await search(value, { page_size: DOCUMENT_LIMIT, include_snippets: 0 }, searchController.signal)
-        if (version === queryVersion && scopeCurrent(scope)) documentHits = res?.results || []
+        if (version === queryVersion) documentHits = res?.results || []
       } catch {
         // A partial rich query such as `field:` is still being typed.
       }
@@ -152,7 +153,9 @@
   }
   function close() {
     cancelSearch()
-    open = false; selected = null; q = ''; error = ''; documentHits = []; views = null; input?.blur()
+    viewsController?.abort()
+    viewsController = undefined
+    open = false; selected = null; q = ''; error = ''; documentHits = []; views = []; input?.blur()
   }
   function restoreFocusWithoutMenu() {
     input?.focus()
