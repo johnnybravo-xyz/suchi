@@ -2205,10 +2205,11 @@ complete backup or their portable owner.
 
 ### `GET /api/stats/`
 
-Dashboard counters in one round-trip. Replaces four `page_size=1` list
-probes plus two task lists — same numbers, one query. Every count is
-visibility-scoped per principal via the same WHERE fragment the list
-endpoints use.
+Dashboard counters in one request. `documents_total`, `inbox_count` and
+`ingested_7d` count the newest live version you can read, just like Documents.
+Trash and processing counts include older versions. `trash_count` matches
+Trash: members see only their own documents, administrators see all trashed
+documents in the selected filing system.
 
 Scope: **`documents:read`**.
 
@@ -2226,7 +2227,9 @@ Scope: **`documents:read`**.
   "mailbox_errors": 1,
   "ingested_7d": 57,
   "processing_reading": 12,
-  "processing_classifying": 3
+  "processing_classifying": 3,
+  "processing_paused": false,
+  "processing_attention": false
 }
 ```
 
@@ -2237,8 +2240,8 @@ code in the browser's `#/documents?jd=49&system=S01` route after introduction.
 `pending_approvals` is scoped to the member's assignee or all open work in that
 system for admins. `mailbox_errors` counts enabled mailboxes with a current error:
 admins see the selected system, capable members see only their own, and other
-members see `0`. `ingested_7d` counts live documents created in the last 7 days —
-useful for a sparkline; not a filing-date metric.
+members see `0`. `ingested_7d` uses the last seven days of creation timestamps,
+not filing dates.
 `processing_reading` counts visible live documents whose extraction or OCR
 (`post-ingest`) is pending or running, including retries; `processing_classifying`
 counts those waiting on the optional model step (`post-classify`) but not

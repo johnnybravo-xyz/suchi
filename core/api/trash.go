@@ -13,6 +13,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/jd/systems"
 	"github.com/johnnybravo-xyz/suchi/core/logx"
 	"github.com/johnnybravo-xyz/suchi/core/trash"
+	pluginapi "github.com/johnnybravo-xyz/suchi/plugin-api"
 )
 
 // TrashRow is the compact projection used by the Trash interface.
@@ -30,6 +31,14 @@ type TrashRow struct {
 	ArchiveSerialNumber *int64 `json:"archive_serial_number,omitempty"`
 }
 
+func trashWhere(systemID int64, p *pluginapi.Principal) (string, []any) {
+	where := "d.trashed_at IS NOT NULL AND d.system_id = ?"
+	if p.Role == "admin" {
+		return where, []any{systemID}
+	}
+	return where + " AND d.owner_id = ?", []any{systemID, p.UserID}
+}
+
 // ListTrash returns the caller's recoverable documents. Members see their own
 // Trash; admins see all Trash in the selected filing system. Retention is
 // fixed, so the oldest trashed document is the next to be deleted and comes
@@ -44,12 +53,7 @@ func (s *Server) ListTrash(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	where := "d.trashed_at IS NOT NULL AND d.system_id = ?"
-	args := []any{systemID}
-	if p.Role != "admin" {
-		where += " AND d.owner_id = ?"
-		args = append(args, p.UserID)
-	}
+	where, args := trashWhere(systemID, p)
 
 	var total int
 	if err := s.DB.Read.QueryRowContext(r.Context(),

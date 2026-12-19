@@ -53,6 +53,8 @@ Notable user-visible changes to Suchi are recorded here.
   If it can't load, you can retry instead of seeing an empty list.
 - **Recent** updates when you rename an open document or make it confidential.
   API responses now default to `no-store` without disabling thumbnail revalidation.
+- Dashboard and Inbox totals match Documents, even when a file has several
+  versions. Older versions still appear in the queue while processing.
 - **Coming up** counts deadlines even when many unrelated dates come first.
   Calendar and Views can open shared views beyond the first page. Dates
   without a known day no longer highlight an exact day on the same document.

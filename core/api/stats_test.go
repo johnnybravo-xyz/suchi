@@ -124,8 +124,7 @@ func TestStats_AdminSeesEverything(t *testing.T) {
 	s := newStatsServer(t)
 	inbox := seedStatsJDInbox(t, s.DB)
 	now := time.Now().Unix()
-	// 3 live (2 in inbox, 1 not), 1 trashed, 1 old-ingested (not in
-	// the 7-day window).
+	// Four live Inbox documents, one older than the seven-day window.
 	seedStatsDoc(t, s.DB, 1, "sha_a", "a", inbox, false, now)
 	seedStatsDoc(t, s.DB, 1, "sha_b", "b", inbox, false, now)
 	seedStatsDoc(t, s.DB, 1, "sha_c", "c", inbox, false, now)
@@ -153,6 +152,33 @@ func TestStats_AdminSeesEverything(t *testing.T) {
 	}
 }
 
+func TestStats_CountsNewestVisibleVersionsWithoutHidingJobs(t *testing.T) {
+	s := newStatsServer(t)
+	inbox := seedStatsJDInbox(t, s.DB)
+	now := time.Now().Unix()
+	older := seedStatsDoc(t, s.DB, 2, "older", "Original", inbox, false, now)
+	seedStatsDoc(t, s.DB, 1, "newer", "Update", inbox, false, now)
+	seedStatsDoc(t, s.DB, 1, "trashed", "Discarded", inbox, true, now)
+	if _, err := s.DB.ExecWrite(t.Context(), `
+		UPDATE documents SET version_family_key='v:22222222222222222222222222222222';
+		INSERT INTO jobs(system_id, doc_id, kind, next_run_at, created_at, updated_at)
+		VALUES (1, ?, 'post-ingest', 0, 0, 0)`, older); err != nil {
+		t.Fatal(err)
+	}
+	seedStatsDoc(t, s.DB, 1, "future", "Future timestamp", inbox, false, now+86400)
+	for _, actor := range []*pluginapi.Principal{adminPrincipal(1), memberPrincipal(2)} {
+		status, stats := doStats(t, s, actor)
+		_, _, count := doList(t, s, "/api/documents/", actor)
+		if status != 200 || stats.DocumentsTotal != int64(count) || stats.InboxCount != int64(count) ||
+			stats.Ingested7d != 1 || stats.ProcessingReading != 1 {
+			t.Fatalf("%s: status=%d list=%d stats=%+v", actor.Role, status, count, stats)
+		}
+		if actor.Role == "admin" && stats.TrashCount != 1 {
+			t.Fatalf("trashed version missing: %+v", stats)
+		}
+	}
+}
+
 func TestStats_MemberScopedByOwner(t *testing.T) {
 	s := newStatsServer(t)
 	inbox := seedStatsJDInbox(t, s.DB)
@@ -162,6 +188,13 @@ func TestStats_MemberScopedByOwner(t *testing.T) {
 	// must only see the doc they own.
 	seedStatsDoc(t, s.DB, 1, "sha_owner1", "user1", inbox, false, now)
 	seedStatsDoc(t, s.DB, 2, "sha_owner2", "user2", inbox, false, now)
+	seedStatsDoc(t, s.DB, 2, "own-trash", "Mine", inbox, true, now)
+	shared := seedStatsDoc(t, s.DB, 1, "shared-trash", "Shared", inbox, true, now)
+	if _, err := s.DB.ExecWrite(t.Context(), `
+		INSERT INTO object_acls(object_kind,object_id,principal_kind,principal_id,perm_bits,created_at)
+		VALUES ('document',?,'user',2,7,0)`, shared); err != nil {
+		t.Fatal(err)
+	}
 
 	code, body := doStats(t, s, memberPrincipal(2))
 	if code != 200 {
@@ -172,6 +205,9 @@ func TestStats_MemberScopedByOwner(t *testing.T) {
 	}
 	if body.InboxCount != 1 {
 		t.Errorf("member inbox = %d, want 1", body.InboxCount)
+	}
+	if body.TrashCount != 1 {
+		t.Errorf("member Trash count = %d, want only the member's own document", body.TrashCount)
 	}
 	// Members must not see dead-job count even if there are dead
 	// jobs; this test doesn't seed any, but the code path is

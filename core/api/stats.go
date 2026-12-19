@@ -2,10 +2,8 @@
 
 // /api/stats/ — one-shot dashboard counters.
 //
-// Replaces the client-side composition of four page_size=1 list probes
-// + two task lists. One round trip, one small handful of index-backed
-// COUNT(*)s, honest per-principal visibility. The SPA drops its
-// /inbox/i regex once the inbox_category_id field starts landing here.
+// List counters follow the newest visible version; operational counters
+// include work on older versions too.
 
 package api
 
@@ -17,6 +15,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 	"github.com/johnnybravo-xyz/suchi/core/authz"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/postingest"
+	"github.com/johnnybravo-xyz/suchi/core/searchquery"
 )
 
 // StatsResponse is the dashboard's one-round-trip payload. Every count is
@@ -76,12 +75,8 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 
 	var out StatsResponse
 
-	// System entry and document ACLs constrain every counter, including admins.
 	vf, docArgs := documentVisibilityWhere(ctx, p, groups)
 	docWhere := "d.trashed_at IS NULL AND " + vf
-	trashWhere := "d.trashed_at IS NOT NULL AND " + vf
-	weekWhere := "d.created_at >= unixepoch('now', '-7 days') AND " + docWhere
-	inboxWhere := "d.jd_category_id = ? AND " + docWhere
 
 	// Start with the sparse encrypted and dead-job indexes, not the whole
 	// archive. As in intake, active pipeline work outranks a stopped job.
@@ -106,28 +101,25 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := scanCount(ctx, s.DB.Read,
-		"SELECT COUNT(*) FROM documents d WHERE "+docWhere, docArgs, &out.DocumentsTotal); err != nil {
-		s.serverErr(w, "stats.docs_total", err)
+	// Apply the same latest-visible rule as Documents once for all three cards.
+	latest, latestArgs := documentVersionWhere(ctx, p, groups, searchquery.VersionLatest)
+	args = append([]any{out.InboxCategoryID}, docArgs...)
+	args = append(args, latestArgs...)
+	if err := s.DB.Read.QueryRowContext(ctx, `
+		SELECT COUNT(*),
+		       COUNT(*) FILTER (WHERE d.jd_category_id = ?),
+		       COUNT(*) FILTER (WHERE d.created_at BETWEEN unixepoch('now', '-7 days') AND unixepoch())
+		FROM documents d WHERE `+docWhere+` AND `+latest, args...,
+	).Scan(&out.DocumentsTotal, &out.InboxCount, &out.Ingested7d); err != nil {
+		s.serverErr(w, "stats.documents", err)
 		return
 	}
+	// Sharing a document doesn't grant access to its owner's Trash.
+	recoverable, trashArgs := trashWhere(systemID, p)
 	if err := scanCount(ctx, s.DB.Read,
-		"SELECT COUNT(*) FROM documents d WHERE "+trashWhere, docArgs, &out.TrashCount); err != nil {
+		"SELECT COUNT(*) FROM documents d WHERE "+recoverable, trashArgs, &out.TrashCount); err != nil {
 		s.serverErr(w, "stats.trash", err)
 		return
-	}
-	if err := scanCount(ctx, s.DB.Read,
-		"SELECT COUNT(*) FROM documents d WHERE "+weekWhere, docArgs, &out.Ingested7d); err != nil {
-		s.serverErr(w, "stats.ingested_7d", err)
-		return
-	}
-	if out.InboxCategoryID > 0 {
-		inboxArgs := append([]any{out.InboxCategoryID}, docArgs...)
-		if err := scanCount(ctx, s.DB.Read,
-			"SELECT COUNT(*) FROM documents d WHERE "+inboxWhere, inboxArgs, &out.InboxCount); err != nil {
-			s.serverErr(w, "stats.inbox", err)
-			return
-		}
 	}
 	// The classifier can be queued before the reading job settles. Count
 	// that handoff once, as reading, just like the intake breakdown.
@@ -189,9 +181,6 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, out)
 }
 
-// scanCount runs a scalar COUNT(*) query into out. Every counter on
-// this endpoint uses the same shape so a bug in scan/args order fixes
-// once, not per counter.
 func scanCount(ctx context.Context, db *sql.DB, q string, args []any, out *int64) error {
 	return db.QueryRowContext(ctx, q, args...).Scan(out)
 }
