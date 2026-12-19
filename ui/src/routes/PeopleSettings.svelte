@@ -36,6 +36,7 @@
   }
 
   // ---------- users ----------
+  const oidcManaged = $derived(session.user?.email_change_mode === 'oidc')
   let users = $state([])
   let usersLoaded = $state(false)
   let usersLoading = $state(false)
@@ -118,7 +119,9 @@
   let groupsLoadVersion = 0
   let groupsError = $state('')
   let ngName = $state('')
-  let openGroup = $state(null)      // {id, members: []}
+  let creatingGroup = $state(false)
+  let openGroup = $state(null)
+  let memberBusy = $state(false)
   let addUID = $state('')
 
   function availableGroupUsers() {
@@ -143,34 +146,59 @@
   }
   async function addGroup(e) {
     e.preventDefault()
-    if (!ngName.trim()) return
-    try { await createGroup({ name: ngName.trim() }); ngName = ''; notify?.(translate("peopleSettings.groupCreated")); loadGroups() }
-    catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotCreateTheGroup")) }
+    if (!ngName.trim() || creatingGroup) return
+    creatingGroup = true
+    try {
+      await createGroup({ name: ngName.trim() })
+      ngName = ''
+      notify?.(translate("peopleSettings.groupCreated"))
+      if (tab === 'groups') await loadGroups()
+    } catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotCreateTheGroup")) }
+    finally { creatingGroup = false }
   }
   function rmGroup(group) {
     requestDelete('group', group)
   }
-  async function toggleMembers(g) {
+  function toggleMembers(g) {
     if (openGroup?.id === g.id) { openGroup = null; return }
     addUID = ''
-    try { await reloadMembers(g) }
-    catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotLoadMembers")) }
+    openGroup = { id: g.id, members: null }
+    void reloadMembers(openGroup)
   }
 
-  async function reloadMembers(g) {
-    const r = await groupMembers(g.id)
-    openGroup = { id: g.id, members: r?.results || r || [] }
+  async function reloadMembers(group) {
+    try {
+      const result = await groupMembers(group.id)
+      if (group === openGroup) group.members = result.results
+    } catch (ex) {
+      if (group !== openGroup) return
+      openGroup = null
+      notify?.(ex.message || translate("peopleSettings.couldNotLoadMembers"))
+    }
   }
 
-  async function addMember(g) {
+  async function addMember() {
+    const group = openGroup
     const uid = Number(addUID)
-    if (!uid) return
-    try { await addGroupMember(g.id, uid); addUID = ''; await reloadMembers(g); notify?.(translate("peopleSettings.memberAdded")) }
-    catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotAddTheMember")) }
+    if (!uid || memberBusy) return
+    memberBusy = true
+    try {
+      await addGroupMember(group.id, uid)
+      if (group !== openGroup) return
+      addUID = ''
+      notify?.(translate("peopleSettings.memberAdded"))
+      await reloadMembers(group)
+    } catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotAddTheMember")) }
+    finally { memberBusy = false }
   }
-  async function rmMember(g, uid) {
-    try { await removeGroupMember(g.id, uid); openGroup = { ...openGroup, members: openGroup.members.filter(m => (m.user_id ?? m.id) !== uid) } }
-    catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotRemove")) }
+  async function rmMember(uid) {
+    const group = openGroup
+    memberBusy = true
+    try {
+      await removeGroupMember(group.id, uid)
+      if (group === openGroup) group.members = group.members.filter(m => (m.user_id ?? m.id) !== uid)
+    } catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotRemove")) }
+    finally { memberBusy = false }
   }
 
   // ---------- custom fields ----------
@@ -196,9 +224,6 @@
       const r = await listCustomFields()
       if (version !== fieldsLoadVersion || !scopeCurrent(scope) || tab !== 'metadata' || taxon !== 'custom_fields') return
       fields = r?.results || r || []
-      fieldChoiceDrafts = Object.fromEntries(fields
-        .filter(field => field.data_type === 'select' || field.data_type === 'multi')
-        .map(field => [field.id, customFieldChoices(field).join('\n')]))
       fieldsLoaded = true
     } catch (ex) {
       if (version === fieldsLoadVersion && scopeCurrent(scope) && tab === 'metadata' && taxon === 'custom_fields') fieldsError = ex.message || translate("peopleSettings.couldNotLoadCustomFields")
@@ -231,25 +256,20 @@
       loadFields()
     } catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotCreateTheField")) }
   }
-  async function renameField(field, name) {
-    if (field.managed_by || !name.trim() || name === field.name) return
-    try { await patchCustomField(field.id, { name: name.trim() }); field.name = name.trim(); notify?.(translate("peopleSettings.renamed")) }
-    catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotRename")) }
-  }
   function rmField(field) {
     if (field.managed_by) return
     requestDelete('custom_field', field)
   }
-  async function saveFieldChoices(field) {
+  async function saveFieldChoices(field, draft) {
     if (field.managed_by) return
-    const choices = normalizedChoices(fieldChoiceDrafts[field.id] || '')
+    const choices = normalizedChoices(draft)
     if (!choices.length || fieldChoiceBusy != null) return
     fieldChoiceBusy = field.id
     try {
       const extra_data = JSON.stringify({ choices })
       await patchCustomField(field.id, { extra_data })
       field.extra_data = extra_data
-      fieldChoiceDrafts = { ...fieldChoiceDrafts, [field.id]: choices.join('\n') }
+      delete fieldChoiceDrafts[field.id]
       notify?.(translate("peopleSettings.choicesUpdated"))
     } catch (ex) {
       notify?.(ex.code === 'choice_in_use'
@@ -266,7 +286,8 @@
       placeholderKey: 'peopleSettings.newTagName', createKey: 'peopleSettings.createTag', existingKey: 'peopleSettings.existingTags', loadingKey: 'peopleSettings.loadingTags', emptyKey: 'peopleSettings.noTagsYet' },
     { kind: 'correspondents', label: translate("peopleSettings.correspondents"), description: translate("peopleSettings.peopleAndOrganizationsYouSendDocumentsToOr"), load: listCorrespondents,
       placeholderKey: 'peopleSettings.newCorrespondentName', createKey: 'peopleSettings.createCorrespondent', existingKey: 'peopleSettings.existingCorrespondents', loadingKey: 'peopleSettings.loadingCorrespondents', emptyKey: 'peopleSettings.noCorrespondentsYet' },
-    { kind: 'custom_fields', label: translate("peopleSettings.customFields"), description: translate("peopleSettings.extraDocumentDetailsSuchAsAnInvoiceNumber") },
+    { kind: 'custom_fields', label: translate("peopleSettings.customFields"), description: translate("peopleSettings.extraDocumentDetailsSuchAsAnInvoiceNumber"),
+      existingKey: 'peopleSettings.customFields' },
   ]
   const taxon = $derived(TAXA.some(t => t.kind === initialMetadata) ? initialMetadata : 'tags')
   const selectedTaxon = $derived(TAXA.find(t => t.kind === taxon))
@@ -385,19 +406,26 @@
     } catch (ex) { if (scopeCurrent(scope) && kind === taxon) notify?.(ex.message || translate("peopleSettings.couldNotCreate")) }
     finally { taxMutationBusy = false }
   }
-  async function renameTaxon(row, name) {
-    if (!name.trim() || name === row.name || tagDeleteLocked) return
+  async function renameTaxon(row, input) {
+    const name = input.value.trim()
+    if (row.managed_by || !name || name === row.name || tagDeleteLocked) {
+      input.value = row.name
+      return
+    }
     const kind = taxon
     const scope = captureScope()
     taxMutationBusy = true
     try {
-      await patchTaxon(kind, row.id, { name: name.trim() })
+      if (kind === 'custom_fields') await patchCustomField(row.id, { name })
+      else await patchTaxon(kind, row.id, { name })
       if (scopeCurrent(scope) && scope.code === systems.code && kind === taxon) {
-        row.name = name.trim()
+        row.name = name
         notify?.(translate("peopleSettings.renamed"))
       }
-    } catch (ex) { if (scopeCurrent(scope) && kind === taxon) notify?.(ex.message || translate("peopleSettings.couldNotRename")) }
-    finally { taxMutationBusy = false }
+    } catch (ex) {
+      input.value = row.name
+      if (scopeCurrent(scope) && kind === taxon) notify?.(ex.message || translate("peopleSettings.couldNotRename"))
+    } finally { taxMutationBusy = false }
   }
   function rmTaxon(row) {
     if (taxon === 'tags') { requestTagDelete([row.id], row.name); return }
@@ -458,6 +486,7 @@
         await deleteCustomField(request.item.id)
         if (deleteRequestIsCurrent(request)) {
           fields = fields.filter(field => field.id !== request.item.id)
+          delete fieldChoiceDrafts[request.item.id]
           notify?.(translate("peopleSettings.fieldDeleted"))
         }
       } else {
@@ -510,7 +539,7 @@
   $effect(() => {
     if (tab === 'users') loadUsers()
     else if (tab === 'groups') { loadGroups(); loadUsers() }
-    return () => { usersLoadVersion++; groupsLoadVersion++ }
+    return () => { usersLoadVersion++; groupsLoadVersion++; openGroup = null }
   })
 </script>
 
@@ -550,10 +579,12 @@
       {#if systems.introduced}{translate("peopleSettings.accountsAreServerWideSystemMembershipAnd")}{/if}
     </p>
   </header>
-  <section class="card editor" aria-labelledby="create-user-heading">
-    <h4 id="create-user-heading">{translate("peopleSettings.createAUser")}</h4>
-    <UserCreateForm {notify} onCreated={loadUsers} />
-  </section>
+  {#if !oidcManaged}
+    <section class="card editor" aria-labelledby="create-user-heading">
+      <h4 id="create-user-heading">{translate("peopleSettings.createAUser")}</h4>
+      <UserCreateForm {notify} onCreated={loadUsers} />
+    </section>
+  {/if}
   <section aria-labelledby="users-heading">
     <h4 class="list-heading" id="users-heading">{translate("peopleSettings.existingUsers")}</h4>
     {#if usersError}
@@ -574,7 +605,7 @@
               </span>
               <span class="pill">{u.role}</span>
               {#if u.two_factor_enabled}<span class="pill ok">{translate('peopleSettings.twoFactor')}</span>{/if}
-              {#if u.two_factor_enabled && !isCurrentUser}
+              {#if u.two_factor_enabled && !isCurrentUser && !oidcManaged && session.user?.authn_by === 'local-auth'}
                 <button class="btn sm" type="button" disabled={userBusy}
                         onclick={(event) => openTwoFactorReset(u, event)}>{translate('peopleSettings.resetTwoFactor')}</button>
               {/if}
@@ -615,9 +646,9 @@
   <form class="card editor" onsubmit={addGroup}>
     <h4>{translate("peopleSettings.createAGroup")}</h4>
     <label class="field">{translate("peopleSettings.groupName")}
-      <input class="input" placeholder={translate("peopleSettings.eGFamilyOrAccountsTeam")} bind:value={ngName} required />
+      <input class="input" placeholder={translate("peopleSettings.eGFamilyOrAccountsTeam")} bind:value={ngName} disabled={creatingGroup} required />
     </label>
-    <div class="form-actions"><button class="btn primary" disabled={!ngName.trim()}><Icon name="plus" size={14} />{translate("peopleSettings.createGroup")}</button></div>
+    <div class="form-actions"><button class="btn primary" disabled={creatingGroup || !ngName.trim()}><Icon name="plus" size={14} />{translate("peopleSettings.createGroup")}</button></div>
   </form>
   <section aria-labelledby="groups-heading">
     <h4 class="list-heading" id="groups-heading">{translate("peopleSettings.existingGroups")}</h4>
@@ -631,25 +662,28 @@
           <div class="group-entry">
             <div class="irow">
               <span class="title grow">{g.name}</span>
-              <button class="btn sm" disabled={deleteLocked} onclick={() => toggleMembers(g)} aria-expanded={openGroup?.id === g.id} aria-controls={`group-members-${g.id}`}>{openGroup?.id === g.id ? translate("peopleSettings.hideMembers") : translate("peopleSettings.members")}</button>
-              <button class="btn sm danger" disabled={deleteLocked} onclick={() => rmGroup(g)} title={translate("peopleSettings.deleteGroup")} aria-label={translate("peopleSettings.deleteValue2", { "name": g.name })}><Icon name="trash" size={13} /></button>
+              <button class="btn sm" disabled={deleteLocked || memberBusy} onclick={() => toggleMembers(g)} aria-expanded={openGroup?.id === g.id} aria-controls={`group-members-${g.id}`}>{openGroup?.id === g.id ? translate("peopleSettings.hideMembers") : translate("peopleSettings.members")}</button>
+              <button class="btn sm danger" disabled={deleteLocked || memberBusy} onclick={() => rmGroup(g)} title={translate("peopleSettings.deleteGroup")} aria-label={translate("peopleSettings.deleteValue2", { "name": g.name })}><Icon name="trash" size={13} /></button>
             </div>
             {#if openGroup?.id === g.id}
               <div class="group-members" id={`group-members-${g.id}`}>
+                {#if !openGroup.members}
+                  <p class="quiet" role="status">{translate("common.loading")}</p>
+                {:else}
                 {#each openGroup.members as mrow ((mrow.user_id ?? mrow.id))}
                   <div class="irow member-row">
                     <span class="grow identity">
                       <span class="title">{mrow.display_name || mrow.email}</span>
                       {#if mrow.display_name}<span class="quiet">{mrow.email}</span>{/if}
                     </span>
-                    <button class="btn sm" aria-label={translate("peopleSettings.removeValue", { "email": mrow.email })} onclick={() => rmMember(g, mrow.user_id ?? mrow.id)}>{translate("peopleSettings.remove")}</button>
+                    <button class="btn sm" disabled={memberBusy} aria-label={translate("peopleSettings.removeValue", { "email": mrow.email })} onclick={() => rmMember(mrow.user_id ?? mrow.id)}>{translate("peopleSettings.remove")}</button>
                   </div>
                 {:else}
                   <p class="quiet">{translate("peopleSettings.noMembersYetAddAPersonBelow")}</p>
                 {/each}
                 <div class="member-add">
                   <label class="field">{translate("peopleSettings.userToAdd")}
-                    <select class="input" bind:value={addUID} disabled={usersLoading || !!usersError}>
+                    <select class="input" bind:value={addUID} disabled={memberBusy || usersLoading || !!usersError}>
                       <option value="">{translate("peopleSettings.selectAUserByNameOrEmail")}</option>
                       {#each availableGroupUsers() as u (u.id)}
                         <option value={String(u.id)} disabled={u.disabled}>
@@ -658,9 +692,10 @@
                       {/each}
                     </select>
                   </label>
-                  <button class="btn" disabled={!addUID || usersLoading || !!usersError} onclick={() => addMember(g)}><Icon name="plus" size={14} />{translate("peopleSettings.addMember")}</button>
+                  <button class="btn" disabled={!addUID || memberBusy || usersLoading || !!usersError} onclick={addMember}><Icon name="plus" size={14} />{translate("peopleSettings.addMember")}</button>
                 </div>
                 {#if usersError}<div class="settings-load-state err"><span>{usersError}</span><button class="btn sm" onclick={loadUsers}>{translate("common.retry")}</button></div>{/if}
+                {/if}
               </div>
             {/if}
           </div>
@@ -755,28 +790,29 @@
                          aria-label={f.managed_by ? translate("peopleSettings.valueManaged", { "name": label }) : translate("peopleSettings.renameValue", { "name": label })}
                          title={f.managed_by ? translate("peopleSettings.requiredByEInvoiceExtraction") : ''}
                          value={label}
-                         readonly={!!f.managed_by}
-                         onchange={(e) => renameField(f, e.target.value)} />
+                         readonly={!!f.managed_by} disabled={taxMutationBusy || deleteLocked}
+                         onchange={(e) => renameTaxon(f, e.currentTarget)} />
                 </span>
                 <span class="pill">{FIELD_TYPES[f.data_type] || f.data_type}</span>
                 {#if f.managed_by}
                   <span class="pill managed-field-pill">{translate("peopleSettings.managed")}</span>
                 {:else}
-                  <button class="btn sm danger" disabled={deleteLocked}
+                  <button class="btn sm danger" disabled={deleteLocked || taxMutationBusy || fieldChoiceBusy === f.id}
                           onclick={() => rmField(f)} title={translate("peopleSettings.deleteField")} aria-label={translate("peopleSettings.deleteValue2", { "name": f.name })}><Icon name="trash" size={13} /></button>
                 {/if}
               </div>
               {#if f.data_type === 'select' || f.data_type === 'multi'}
+                {@const draft = fieldChoiceDrafts[f.id] ?? customFieldChoices(f).join('\n')}
                 <div class="choice-editor">
                   <label class="field">{translate("peopleSettings.choices")}
                     <textarea class="input" rows="3" aria-label={translate("peopleSettings.choicesForValue", { "name": f.name })}
-                              value={fieldChoiceDrafts[f.id] || ''}
-                              oninput={(event) => (fieldChoiceDrafts = { ...fieldChoiceDrafts, [f.id]: event.currentTarget.value })}
+                              value={draft}
+                              oninput={(event) => (fieldChoiceDrafts[f.id] = event.currentTarget.value)}
                               disabled={!!f.managed_by || fieldChoiceBusy != null}></textarea>
                   </label>
                   <button class="btn sm" type="button"
-                          disabled={!!f.managed_by || fieldChoiceBusy != null || !normalizedChoices(fieldChoiceDrafts[f.id] || '').length}
-                          onclick={() => saveFieldChoices(f)}>
+                          disabled={!!f.managed_by || fieldChoiceBusy != null || !normalizedChoices(draft).length}
+                          onclick={() => saveFieldChoices(f, draft)}>
                     {fieldChoiceBusy === f.id ? translate("common.saving") : translate("peopleSettings.saveChoices")}
                   </button>
                 </div>
@@ -803,7 +839,7 @@
             <span class="dot" style={row.color ? `background:${row.color}` : ''}></span>
             <span class="grow"><input class="inline-edit" aria-label={translate("peopleSettings.renameValue", { "name": row.name })} value={row.name}
                                     disabled={tagDeleteLocked || deleteLocked}
-                                    onchange={(e) => renameTaxon(row, e.target.value)} /></span>
+                                    onchange={(e) => renameTaxon(row, e.currentTarget)} /></span>
             {#if row.child_count}<span class="quiet">{plural("peopleSettings.childCount", row.child_count)}</span>{/if}
             {#if row.document_count != null}<span class="quiet">{plural("peopleSettings.documentCount", row.document_count)}</span>{/if}
             <button class="btn sm danger" disabled={tagDeleteLocked || deleteLocked}

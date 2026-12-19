@@ -68,6 +68,7 @@ only for the selected section. The filing-tree badge uses the same per-system
 setup state as the shell reminder, refreshed after taxonomy changes. Other
 badges resolve independently; leaving the overview invalidates late results.
 The users, mailbox and automation badges request counts only (`counts=1`).
+The mailbox badge distinguishes zero enabled mailboxes from an empty list.
 When the system membership editor needs the full directory, the users badge
 shares that in-flight read instead.
 `Settings.svelte` fills the shell's remaining dynamic viewport height, keeping
@@ -92,7 +93,10 @@ steps from the real document, Inbox, review, and processing counts; no separate
 onboarding state is stored.
 
 `ConfigurationSection.svelte` owns the remaining direct Archive Configuration
-forms and their required-load/retry gates. `EmailAccounts.svelte` reads
+forms and their required-load/retry gates. Save errors stay in the section or
+model dialog that submitted the change. The watched-folder form reads back
+effective values after saving because deployment settings can override them.
+`EmailAccounts.svelte` reads
 mailboxes and, only for administrators, owners in parallel before enabling
 `MailAccountForm.svelte`. The form keeps one
 progressively disclosed **Never import** draft ahead of its ordered accept-rule
@@ -119,7 +123,8 @@ late login, catalog, and test results. Connecting still requires explicit egress
 acknowledgement, a successful test, and **Enable model**; tokens remain
 server-side. Verify with `bun run e2e --grep 'Account subscription'`.
 
-Classification uses the same Suggestions and Ask your documents cards in both shells.
+The Classification summary uses the server's active model and mode, not the
+connection draft. Model tests and saves omit the independent matching fields.
 The Suggestion application radio group defaults to **Apply when confident** and
 saves independently through **Save application mode**, using a standalone
 `auto_apply` PATCH. **Review first** disables automatic application. Local thresholds
@@ -186,6 +191,8 @@ its API calls, draft semantics, validation, permissions, and navigation.
 
 `UserCreateForm.svelte` and `PeopleSettings.svelte` share role-specific
 capability choices. Only Browse can be explicitly granted to an admin.
+People omits local user creation and factor reset when `email_change_mode`
+is `oidc`. Group reads update only the still-open membership panel.
 A self-grant updates the session's capabilities from the saved user without
 resetting the filing system or leaving People. Self-disable checks use
 `session.user.user_id`; the API owns self-disable, last-admin and capability
@@ -202,14 +209,16 @@ transactional `/api/tags/` DELETE enforces ownership and child re-rooting; UI
 selection is not an authorization boundary. Verify with
 `cd ui && bun run e2e --grep 'document tag|bulk tag|tag management|settings tag'`.
 
-`AccountSettings.svelte` sends only `display_name` for profile saves and derives
-email controls exclusively from `whoami.email_change_mode`, never `authn_by`.
+`AccountSettings.svelte` sends only changed `display_name` and `locale` fields
+on profile saves. An avatar upload applies the returned `avatar_url` without
+resetting the session or discarding the profile draft. Email controls depend
+exclusively on `whoami.email_change_mode`, never `authn_by`.
 Password mode opens the focused native `EmailChangeDialog.svelte`; OIDC mode
 uses a native same-origin POST form to `/oidc/email-change`; disabled/demo mode
 is read-only and exposes no mutation request path.
 
 `AccountSettings.svelte` shows `TwoFactorSettings.svelte` only for a row-backed
-`local-auth` browser identity, including profile-only/no-filing-system mode.
+`local-auth` browser identity outside OIDC mode, including profile-only/no-filing-system mode.
 OIDC and demo identities expose no factor routes or controls. The component owns
 status loading, focused lifecycle dialogs, the explicitly `otpauth` QR, manual
 secret copy, and one-time recovery-code copy/download/acknowledgement. Enable,
@@ -254,10 +263,9 @@ navigation, or destroy. The server-rendered `/login` form shows the
 `two_factor_code` field only after a `two_factor_required` or
 `two_factor_invalid` redirect and never persists it.
 
-After success, the screen reloads `/api/whoami`, waits for the principal/scope
-reset tick, and uses the shell's separate account notification channel. That
-channel is deliberately outside the filing-scoped subtree, so **Sign-in email
-changed** survives account/system reset. Both account and ordinary transient
+Successful profile and email saves reload `/api/whoami`, wait for the scope
+reset and use the shell's account notification channel. This keeps the success
+message visible after the filing-scoped screen remounts. Both account and ordinary transient
 notices use an atomic polite `role=status`; actionable failures remain persistent
 inside their owning screen. Scoped token, pairing, mailbox, and vault feedback
 continues through the ordinary notifier.
@@ -273,8 +281,8 @@ controls or requests.
 
 ## Mobile pairing and tokens
 
-The mobile pairing
-prompt loads only after its button is selected; it keeps the single-use secret
+The mobile pairing prompt loads on demand from its button or the **Pair a
+phone** command, including when My account is already open. It keeps the single-use secret
 in component memory, clears expired QR/link displays, and discards it on
 navigation, account change or system switch. When the original session remains
 available, unused and late-created codes are cancelled against their captured
@@ -287,6 +295,5 @@ two seconds only while the prompt is open, immediately on close, and on window
 focus. Reads are bounded, abortable, ordered, and checked against their original
 account+system generation; either change clears the list, and unmount stops polling.
 Revocation reloads the list so an earlier poll cannot restore a disconnected app.
-The same load independently displays `GET /api/watched-folders` for Watched folders, which shows
-the server folder and each app's reported folders; its failure shows a retry in
-that section without hiding connected apps.
+`GET /api/watched-folders` loads the caller's server and device folders for
+the selected filing system. A failed list offers Retry without hiding apps.

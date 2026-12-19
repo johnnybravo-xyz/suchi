@@ -44,6 +44,11 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Fixed
 
+- **Settings** keeps profile edits when you upload a photo and model drafts
+  when saving fails. Language changes work without a display name. Names
+  in any script have the same 120-character limit.
+- **Watched folders** follows the selected filing system. Saving a model
+  no longer overwrites independently edited matching thresholds.
 - **Trash** lets you browse and restore documents beyond the first 50.
   If it can't load, you can retry instead of seeing an empty list.
 - **Recent** updates when you rename an open document or make it confidential.

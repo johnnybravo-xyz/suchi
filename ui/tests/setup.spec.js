@@ -190,6 +190,7 @@ test('clears account data and rejects late reads after signing in as another use
   const navigation = page.getByRole('button', { name: 'Open navigation', exact: true })
   if (await navigation.isVisible()) await navigation.click()
   await page.getByRole('link', { name: 'Profile & settings', exact: true }).click()
+  await page.getByLabel('Display name', { exact: true }).fill('Profile edit')
   await page.getByRole('button', { name: 'Save profile', exact: true }).click()
   await expect.poll(() => !!oldIdentity).toBe(true)
   if (await navigation.isVisible()) await navigation.click()
@@ -1890,6 +1891,7 @@ test('model and matching saves preserve independent drafts and the persisted app
   await page.getByRole('button', { name: 'Save matching options' }).click()
   await expect.poll(() => archiveMatchingRequests.length).toBe(1)
   expect(llmSettingsRequests).toHaveLength(1)
+  expect(Object.keys(llmSettingsRequests[0]).filter(key => key.startsWith('archive_'))).toEqual([])
   if (!await page.getByRole('dialog').count()) await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('unsaved-model')
   await expect(applyReview).toBeChecked()
@@ -1908,6 +1910,21 @@ test('model and matching saves preserve independent drafts and the persisted app
   if (!await page.getByRole('dialog').count()) await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('qwen2.5:7b')
   await expect(page.getByText('Active', { exact: true })).toBeVisible()
+})
+
+test('keeps the model dialog and draft after a rejected save', async ({ page }) => {
+  await mockAPI(page, { filingTreeChosen: true })
+  await page.route('**/api/admin/settings/llm', route => route.request().method() === 'POST'
+    ? route.fulfill({ status: 503, json: { error: 'Model settings unavailable' } })
+    : route.fallback())
+  await page.goto('/#/settings?tab=archive&section=llm')
+  await page.getByRole('button', { name: 'Set up model' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Model', { exact: true }).fill('draft-model')
+  await dialog.getByRole('button', { name: 'Test connection' }).click()
+  await dialog.getByRole('button', { name: 'Enable model' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Model settings unavailable')
+  await expect(dialog.getByLabel('Model', { exact: true })).toHaveValue('draft-model')
 })
 
 test('keeps the similar-document switch contained and interactive', async ({ page }) => {
@@ -3935,6 +3952,18 @@ test('prevents self-disable while allowing other users to be disabled and enable
   ])
 })
 
+test('identity provider administrators do not see local password controls', async ({ page }) => {
+  await mockAPI(page, { filingTreeChosen: true, emailChangeMode: 'oidc' })
+  await page.route('**/api/admin/users', route => route.fulfill({ json: {
+    results: [{ id: 2, email: 'member@example.test', display_name: 'Member', role: 'member',
+      disabled: false, capabilities: [], two_factor_enabled: true }],
+  } }))
+  await page.goto('/#/settings?tab=archive&section=users')
+  await expect(page.locator('.user-entry').filter({ hasText: 'member@example.test' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Reset 2FA', exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
+})
+
 test('lets an administrator reset another users two-factor authentication', async ({ page }) => {
   await mockAPI(page, { filingTreeChosen: true })
   const requests = []
@@ -5741,8 +5770,31 @@ test('saves the display name through supported profile fields and keeps email re
   await expect(profile.getByLabel('Display name', { exact: true })).toHaveValue('Updated name')
   await expect(profile.getByLabel('Email', { exact: true })).toHaveValue('admin@example.test')
   await expect(profile.getByLabel('Email', { exact: true })).toHaveAttribute('readonly', '')
-  expect(changes).toEqual([{ display_name: 'Updated name', locale: '' }])
+  expect(changes).toEqual([{ display_name: 'Updated name' }])
+  await expect(page.getByRole('status').filter({ hasText: 'Profile saved' })).toBeVisible()
   expect(pageErrors).toEqual([])
+})
+
+test('saves the profile language without requiring a display name', async ({ page }) => {
+  await mockAPI(page)
+  const user = { kind: 'user', user_id: 1, email: 'member@example.test', role: 'member', capabilities: [] }
+  await page.route('**/api/whoami', route => route.fulfill({ json: user }))
+  const changes = []
+  await page.route('**/api/users/me', route => {
+    const change = route.request().postDataJSON()
+    changes.push(change)
+    Object.assign(user, change)
+    return route.fulfill({ json: user })
+  })
+  await page.goto('/#/settings')
+  const save = page.getByRole('button', { name: 'Save profile', exact: true })
+  await expect(save).toBeDisabled()
+  await page.getByLabel('Language', { exact: true }).selectOption('en')
+  await save.click()
+  await expect(page.getByRole('status').filter({ hasText: 'Profile saved' })).toBeVisible()
+  await expect(save).toBeDisabled()
+  await expect(page.getByLabel('Language', { exact: true })).toHaveValue('en')
+  expect(changes).toEqual([{ locale: 'en' }])
 })
 
 test('changes a password-managed sign-in email through focused reauthentication', async ({ page }) => {
@@ -5872,6 +5924,7 @@ test('clears an open email-change secret when the account changes', async ({ pag
     pendingIdentity = route
   })
   await page.goto('/#/settings')
+  await page.getByLabel('Display name', { exact: true }).fill('Profile edit')
   await page.getByRole('button', { name: 'Save profile', exact: true }).click()
   await expect.poll(() => !!pendingIdentity).toBe(true)
   await page.getByRole('button', { name: 'Change email', exact: true }).click()
@@ -6099,6 +6152,7 @@ test('discards a late two-factor enrollment response after the account changes',
   })
 
   await page.goto('/#/settings')
+  await page.getByLabel('Display name', { exact: true }).fill('Profile edit')
   const security = page.getByRole('region', { name: 'Security', exact: true })
   await security.getByRole('button', { name: 'Set up authenticator', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Set up authenticator', exact: true })
@@ -6172,15 +6226,17 @@ test('refreshes the profile photo from the versioned avatar URL after upload', a
   })
   await page.route('**/api/users/me/avatar', route => {
     avatarVersion = 'new-pixels'
-    return route.fulfill({ status: 204 })
+    return route.fulfill({ json: { avatar_url: `/api/users/1/avatar?v=${avatarVersion}` } })
   })
   await page.goto('/#/settings')
   const profile = page.getByRole('region', { name: 'Profile', exact: true })
   await expect(profile.locator('img')).toHaveAttribute('src', '/api/users/1/avatar?v=old-pixels')
   await expect.poll(() => avatarRequests.includes('old-pixels')).toBe(true)
+  await profile.getByLabel('Display name', { exact: true }).fill('Unsaved name')
   await profile.locator('input[type=file]').setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: pixels })
   await expect(profile.locator('img')).toHaveAttribute('src', '/api/users/1/avatar?v=new-pixels')
   await expect.poll(() => avatarRequests.includes('new-pixels')).toBe(true)
+  await expect(profile.getByLabel('Display name', { exact: true })).toHaveValue('Unsaved name')
   expect(pageErrors).toEqual([])
 })
 
@@ -6406,6 +6462,7 @@ test('connected mobile apps ignore a late list from the previous account', async
   })
   await page.goto('/#/settings')
   await expect.poll(() => !!oldRead).toBe(true)
+  await page.getByLabel('Display name', { exact: true }).fill('Profile edit')
   await page.getByRole('button', { name: 'Save profile', exact: true }).click()
   const mobile = page.getByRole('region', { name: 'Mobile app', exact: true })
   await expect(mobile.getByText('Second account phone', { exact: true })).toBeVisible()
@@ -6537,6 +6594,7 @@ for (const refreshedUserID of [1, 2]) {
       } })
     })
     await page.goto('/#/settings')
+    await page.getByLabel('Display name', { exact: true }).fill('Profile edit')
     await page.getByRole('button', { name: 'Save profile', exact: true }).click()
     await expect.poll(() => !!pendingIdentity).toBe(true)
     await page.getByRole('button', { name: 'Pair mobile app', exact: true }).click()
@@ -9034,6 +9092,17 @@ test('filing systems never substitutes the default for an explicit unavailable r
   await page.reload()
   await expect(page.getByText('Filing system unavailable', { exact: true })).toBeVisible()
   await expect(page).toHaveURL(/system=S01$/)
+})
+
+test('filing systems shows watched folders for the selected cabinet', async ({ page }) => {
+  await mockFilingSystems(page)
+  await page.route('**/api/watched-folders*', route => {
+    const cabinet = new URL(route.request().url()).searchParams.get('system') || 'S01'
+    return route.fulfill({ json: { server: [{ path: `/srv/${cabinet}/imports`, recursive: false }], devices: [] } })
+  })
+  await page.goto('/#/settings?system=S02')
+  const folders = page.getByRole('region', { name: 'Watched folders', exact: true })
+  await expect(folders).toContainText('/srv/S02/imports')
 })
 
 test('filing systems refuses dropped uploads until the selected system is available', async ({ page }) => {

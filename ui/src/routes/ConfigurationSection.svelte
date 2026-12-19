@@ -47,7 +47,7 @@
   }
 
   let busy = $state(false)
-  let err = $state('')
+  let saveErrors = $state({})
 
   // Section form state.
   let owners = $state([])
@@ -56,7 +56,7 @@
   let researchOpen = $state(false)
   let researchOptions = $state()
   let llm = $state({
-    enabled: false, endpoint_url: '', model: '', api_key: '', clear_api_key: false,
+    endpoint_url: '', model: '', api_key: '', clear_api_key: false,
     egress_ack: false, confidence_threshold: 0.7,
     archive_enabled: true, archive_review_threshold: 0.5, archive_auto_threshold: 0.9,
   })
@@ -227,6 +227,10 @@
     && scan.managed.scan_asn_prefix && scan.managed.scan_split_dpi)
   let ingest = $state({ fs_watch_dir: '', fs_watch_owner_email: '', fs_watch_system: '' })
   let ingestRecursive = $state(true)
+  let folderConfigured = $state(false)
+  const folderValid = $derived(ingest.fs_watch_dir.trim()
+    ? !!ingest.fs_watch_owner_email
+    : folderConfigured && !ingest.fs_watch_owner_email)
 
 
   async function loadUsers() {
@@ -246,7 +250,6 @@
     const st = await getLLMSettings()
     llmStatus = st
     modeDrafts = {}
-    llm.enabled = !!st?.enabled
     llm.endpoint_url = st?.endpoint_url || 'http://host.suchi.local:11434/v1'
     llm.model = st?.model || 'qwen2.5:7b'
     llm.egress_ack = !!st?.egress_ack
@@ -311,6 +314,7 @@
   async function loadIngest() {
     const current = await getIngestSettings()
     ingest.fs_watch_dir = current?.fs_watch_dir || ''
+    folderConfigured = !!ingest.fs_watch_dir
     ingest.fs_watch_owner_email = current?.fs_watch_owner_email || ''
     ingest.fs_watch_system = current?.fs_watch_system || ''
     ingestRecursive = current?.fs_watch_recursive !== false
@@ -347,30 +351,38 @@
     })
   })
 
-  async function saveAnd(fn, label) {
-    err = ''; busy = true
+  async function saveAnd(fn, label, key = section) {
+    saveErrors[key] = ''
+    busy = true
     try {
       const result = await fn()
       notify?.(typeof label === 'function' ? label(result) : label)
-    }
-    catch (ex) { err = ex.message || translate("configurationSection.theServerRejectedThat") }
-    finally { busy = false }
+    } catch (ex) {
+      saveErrors[key] = ex.message || translate("configurationSection.theServerRejectedThat")
+    } finally { busy = false }
+  }
+
+  async function saveFolder() {
+    await saveIngestSettings(ingest)
+    // Deployment settings can override individual saved values.
+    await loadIngest()
   }
 
   async function saveScan() {
     const inactive = scan.scan_asn_mode === 'off'
     await saveAnd(async () => {
-      await saveScanSettings({
+      const settings = {
         scan_asn_mode: scan.scan_asn_mode,
         scan_asn_prefix: inactive ? scanSaved.scan_asn_prefix : scan.scan_asn_prefix,
-        scan_split_dpi: inactive ? Number(scanSaved.scan_split_dpi) : Number(scan.scan_split_dpi),
-      })
-      await loadScan()
+        scan_split_dpi: inactive ? scanSaved.scan_split_dpi : scan.scan_split_dpi,
+      }
+      await saveScanSettings(settings)
+      scanSaved = settings
     }, translate("configurationSection.scanProcessingSaved"))
   }
 
 
-  // POST and test reject unknown fields; keep PATCH-only settings out here.
+  // Omit independent matching settings so a model save cannot replay stale thresholds.
   function llmPayload(enabled) {
     return {
       enabled,
@@ -381,22 +393,20 @@
       clear_api_key: !!llm.clear_api_key,
       egress_ack: !!llm.egress_ack,
       confidence_threshold: Number(llm.confidence_threshold),
-      archive_enabled: llmStatus?.archive_enabled ?? true,
-      archive_review_threshold: llmStatus?.archive_review_threshold ?? 0.5,
-      archive_auto_threshold: llmStatus?.archive_auto_threshold ?? 0.9,
     }
   }
 
-  function matchingPayload() {
-    return {
+  function saveMatching() {
+    return saveArchiveMatchingSettings({
       archive_enabled: llm.archive_enabled,
       archive_review_threshold: Number(llm.archive_review_threshold),
       archive_auto_threshold: Number(llm.archive_auto_threshold),
-    }
+    })
   }
 
   function invalidateLLMTest() {
     llmTestGeneration++
+    saveErrors.model = ''
     llmTestResult = null
     llmTestError = ''
   }
@@ -426,44 +436,26 @@
     invalidateLLMTest()
   }
 
-  async function saveClassifier(enabled) {
-    const result = await saveLLMSettings(llmPayload(enabled))
-    // Refresh saved model state without discarding independent, unsaved options.
-    const st = await getLLMSettings()
-    llmStatus = st
-    llm.enabled = !!st.enabled
-    llm.endpoint_url = st.endpoint_url
-    llm.model = st.model
-    llm.egress_ack = !!st.egress_ack
-    llm.confidence_threshold = st.confidence_threshold ?? 0.7
-    llm.api_key = ''
-    llm.clear_api_key = false
-    invalidateLLMTest()
-    return result
+  function saveClassifier(enabled) {
+    return saveAnd(async () => {
+      await saveLLMSettings(llmPayload(enabled))
+      // Refresh only the saved model, not the independent matching and research drafts.
+      const st = await getLLMSettings()
+      llmStatus = st
+      llm.endpoint_url = st.endpoint_url
+      llm.model = st.model
+      llm.egress_ack = !!st.egress_ack
+      llm.confidence_threshold = st.confidence_threshold
+      llm.api_key = ''
+      llm.clear_api_key = false
+      invalidateLLMTest()
+      modelDialogOpen = false
+      return st
+    }, st => translate(enabled && st.active ? "configurationSection.modelEnabled" : "configurationSection.preferencesSaved"), 'model')
   }
-
-  async function saveMatching() {
-    const payload = matchingPayload()
-    const result = await saveArchiveMatchingSettings(payload)
-    llmStatus = { ...llmStatus, ...payload }
-    return result
-  }
-
-  async function saveResearchContext() {
-    const result = await saveResearchContextMode(researchContextMode)
-    llmStatus = { ...llmStatus, research_context_mode: result.research_context_mode }
-    return result
-  }
-
-  async function saveApplicationMode() {
-    const result = await saveClassificationAutoApply(autoApply)
-    llmStatus = { ...llmStatus, auto_apply: result.auto_apply }
-    return result
-  }
-
 
   async function testClassifier() {
-    err = ''; llmTesting = true; llmTestResult = null; llmTestError = ''
+    saveErrors.model = ''; llmTesting = true; llmTestResult = null; llmTestError = ''
     const generation = ++llmTestGeneration
     try {
       const result = await testLLMSettings(llmPayload(true))
@@ -502,7 +494,7 @@
 <div class="configuration-section">
   {#if activeLoadFailure}
     <div class="configuration-load-error">
-      <div class="err">{activeLoadFailure.message}</div>
+      <div class="err" role="alert">{activeLoadFailure.message}</div>
       <div class="toolbar">
         <button class="btn sm" onclick={() => retryLoad(activeLoadFailure.key)}>{translate("common.retry")}</button>
       </div>
@@ -514,16 +506,16 @@
       <div class="skel" style="width:62%"></div>
     </div>
   {:else}
-    {#if err}<div class="err">{err}</div>{/if}
+    {#if saveErrors[section]}<div class="err" role="alert">{saveErrors[section]}</div>{/if}
 
     {#if section === 'sources'}
       <h3>{translate("configurationSection.watchedFolder")}</h3>
       <p class="wiz-p">{translate("configurationSection.suchiReadsNewFilesFromThisServer", { configuration: translate(ingestRecursive ? "configurationSection.subfoldersIncluded" : "configurationSection.directFilesOnly") })}</p>
       <div class="field"><label for="i-dir">{translate("configurationSection.watchedDirectoryOnTheServer")}</label>
-        <input id="i-dir" class="input mono" placeholder={translate("configurationSection.dataStaging")} bind:value={ingest.fs_watch_dir} /></div>
+        <input id="i-dir" class="input mono" placeholder={translate("configurationSection.dataStaging")} bind:value={ingest.fs_watch_dir} disabled={busy} /></div>
       <p class="sub">{translate("configurationSection.theDirectoryMustAlreadyExistAndBe")} <span class="mono">{translate("configurationSection.errors")}</span> {translate("configurationSection.directoryAreIgnored")}</p>
       <div class="field"><label for="i-owner">{translate("configurationSection.documentsFromItBelongTo")}</label>
-        <select id="i-owner" class="input" bind:value={ingest.fs_watch_owner_email}>
+        <select id="i-owner" class="input" bind:value={ingest.fs_watch_owner_email} disabled={busy}>
           <option value="">{translate("configurationSection.selectOwner")}</option>
           {#each owners as u}
             <option value={u.email}>{u.display_name || u.email} · {u.email}</option>
@@ -531,7 +523,7 @@
         </select></div>
       {#if systems.introduced}
         <div class="field"><label for="i-system">{translate("configurationSection.watchedFolderFilingSystem")}</label>
-          <select id="i-system" class="input" bind:value={ingest.fs_watch_system}>
+          <select id="i-system" class="input" bind:value={ingest.fs_watch_system} disabled={busy}>
             <option value="">{translate("configurationSection.originalArchiveDefault")}</option>
             {#each systems.results as system (system.code)}<option value={system.code}>{system.code} · {system.name}</option>{/each}
           </select>
@@ -539,8 +531,8 @@
         </div>
       {/if}
       <div class="toolbar">
-        <button class="btn primary sm" disabled={busy || !ingest.fs_watch_dir || !ingest.fs_watch_owner_email}
-                onclick={() => saveAnd(() => saveIngestSettings(ingest), translate("configurationSection.watchedFolderSaved"))}>{translate("configurationSection.saveFolder")}</button>
+        <button class="btn primary sm" disabled={busy || !folderValid}
+                onclick={() => saveAnd(saveFolder, translate("configurationSection.watchedFolderSaved"))}>{translate("configurationSection.saveFolder")}</button>
       </div>
 
     {:else if section === 'llm'}
@@ -554,7 +546,7 @@
               <span><b>{translate("configurationSection.applyWhenConfident")}</b><small>{translate("configurationSection.suggestionsAtOrAboveYourThresholdApply")}</small></span></label>
           </div>
           <p class="cls-note" id="application-mode-help">{translate("configurationSection.datesFollowTheSameChoiceIntoCalendar")}</p>
-          <button class="btn sm" disabled={busy} onclick={() => saveAnd(saveApplicationMode, translate("configurationSection.applicationModeSaved"))}>{translate("configurationSection.saveApplicationMode")}</button>
+          <button class="btn sm" disabled={busy} onclick={() => saveAnd(() => saveClassificationAutoApply(autoApply), translate("configurationSection.applicationModeSaved"))}>{translate("configurationSection.saveApplicationMode")}</button>
         </div>
         <div class="cls-row">
           <button type="button" class="switch" role="switch" aria-checked={llm.archive_enabled}
@@ -577,7 +569,7 @@
         <div class="cls-row">
           <div class="cls-main">
             <b>{translate("configurationSection.documentModel")}{#if llmStatus?.active}<span class="mdot"></span><em>{translate("configurationSection.active")}</em>{/if}</b>
-            {#if llmStatus?.active}<small><span class="mono">{llm.model}</span> · {llmMode === 'subscription' ? translate("configurationSection.accountSubscription2") : llmMode === 'hosted' ? translate("configurationSection.hostedModel2") : translate("configurationSection.localModel2")}</small>
+            {#if llmStatus?.active}<small><span class="mono">{llmStatus.model}</span> · {llmStatus.mode === 'subscription' ? translate("configurationSection.accountSubscription2") : llmStatus.mode === 'hosted' ? translate("configurationSection.hostedModel2") : translate("configurationSection.localModel2")}</small>
             {:else}<small>{translate("configurationSection.documentSuggestionsAndQuestionsOff")}</small>{/if}
           </div>
           <div class="cls-right">{#if llmStatus?.active}<button class="act-link" onclick={() => (modelDialogOpen = true)}>{translate("configurationSection.manage")}</button>
@@ -590,7 +582,7 @@
       <div class="cls-card" role="region" aria-label={translate("configurationSection.askYourDocumentsSettings")}>
         <div class="cls-head"><h3 id="research-context-title">{translate("configurationSection.askYourDocuments")}</h3><p>{translate("configurationSection.answersQuestionsFromYourDocuments")}</p><span class="cls-when">{translate("configurationSection.appliesToTheNextQuestion")}</span></div>
         <div class="cls-row"><div class="cls-main"><b>{translate("configurationSection.readingPerDocument")}</b>
-            {#if llmStatus?.active}<small style="text-transform:capitalize">{researchContextMode}</small>
+            {#if llmStatus?.active}<small>{RESEARCH_CONTEXT_MODES.find(mode => mode.id === researchContextMode).label}</small>
             {:else}<small>{translate("configurationSection.needsTheDocumentModel")}</small>{/if}</div>
           <div class="cls-right"><button class="act-link" onclick={toggleResearchOptions}>{researchOpen ? translate("configurationSection.hide") : translate("configurationSection.change")}</button></div></div>
         {#if researchOpen}<div class="cls-disc" bind:this={researchOptions} tabindex="-1" aria-labelledby="research-context-title"><div class="context-presets" role="radiogroup" aria-label={translate("configurationSection.howMuchToRead")}>
@@ -613,7 +605,7 @@
         </div>
         <div class="toolbar option-save">
           <button class="btn primary sm" disabled={busy || llmTesting}
-                  onclick={() => saveAnd(saveResearchContext, translate("configurationSection.readingAmountSaved"))}>{translate("configurationSection.saveReadingAmount")}</button>
+                  onclick={() => saveAnd(() => saveResearchContextMode(researchContextMode), translate("configurationSection.readingAmountSaved"))}>{translate("configurationSection.saveReadingAmount")}</button>
         </div>
       </div>{/if}
       </div>
@@ -622,9 +614,9 @@
         <div class="mdl" role="dialog" aria-label={translate("configurationSection.setUpDocumentModel")}>
           <div class="mdl-head">
             <b>{translate("configurationSection.setUpDocumentModel")}</b>
-            <button class="btn sm" aria-label={translate("common.close")} onclick={() => (modelDialogOpen = false)}><Icon name="x" size={13} /></button>
+            <button class="btn sm" disabled={busy} aria-label={translate("common.close")} onclick={() => (modelDialogOpen = false)}><Icon name="x" size={13} /></button>
           </div>
-          <div class="mdl-body">
+          <div class="mdl-body" inert={busy}>
       <span class="seg" style="margin-bottom:14px">
         <button disabled={modelSaving || loginBusy} class:on={llmMode === 'local'} onclick={() => setLLMMode('local')}>{translate("configurationSection.localModel")}</button>
         <button disabled={modelSaving || loginBusy} class:on={llmMode === 'hosted'} onclick={() => setLLMMode('hosted')}>{translate("configurationSection.hostedModel")}</button>
@@ -675,7 +667,7 @@
         <div class="field-label-row">
           <label for="l-model">{translate("configurationSection.model")}</label>
           {#if llmMode === 'subscription' && llmStatus?.subscription_connected}
-            <button class="act-link refresh-models" disabled={modelsLoading || modelSaving} onclick={loadSubscriptionModels}>{translate("configurationSection.refreshModels")}</button>
+            <button class="act-link refresh-models" disabled={modelsLoading || modelSaving || loginBusy} onclick={loadSubscriptionModels}>{translate("configurationSection.refreshModels")}</button>
           {/if}
         </div>
         {#if llmMode === 'subscription'}
@@ -749,13 +741,14 @@
       {/if}
 
           </div>
+          {#if saveErrors.model}<div class="err" role="alert">{saveErrors.model}</div>{/if}
           <div class="mdl-foot modal-actions">
             <span class="cls-note">{translate("configurationSection.enablingStartsSuggestionsForNewDocuments")}</span>
-            {#if llmStatus?.enabled}<button class="act-link" style="color:var(--muted)" disabled={busy || llmTesting}
-                onclick={() => saveAnd(() => saveClassifier(false), 'Model disabled; local matching settings unchanged').then(() => (modelDialogOpen = false))}>{translate("configurationSection.disableModel")}</button>{/if}
-            <button class="btn sm" onclick={() => (modelDialogOpen = false)}>{translate("common.cancel")}</button>
-            <button class="btn primary sm" disabled={busy || llmTesting || modelSaving || !!modelSaveError || !llmTestResult || (llmMode !== 'subscription' && !llm.endpoint_url) || !llm.model || (llmMode === 'subscription' && (!llmStatus?.subscription_connected || modelsLoading || !subscriptionModels.some(model => model.id === llm.model))) || (llmIsRemote && !llm.egress_ack)}
-                onclick={() => saveAnd(() => saveClassifier(true), translate("configurationSection.modelEnabled")).then(() => (modelDialogOpen = false))}>{translate("configurationSection.enableModel")}</button>
+            {#if llmStatus?.enabled}<button class="act-link" style="color:var(--muted)" disabled={busy || llmTesting || modelSaving || loginBusy}
+                onclick={() => saveClassifier(false)}>{translate("configurationSection.disableModel")}</button>{/if}
+            <button class="btn sm" disabled={busy} onclick={() => (modelDialogOpen = false)}>{translate("common.cancel")}</button>
+            <button class="btn primary sm" disabled={busy || llmTesting || modelSaving || loginBusy || !!modelSaveError || !llmTestResult || (llmMode !== 'subscription' && !llm.endpoint_url) || !llm.model || (llmMode === 'subscription' && (!llmStatus?.subscription_connected || modelsLoading || !subscriptionModels.some(model => model.id === llm.model))) || (llmIsRemote && !llm.egress_ack)}
+                onclick={() => saveClassifier(true)}>{translate("configurationSection.enableModel")}</button>
           </div>
         </div>
       {/if}

@@ -9,6 +9,7 @@
            listDecryptionPasswords, renameDecryptionPassword, deleteDecryptionPassword } from '../lib/api.js'
   import { session, refreshSession } from '../lib/session.svelte.js'
   import { fmtDate } from '../lib/format.js'
+  import { copyText } from '../lib/clipboard.js'
   import { hasCapability } from '../lib/capabilities.js'
   import Icon from '../lib/Icon.svelte'
   import EmailChangeDialog from '../lib/EmailChangeDialog.svelte'
@@ -27,6 +28,8 @@
   let newName = $state('')
   let tokenAccess = $state('read')
   let minted = $state('')   // freshly created secret, shown once
+  let minting = $state(false)
+  let mintedInput = $state()
   let pairingOpen = $state(false)
   let tokensLoading = $state(true)
   let foldersLoading = $state(true)
@@ -66,7 +69,10 @@
   ])
 
   let profile = $state({ display_name: session.user?.display_name || '', locale: session.user?.locale || '' })
+  const nameChanged = $derived(profile.display_name.trim() !== (session.user?.display_name || ''))
+  const localeChanged = $derived(profile.locale !== (session.user?.locale || ''))
   let profileBusy = $state(false)
+  let profileError = $state('')
   let avatarInput = $state()
   let emailDialogOpen = $state(false)
   let emailChangeButton = $state()
@@ -83,24 +89,34 @@
     notifyResult?.(translate('accountSettings.signInEmailChanged'))
   }
   async function saveProfile() {
-    if (demoVisitor) return
-    const notifyResult = notify
+    const userID = session.user.user_id
+    const notifyResult = accountNotify
+    const changes = {}
+    if (nameChanged) changes.display_name = profile.display_name.trim()
+    if (localeChanged) changes.locale = profile.locale
     profileBusy = true
+    profileError = ''
     try {
-      await patchMe({ display_name: profile.display_name.trim(), locale: profile.locale })
+      await patchMe(changes)
       await refreshSession()
-      notifyResult?.(translate('accountSettings.profileSaved'))
+      await tick()
+      if (session.user?.user_id === userID) notifyResult?.(translate('accountSettings.profileSaved'))
     } catch (ex) {
-      notifyResult?.(ex.message || translate('accountSettings.couldNotSaveTheProfile'))
+      profileError = ex.message || translate('accountSettings.couldNotSaveTheProfile')
     } finally { if (!disposed) profileBusy = false }
   }
   async function sendAvatar(file) {
-    if (!file || demoVisitor) return
-    const notifyResult = notify
-    try { await uploadAvatar(file); await refreshSession(); notifyResult?.(translate("accountSettings.avatarUpdated")) }
-    catch (ex) {
-      notifyResult?.(ex.message || translate("accountSettings.couldNotUploadTheAvatar"))
-    }
+    if (!file || demoVisitor || profileBusy) return
+    avatarInput.value = ''
+    profileBusy = true
+    profileError = ''
+    try {
+      const saved = await uploadAvatar(file)
+      session.user.avatar_url = saved.avatar_url
+      notify?.(translate("accountSettings.avatarUpdated"))
+    } catch (ex) {
+      profileError = ex.message || translate("accountSettings.couldNotUploadTheAvatar")
+    } finally { if (!disposed) profileBusy = false }
   }
 
   async function load({ background = false } = {}) {
@@ -166,13 +182,13 @@
   })
 
   // ---- decryption-password vault ----
-  let vault = $state([])
+  let vault = $state(null)
   let vaultErr = $state('')
   async function loadVault() {
     if (!accountToolsAvailable) return
+    vaultErr = ''
     try {
-      const res = await listDecryptionPasswords()
-      vault = res?.results || res || []
+      vault = (await listDecryptionPasswords()).results
     } catch (ex) { vaultErr = ex.message || translate("accountSettings.couldNotLoadTheVault") }
   }
   let editingVaultID = $state(0)
@@ -221,21 +237,33 @@
 
   async function mint(e) {
     e.preventDefault()
+    if (minting) return
     const name = newName.trim()
     if (!name) {
       notify?.(translate("accountSettings.giveTheTokenAName"))
       return
     }
+    minting = true
     try {
       const scopes = tokenAccess === 'write'
         ? 'documents:read,documents:write'
         : 'documents:read'
       const res = await createToken({ name, scopes })
-      minted = res?.token || ''
+      if (disposed) return
+      minted = res.token
       newName = ''
       notify?.(translate("accountSettings.tokenCreatedCopyItNowItIsShown"))
       load()
     } catch (ex) { notify?.(ex.message || translate("accountSettings.couldNotCreateAToken")) }
+    finally { minting = false }
+  }
+
+  async function copyToken() {
+    const token = minted
+    const copied = await copyText(token)
+    if (disposed || minted !== token) return
+    if (!copied) mintedInput.select()
+    notify?.(translate(copied ? 'accountSettings.tokenCopied' : 'twoFactorSettings.couldNotCopy'))
   }
 
   function revoke(token) {
@@ -311,10 +339,10 @@
 
   loadVault()
   // The Omnibox's Pair a phone command links here with ?pair=1.
-  untrack(() => {
-    if (route.query.get('pair') !== '1') return
+  $effect(() => {
+    if (route.query.get('pair') !== '1' || profileOnly) return
     if (accountToolsAvailable) pairingOpen = true
-    go(filingHref('#/settings'), { replace: true })
+    go('#/settings', { replace: true })
   })
 </script>
 
@@ -355,14 +383,14 @@
           {#if session.user?.avatar_url}<img src={session.user.avatar_url} alt="" />{:else}{(profile.display_name || session.user?.email || '?').split(/[\s@._-]+/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join('')}{/if}
         </span>
         {#if !demoVisitor}
-          <button class="act-link" onclick={() => avatarInput.click()}>{translate("accountSettings.changePhoto")}</button>
+          <button class="act-link" disabled={profileBusy} onclick={() => avatarInput.click()}>{translate("accountSettings.changePhoto")}</button>
           <input bind:this={avatarInput} type="file" accept="image/png,image/jpeg" hidden onchange={(e) => sendAvatar(e.target.files[0])} />
         {/if}
       </div>
       <div class="profile-fields">
         <div class="field">
           <label for="p-name">{translate("accountSettings.displayName")}</label>
-          <input id="p-name" class="input" bind:value={profile.display_name} readonly={demoVisitor} />
+          <input id="p-name" class="input" bind:value={profile.display_name} readonly={demoVisitor || profileBusy} />
           {#if demoVisitor}<span class="sub">{translate("accountSettings.demoProfilesAreReadOnly")}</span>{/if}
         </div>
         <div class="field">
@@ -387,7 +415,7 @@
         </div>
         <div class="field">
           <label for="p-language">{translate('language.label')}</label>
-          <select id="p-language" class="input" bind:value={profile.locale} disabled={demoVisitor}>
+          <select id="p-language" class="input" bind:value={profile.locale} disabled={demoVisitor || profileBusy}>
             <option value="">{translate('language.automatic')}</option>
             {#each availableLocales() as locale}
               <option value={locale}>{displayLanguage(locale)}</option>
@@ -398,8 +426,9 @@
       </div>
     </div>
     {#if !demoVisitor}
+      {#if profileError}<div class="err" role="alert">{profileError}</div>{/if}
       <div class="card-foot">
-        <button class="btn primary sm" disabled={profileBusy} onclick={saveProfile}>{translate("accountSettings.saveProfile")}</button>
+        <button class="btn primary sm" disabled={profileBusy || (!nameChanged && !localeChanged)} onclick={saveProfile}>{translate("accountSettings.saveProfile")}</button>
       </div>
     {/if}
   </section>
@@ -409,7 +438,7 @@
       onClose={closeEmailDialog} onChanged={emailChanged} />
   {/if}
 
-  {#if !demoVisitor && session.user?.authn_by === 'local-auth'}
+  {#if !demoVisitor && emailChangeMode !== 'oidc' && session.user?.authn_by === 'local-auth'}
     <TwoFactorSettings {notify} />
   {/if}
 
@@ -475,8 +504,8 @@
       <div class="minted-token">
         <label for="minted">{translate("accountSettings.newTokenCopyItNowItIs")}</label>
         <div>
-          <input id="minted" class="input mono" readonly value={minted} />
-          <button class="btn sm" type="button" onclick={() => { navigator.clipboard?.writeText(minted); notify?.(translate("accountSettings.tokenCopied")) }}>{translate("accountSettings.copy")}</button>
+          <input id="minted" class="input mono" bind:this={mintedInput} readonly value={minted} />
+          <button class="btn sm" type="button" onclick={copyToken}>{translate("accountSettings.copy")}</button>
         </div>
       </div>
     {/if}
@@ -484,18 +513,18 @@
       <div class="field">
         <label for="token-name">{translate("accountSettings.tokenName")}</label>
         <input id="token-name" class="input" placeholder={translate("accountSettings.eGPhoneOrArchiveScript")}
-               maxlength="64" required bind:value={newName} />
+               maxlength="64" required disabled={minting} bind:value={newName} />
       </div>
       <div class="field">
         <span class="field-label">{translate("accountSettings.access")}</span>
         <span class="seg token-access" aria-label={translate("accountSettings.tokenAccess")}>
-          <button type="button" class:on={tokenAccess === 'read'} aria-pressed={tokenAccess === 'read'}
+          <button type="button" disabled={minting} class:on={tokenAccess === 'read'} aria-pressed={tokenAccess === 'read'}
                   onclick={() => tokenAccess = 'read'}>{translate("accountSettings.readOnly")}</button>
-          <button type="button" class:on={tokenAccess === 'write'} aria-pressed={tokenAccess === 'write'}
+          <button type="button" disabled={minting} class:on={tokenAccess === 'write'} aria-pressed={tokenAccess === 'write'}
                   onclick={() => tokenAccess = 'write'}>{translate("accountSettings.readWrite")}</button>
         </span>
       </div>
-      <button class="btn primary token-create"><Icon name="plus" size={13} /> {translate("accountSettings.createToken")}</button>
+      <button class="btn primary token-create" disabled={minting}><Icon name="plus" size={13} /> {translate("accountSettings.createToken")}</button>
     </form>
     {@render tokenRows(apiTokens, translate("accountSettings.noApiTokens"), false)}
   </section>
@@ -519,8 +548,11 @@
           <p>{translate("accountSettings.encryptedPasswordsReusedWhenMatchingProtectedDocuments")}</p>
         </div>
       </div>
-      {#if vaultErr}<div class="err">{vaultErr}</div>{/if}
-      {#if vault.length}
+      {#if vaultErr}
+        <div class="err" role="alert">{vaultErr} <button class="btn sm" onclick={loadVault}>{translate("common.retry")}</button></div>
+      {:else if !vault}
+        <p class="empty-setting" role="status">{translate("common.loading")}</p>
+      {:else if vault.length}
         <div class="settings-list vault-list">
           <div class="vault-columns">
             <span class="vault-column-label">{translate("accountSettings.savedPasswordLabel")}</span>

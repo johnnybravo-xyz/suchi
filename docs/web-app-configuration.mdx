@@ -9,14 +9,12 @@ section while the status badges are still loading.
 
 | Group                    | Sections                                           |
 | ------------------------ | -------------------------------------------------- |
-| **Structure and access** | **Filing tree**, **People**, **Metadata**           |
+| **People and access**    | **People**, **Metadata**                            |
 | **Document intake**      | **Watched folder**, **Email intake**                |
 | **Processing**           | **Classification**, **Automations**                |
 | **Advanced**             | **Folder layouts**, **Scan processing**, **OCR and backups** |
 
-The configuration frame fills the available screen height. Long sections scroll
-inside the right pane without moving section navigation or the version footer.
-On narrow screens, section navigation becomes a horizontally scrolling rail.
+**Filing tree** is next to **Overview**, above the grouped sections.
 
 Filing trees, metadata, rules, Views, mailboxes/password records, and
 memberships use the current system. Accounts/groups, global capabilities,
@@ -24,13 +22,10 @@ profiles, watched folders, OCR/models, and backups are server-wide.
 
 ## Archive setup
 
-A fresh archive has only System/Inbox, without an implicit preset or filing Index.
-Administrators complete archive setup in **Settings > Archive configuration**,
-whose shared sidebar exposes Filing tree, People, Metadata, Watched folder, Email
-intake, Classification, Automations, OCR and backups, plus every other enabled
-option. Every section is usable before a tree is chosen.
+A fresh archive has only System/Inbox. **Filing tree** is the only required
+setup step, and you can use every other section before choosing a tree.
 
-Filing tree is the only setup requirement. Choose a preset, or select **Blank**
+Choose a preset, or select **Blank**
 and confirm that documents will stay in Inbox until you add categories.
 Choose **Review change**, then **Apply reviewed change**. The review shows
 **Filing tree updated** when the change is saved. Importing a tree also completes
@@ -45,23 +40,16 @@ the sidebar. Later applications merge, without resetting existing filing.
 Validation checks supported structure, not domain correctness or rule trust.
 See [Filing trees](/jd) for destination, collision and export rules.
 
-Incomplete setup shows **Choose your filing tree** on Dashboard and in the
-sidebar on other screens, with **Continue setup**. The action opens **Archive
-configuration > Filing tree**. The reminder has no dismissal control and remains
-visible across navigation and browser reloads until an administrator chooses a
-preset, confirms Blank, or imports a tree. If setup status cannot be verified,
-Dashboard keeps the step visible and offers **Retry setup status**.
-
-While setup is incomplete, Settings shows the same reminder and **Continue setup**
-above the ordinary content. It never replaces or locks Archive Configuration
-sections.
+Until you save a tree, **Continue setup** on Dashboard, in the sidebar or in
+Settings opens **Filing tree**. If Suchi cannot check setup status, choose
+**Retry setup status**.
 
 After the filing tree is chosen, an empty archive advances to **Add your first
 document**. One document still awaiting review, filing, or processing advances
 to the final step. The guide disappears once that first document is ready; the
 normal Dashboard counters and lists remain visible throughout.
 
-## Structure and access
+## People and access
 
 ### Filing tree
 
@@ -77,10 +65,8 @@ admit admins only. Membership and document ACLs remain separate.
 
 ### People
 
-**People** contains Users and Groups. Groups expands its members beside the
-selected group. User capabilities are under **Additional access**; hidden member
-choices are not saved when creating an admin. Archive Configuration reuses the
-same user-creation form.
+Under **Users**, expand **Additional access** to change a person's capabilities.
+Under **Groups**, choose **Members** to add or remove people.
 
 Open **Share documents with family or a team** for a walkthrough. Give each
 person a Member account and access to the appropriate filing system. For a
@@ -89,9 +75,9 @@ choose **Access**, select the person or group, and choose **View > Add**.
 They can sign in to read it without a public link. Sharing a saved View
 does not grant access to its documents.
 
-When OIDC is configured, People cannot create password accounts: users
-self-provision through browser sign-in only when their verified provider email
-is unused. `ADMIN_EMAIL` can grant the first matching provisioned identity the
+With OIDC, **People** omits password account creation and local two-factor
+reset. New users sign in through the identity provider with an unused, verified
+email address. `ADMIN_EMAIL` can grant the first matching new account the
 administrator role; it does not find or merge a returning account.
 
 ### Additional access
@@ -128,13 +114,15 @@ values remain editable.
 
 ### Watched folder
 
-**Watched folder** names its read-only contract and shows whether server
-configuration includes subfolders. The source directory must already exist and
-be readable by the Suchi process; a failed live reload reports permission
-failures and restores the previous settings. Invalid sidecars remain atomic and
-blocked, retried hourly rather than every five minutes, and never partially
-applied. Editing the sidecar, or correcting its custom-field definition under
-**Metadata**, retries it at once. Suchi does not move, rename, delete or write files and sidecars.
+Enter an existing directory that Suchi can read. Select an owner with access
+to the destination filing system, then choose **Save folder**. To stop watching
+a folder configured here, clear both the directory and owner and save again.
+The form shows the effective settings after saving. Server configuration takes
+precedence and controls whether Suchi includes subfolders.
+
+Suchi never changes files or sidecars in the source directory. See
+[Filesystem-watch ingest](/config#filesystem-watch-ingest) for sidecar errors
+and retries.
 
 ### Email intake
 
@@ -152,7 +140,9 @@ mode**. **Similar documents** and its review/automatic thresholds expand under
 
 Similar documents uses model-free matching against already-filed documents; it
 does not send text outside the archive. **Document model** opens its own setup
-dialog. The default model/date **Model confidence** threshold is `0.70`; local
+dialog. **Active** shows the model currently in use, not unsaved edits. If a
+save fails, correct the settings and retry in the dialog.
+The default model/date **Model confidence** threshold is `0.70`; local
 automatic and review-suggestion thresholds default to `0.90` and `0.50`.
 Explicit rules remain independent, and changing these settings does not accept
 existing pending suggestions.

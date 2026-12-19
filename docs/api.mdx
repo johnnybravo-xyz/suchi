@@ -480,16 +480,18 @@ a failed request.
 
 ### `PATCH /api/users/me`
 
-Update only the caller's display name:
+Update your display name, language, or both. Omitted fields are unchanged.
 
 ```json
-{ "display_name": "Ritesh S." }
+{ "display_name": "Ritesh S.", "locale": "auto" }
 ```
 
-`display_name` is trimmed and must contain 1–120 characters. The strict decoder
-rejects `email` and every other unknown field with **400** `bad_json`; an empty
-body returns **400** `no_fields`. Successful writes emit
-`user.display_name_changed` and return the fresh `UserSelf` shape.
+`display_name` is trimmed and must contain 1–120 Unicode code points.
+`locale` accepts a supported language; `auto` or an empty string restores
+browser negotiation. An unsupported language returns `400 unsupported_locale`,
+unknown fields such as `email` return `400 bad_json`, and `{}` returns
+`400 no_fields`. Success returns the updated `UserSelf` and records
+`user.display_name_changed` or `user.locale_changed` for each supplied field.
 
 ### `POST /api/users/me/email`
 

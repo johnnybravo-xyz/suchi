@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	pluginapi "github.com/johnnybravo-xyz/suchi/plugin-api"
 
@@ -98,6 +99,19 @@ func (s *Server) Whoami(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, self)
 }
 
+func (s *Server) displayName(w http.ResponseWriter, raw string) (string, bool) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		s.writeError(w, http.StatusBadRequest, "empty_display_name", "display_name cannot be empty")
+		return "", false
+	}
+	if utf8.RuneCountInString(name) > 120 {
+		s.writeError(w, http.StatusBadRequest, "display_name_too_long", "display_name must be 120 characters or fewer")
+		return "", false
+	}
+	return name, true
+}
+
 // PatchSelf serves PATCH /api/users/me. Display name and locale are sparse,
 // independently updateable profile fields. An empty locale restores browser
 // negotiation.
@@ -123,13 +137,9 @@ func (s *Server) PatchSelf(w http.ResponseWriter, r *http.Request) {
 
 	var name string
 	if body.DisplayName != nil {
-		name = strings.TrimSpace(*body.DisplayName)
-		if name == "" {
-			s.writeError(w, http.StatusBadRequest, "empty_display_name", "display_name cannot be empty")
-			return
-		}
-		if len(name) > 120 {
-			s.writeError(w, http.StatusBadRequest, "display_name_too_long", "display_name must be 120 characters or fewer")
+		var ok bool
+		name, ok = s.displayName(w, *body.DisplayName)
+		if !ok {
 			return
 		}
 	}
@@ -311,15 +321,8 @@ func (s *Server) PatchUser(w http.ResponseWriter, r *http.Request) {
 	args := []any{time.Now().Unix()}
 
 	if body.DisplayName != nil {
-		name := strings.TrimSpace(*body.DisplayName)
-		if name == "" {
-			s.writeError(w, http.StatusBadRequest, "empty_display_name",
-				"display_name cannot be empty")
-			return
-		}
-		if len(name) > 120 {
-			s.writeError(w, http.StatusBadRequest, "display_name_too_long",
-				"display_name must be 120 characters or fewer")
+		name, ok := s.displayName(w, *body.DisplayName)
+		if !ok {
 			return
 		}
 		sets = append(sets, "display_name = ?")

@@ -140,7 +140,12 @@ func TestPatchSelf_EmptyAndTooLong(t *testing.T) {
 		t.Errorf("whitespace-only name status=%d, want 400", code)
 	}
 
-	long := `{"display_name":"` + strings.Repeat("x", 121) + `"}`
+	name := strings.Repeat("林", 120)
+	code, self := doPatchSelf(t, s, `{"display_name":"`+name+`"}`, memberPrincipal(1))
+	if code != 200 || self.DisplayName != name {
+		t.Errorf("120-character Unicode name: status=%d name=%q", code, self.DisplayName)
+	}
+	long := `{"display_name":"` + name + `林"}`
 	code, _ = doPatchSelf(t, s, long, memberPrincipal(1))
 	if code != 400 {
 		t.Errorf("121-char name status=%d, want 400", code)

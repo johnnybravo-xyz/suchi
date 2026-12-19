@@ -21,6 +21,12 @@
   const currentItem = $derived(ARCHIVE_SETTINGS_ITEMS.find((item) => item.name === initialSection))
   const current = $derived(currentItem?.name ?? 'overview')
   let statuses = $state({})
+  let content = $state()
+
+  // This pane scrolls independently of the shell's route scroller.
+  $effect(() => {
+    if (current && content) content.scrollTop = 0
+  })
 
   function titleCase(value) {
     return String(value || '').replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
@@ -67,8 +73,8 @@
         directory || translate("archiveSettings.browserUploadsAndConnectedAppsRemainAvailable"), directory ? 'ok' : 'warn')
     })
     show('mail', listEmailAccounts({ counts: 1 }), ({ count, enabled_count: enabled }) =>
-      status(enabled ? translate("archiveSettings.valueActive", { enabled: formatNumber(enabled) }) : translate("archiveSettings.notSet"),
-        enabled ? plural("archiveSettings.connectedMailboxCount", count) : translate("archiveSettings.noMailboxesConnected"), enabled ? 'ok' : 'warn'))
+      status(count ? translate("archiveSettings.valueActive", { enabled: formatNumber(enabled) }) : translate("archiveSettings.notSet"),
+        count ? plural("archiveSettings.connectedMailboxCount", count) : translate("archiveSettings.noMailboxesConnected"), enabled ? 'ok' : 'warn'))
     show('llm', getLLMSettings(), value =>
       status(translate(value.active ? "archiveSettings.modelActive" : value.archive_enabled ? "archiveSettings.localMatching" : "archiveSettings.manual"),
         value.active ? value.model || translate("archiveSettings.configuredModel") : translate("archiveSettings.noExternalModel"), value.active || value.archive_enabled ? 'ok' : ''))
@@ -111,7 +117,7 @@
     </nav>
   </aside>
 
-  <div class="archive-content" role="region" aria-label={translate("archiveSettings.configurationContent")}>
+  <div bind:this={content} class="archive-content" role="region" aria-label={translate("archiveSettings.configurationContent")}>
     {#if systems.introduced && (current === 'overview' || current === 'users' || current === 'metadata' || current === 'filing-tree' || current === 'folder-layouts')}
       <SystemSettings {notify} />
     {/if}

@@ -3,17 +3,13 @@ title: "My account"
 description: "Change your profile, secure your sign-in and pair Suchi Companion with a filing system."
 ---
 
-**Settings > My account** contains Profile, Security, Mobile app, Watched
-folders, API tokens, Saved decryption passwords, and Mailboxes for capable
-members. **Watched folders** lists the server's watched folder when it files
-documents for you in this filing system, and every folder your paired apps
-import from. It is read-only; disconnecting an app removes its folders. **Profile** saves
-the display name/photo and shows the canonical sign-in email and method.
+Open **Settings > My account** to see your sign-in email and method. In
+**Profile**, edit your display name or language and choose **Save profile**.
+**Change photo** saves the picture immediately without changing either field.
 
-Demo visitors and the fixed development account have a read-only email with no
-mutation control. Profile fields sit side by side on wide screens and stack on
-phones. The account pane scrolls with clearance between its content and
-scrollbar, while the Settings tabs and version footer stay visible.
+Demo profiles are read-only. The fixed development account cannot change its
+email. Without access to a filing system, you can still manage your profile
+and, for local sign-in, two-factor authentication.
 
 ## Language and regional formats
 
@@ -66,7 +62,7 @@ apps remain valid, and the recovery-code screen says how many there are so you
 can review them under **API tokens**. OIDC accounts use their provider's authentication policy and
 do not show local two-factor controls.
 
-An administrator sees a **2FA** badge in **Archive configuration > People >
+On a local-password server, an administrator sees a **2FA** badge in **Archive configuration > People >
 Users** and can reset another user's factor after entering the administrator's
 own password and, when enabled, second factor. The reset signs out the target's
 browsers but preserves API/mobile tokens. If no administrator can sign in, stop
@@ -74,11 +70,11 @@ the server and use the [offline reset command](/cli#suchi-auth-reset-two-factor-
 
 ## Pair a mobile app
 
-**Pair mobile app** generates a private, single-use QR code that expires in five
-minutes. Scan it in Suchi and confirm the server address. A new code replaces the
-old one; closing cancels unused codes. If scanning/copying fails, manually select
-the link and use **Paste pairing link** in the app. Manual server/password/API-token
-sign-in remains available. Pairing is part of the v0.1.0 Companion contract.
+Choose **Pair mobile app > Generate QR code** or start with **Pair a phone**
+in the search box. Scan the private, single-use QR code in Suchi Companion
+and confirm the server address. It expires in five minutes. A new code replaces
+the old one; closing the dialog cancels unused codes. If scanning fails, copy
+the link and use **Paste pairing link** in the app.
 
 Each successful exchange adds a separate **Mobile app** entry showing device
 name, read/write access, connection and last-use dates. Updated apps let you name
@@ -88,11 +84,24 @@ list refreshes during/after pairing and on window focus. **Revoke**, or signing
 out in the app, removes the connection; generating, cancelling or expiring a
 code creates no device entry.
 
-Pairing/token rows retain their system binding; changing systems requires a new
-pairing. Membership removal revokes system credentials/shares permanently. Manual
-connections stay under **API tokens**.
+Pairing is specific to a filing system. Pair again to use another system.
+Removing a membership permanently revokes that system's credentials and shares.
+
+**Watched folders** lists the server folder when it files documents for you in
+this system and the folders reported by your paired apps. The list is read-only.
+Disconnecting an app removes its folders.
 
 See [Suchi Companion](/companion) for scanning, folder imports and offline access.
+
+## API tokens
+
+Choose a name and **Read only** or **Read & write**, then select **Create
+token**. Copy the token now: it won't be shown again. If clipboard access is
+blocked, copy the selected text manually.
+
+Manual connections appear here. Administrators also see other users' tokens
+and paired devices for the current filing system. **Revoke** ends access for
+that token immediately.
 
 ## Saved decryption passwords
 
