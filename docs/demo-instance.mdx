@@ -15,10 +15,9 @@ maintained separately in
 ## Seed data
 
 ```bash
-PUBLIC_URL=http://localhost:8000 \
-DATA_DIR=./demo-data \
-SUCHI_DEMO_MODE=1 \
-suchi demo --corpus-file ./corpus-v0.7.0.tar.gz
+export DATA_DIR="$(mktemp -d)" SUCHI_DEMO_MODE=1
+export LISTEN_ADDR=127.0.0.1:8000 PUBLIC_URL=http://127.0.0.1:8000
+suchi demo --corpus-file ./corpus-v0.7.0.tar.gz && suchi serve
 ```
 
 Useful flags:
@@ -40,8 +39,8 @@ data directory has no database. Normal `suchi serve` startup never fetches
 content.
 
 All three sources are operator-selected trust boundaries. A URL uses its
-`.sha256` sidecar when available and can also receive an explicit expected
-checksum, but remains accepted without either. A local archive or extracted
+`.sha256` sidecar when available, but the CLI also accepts a URL without one.
+A local archive or extracted
 directory is not authenticated by the CLI. Verify inputs independently and use
 HTTPS for remote sources. A checksum proves byte identity, not that a corpus is
 appropriate or harmless.
@@ -69,10 +68,10 @@ and `extractor=demo-corpus`; no model confidence or human review is invented.
 Evidence must come from the fixture. Reseeding preserves existing documents;
 updated fixtures take effect on a fresh demo volume at the next reset.
 
-Corpus v0.7.0 pairs with Suchi v0.7.0. The first four saved Views in the
-current source cover a hospital reimbursement, tax records, a passport renewal
-and rent receipts. Open **Rent receipts · Flat 3A** and check May. Two receipts
-cover that month's rent, while April has none.
+The first three saved Views cover a hospital reimbursement, tax records and a
+passport renewal. The fourth checks a monthly sequence: payslips in the
+v0.7.0 tarball, rent receipts in the newer demo source. In **Rent receipts ·
+Flat 3A**, May has two receipts and April has none.
 
 **Recently added** starts with a Japanese electricity bill, a Korean mobile
 bill and a car loan repayment schedule. The seeder preserves manifest order;
