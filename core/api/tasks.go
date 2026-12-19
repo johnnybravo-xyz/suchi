@@ -500,7 +500,7 @@ func approvalAssigneeSQL(userID int64, role string) (string, []any) {
 }
 
 // proposalEligibilityCache keys only the fields that determine eligibility, so
-// equivalent proposals share one archive-wide stale-document count per request.
+// equivalent proposals share one stale-document check per request.
 type proposalEligibilityCache map[string]bool
 
 func proposalEligibilityKey(vars map[string]any) (string, error) {

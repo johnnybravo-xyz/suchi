@@ -105,6 +105,25 @@ func TestDetect_StartsRun_WhenStaleFound(t *testing.T) {
 	}
 }
 
+func TestDetect_RejectsRevisionThatWouldChangeInStorage(t *testing.T) {
+	revision := int64(1<<53 + 1)
+	if int64(int(revision)) != revision {
+		t.Skip("all int revisions fit exactly in a JSON float on this platform")
+	}
+	e, d, owner := newDetectorEngine(t)
+	seedDoc(t, t.Context(), d, owner, "sha-stale", 1)
+	if err := rescan.EnsureProposals(t.Context(), d, 1, e, rescan.Versions{OCR: 2}); err != nil {
+		t.Fatal(err)
+	}
+	err := rescan.EnsureProposals(t.Context(), d, 1, e, rescan.Versions{OCR: int(revision)})
+	if !errors.Is(err, rescan.ErrMalformedProposalVars) {
+		t.Fatalf("expected invalid revision, got %v", err)
+	}
+	if countProposalRuns(t, t.Context(), d, "running") != 1 || countProposalRuns(t, t.Context(), d, "cancelled") != 0 {
+		t.Fatal("invalid revision replaced the previous reminder")
+	}
+}
+
 func TestDetect_LegacyUserRunsDoNotSuppressReminder(t *testing.T) {
 	ctx := t.Context()
 	e, d, owner := newDetectorEngine(t)

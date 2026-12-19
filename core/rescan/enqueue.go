@@ -311,11 +311,16 @@ func staleColumn(opts Options) (string, int, bool) {
 	return "", 0, false
 }
 
-// CountStale returns how many live docs' pipeline_version_<kind> is
-// behind the given current version. Used by the boot-time detector
-// in detect.go — the tasks-inbox proposal only surfaces when > 0.
+// CountStale includes all live documents, even those not eligible for a proposal.
 func CountStale(ctx context.Context, d *db.DB, systemID int64, kind string, current int) (int, error) {
-	return countStale(ctx, d, systemID, kind, current, 0, false)
+	col, _, ok := staleColumn(Options{Stale: kind})
+	if !ok {
+		return 0, fmt.Errorf("rescan: unknown kind %q", kind)
+	}
+	var n int
+	err := d.Read.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents d
+		WHERE d.system_id = ? AND d.trashed_at IS NULL AND d.`+col+` < ?`, systemID, current).Scan(&n)
+	return n, err
 }
 
 // CountProposalStale counts results eligible for an automatic upgrade
@@ -323,11 +328,13 @@ func CountStale(ctx context.Context, d *db.DB, systemID int64, kind string, curr
 // are new or already need attention, not candidates for a second prompt.
 // LLM version 0 means no successful classifier run, not an older result.
 func CountProposalStale(ctx context.Context, d *db.DB, systemID int64, kind string, current int) (int, error) {
-	minimum := 0
-	if kind == "llm" {
-		minimum = 1
+	where, args, err := proposalWhere(systemID, kind, current)
+	if err != nil {
+		return 0, err
 	}
-	return countStale(ctx, d, systemID, kind, current, minimum, true)
+	var n int
+	err = d.Read.QueryRowContext(ctx, `SELECT COUNT(*) FROM documents d WHERE `+where, args...).Scan(&n)
+	return n, err
 }
 
 // ProposalTargets returns a deterministic, bounded preview using the exact
@@ -336,11 +343,7 @@ func ProposalTargets(ctx context.Context, d *db.DB, systemID int64, kind string,
 	if limit <= 0 {
 		return []ProposalTarget{}, nil
 	}
-	minimum := 0
-	if kind == "llm" {
-		minimum = 1
-	}
-	where, args, err := proposalWhere(systemID, kind, current, minimum)
+	where, args, err := proposalWhere(systemID, kind, current)
 	if err != nil {
 		return nil, err
 	}
@@ -366,42 +369,15 @@ func ProposalTargets(ctx context.Context, d *db.DB, systemID int64, kind string,
 	return targets, rows.Err()
 }
 
-func countStale(ctx context.Context, d *db.DB, systemID int64, kind string, current, minimum int, proposal bool) (int, error) {
-	if proposal {
-		where, args, err := proposalWhere(systemID, kind, current, minimum)
-		if err != nil {
-			return 0, err
-		}
-		var n int
-		err = d.Read.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM documents d WHERE `+where, args...).Scan(&n)
-		return n, err
-	}
-	col, _, ok := staleColumn(Options{Stale: kind})
-	if !ok {
-		return 0, fmt.Errorf("rescan: unknown kind %q", kind)
-	}
-	query := `SELECT COUNT(*) FROM documents d WHERE d.system_id = ? AND d.trashed_at IS NULL AND d.` + col + ` < ?`
-	args := []any{systemID, current}
-	if minimum > 0 {
-		query += ` AND d.` + col + ` >= ?`
-		args = append(args, minimum)
-	}
-	var n int
-	err := d.Read.QueryRowContext(ctx, query, args...).Scan(&n)
-	return n, err
-}
-
-func proposalWhere(systemID int64, kind string, current, minimum int) (string, []any, error) {
+func proposalWhere(systemID int64, kind string, current int) (string, []any, error) {
 	col, _, ok := staleColumn(Options{Stale: kind})
 	if !ok {
 		return "", nil, fmt.Errorf("rescan: unknown kind %q", kind)
 	}
 	where := `d.system_id = ? AND d.trashed_at IS NULL AND d.` + col + ` < ?`
 	args := []any{systemID, current}
-	if minimum > 0 {
-		where += ` AND d.` + col + ` >= ?`
-		args = append(args, minimum)
+	if kind == "llm" {
+		where += ` AND d.pipeline_version_llm >= 1`
 	}
 	where += ` AND ` + runnableDocumentWhere + ` AND NOT EXISTS (
 		SELECT 1 FROM jobs j

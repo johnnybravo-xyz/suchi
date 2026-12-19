@@ -130,7 +130,9 @@ the previous version. See [Backup and restore](https://docs.suchi.page/backup-re
   an error when the API returns `204 No Content`
   ([#13](https://github.com/johnnybravo-xyz/suchi/pull/13)).
 - Invalid rescan proposals no longer prevent Approvals or dashboard counts
-  from loading. Only Suchi can start a rescan proposal.
+  from loading. Only Suchi can start a rescan proposal. Thanks to
+  [David Licea (@darklabs9)](https://github.com/darklabs9) for finding the
+  issue and proposing a fix.
 
 ## [0.6.0] - 2026-11-27
 

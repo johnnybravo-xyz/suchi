@@ -191,6 +191,13 @@ func TestCountProposalStale_LLMExcludesNeverProcessed(t *testing.T) {
 	if got != 1 {
 		t.Fatalf("LLM proposal stale count = %d, want only prior successful version", got)
 	}
+	if _, err := d.Write.ExecContext(ctx, `UPDATE documents SET pipeline_version_llm = 2 WHERE id = ?`, older); err != nil {
+		t.Fatal(err)
+	}
+	needed, err := rescan.ProposalStillNeeded(ctx, d, 1, map[string]any{"kind": "llm", "current_version": 2})
+	if err != nil || needed {
+		t.Fatalf("only unclassified and current documents: needed=%v err=%v", needed, err)
+	}
 }
 
 func TestCountProposalStale_ExcludesDocumentsAlreadyNeedingProcessing(t *testing.T) {

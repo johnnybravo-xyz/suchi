@@ -44,20 +44,28 @@ var ErrMalformedProposalVars = fmt.Errorf("rescan: malformed proposal vars")
 // ProposalStillNeeded reports whether a rescan proposal still has eligible
 // work. target_documents is a bounded preview and is deliberately ignored.
 func ProposalStillNeeded(ctx context.Context, d *db.DB, systemID int64, vars map[string]any) (bool, error) {
-	kind, _ := vars["kind"].(string)
-	if _, _, ok := staleColumn(Options{Stale: kind}); !ok {
-		return false, ErrMalformedProposalVars
-	}
-	currentVersion, err := proposalTargetVersion(vars)
+	kind, currentVersion, err := proposalRevision(vars)
 	if err != nil {
 		return false, err
 	}
 
-	count, err := CountProposalStale(ctx, d, systemID, kind, currentVersion)
+	where, args, err := proposalWhere(systemID, kind, currentVersion)
 	if err != nil {
 		return false, err
 	}
-	return count > 0, nil
+	var needed bool
+	err = d.Read.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents d WHERE `+where+`)`, args...).Scan(&needed)
+	return needed, err
+}
+
+// Validate the same fields before storing a proposal and when reading it back.
+func proposalRevision(vars map[string]any) (string, int, error) {
+	kind, _ := vars["kind"].(string)
+	if _, _, ok := staleColumn(Options{Stale: kind}); !ok {
+		return "", 0, ErrMalformedProposalVars
+	}
+	version, err := proposalTargetVersion(vars)
+	return kind, version, err
 }
 
 func proposalTargetVersion(vars map[string]any) (int, error) {
@@ -81,7 +89,8 @@ func proposalTargetVersion(vars map[string]any) (int, error) {
 	default:
 		return 0, ErrMalformedProposalVars
 	}
-	if version <= 0 {
+	// Persisted JSON numbers are decoded as float64. Never round a revision.
+	if version <= 0 || int(float64(version)) != version {
 		return 0, ErrMalformedProposalVars
 	}
 	return version, nil
@@ -151,14 +160,17 @@ func reconcile(ctx context.Context, d *db.DB, systemID int64, engine *approvals.
 		}
 		return nil
 	}
+	// Validate the persisted fields before superseding an existing reminder.
+	vars := map[string]any{"kind": kind, "current_version": recommended, "stale_count": stale}
+	if _, _, err := proposalRevision(vars); err != nil {
+		return err
+	}
 	// Case 2: pending run exists at a stale version. Supersede.
-	if pending != nil {
-		if pendingVersion < recommended {
-			if err := engine.Cancel(ctx, pending.ID, "detect: superseded by newer version", systemActor()); err != nil {
-				return err
-			}
-			pending = nil
+	if pending != nil && pendingVersion < recommended {
+		if err := engine.Cancel(ctx, pending.ID, "detect: superseded by newer version", systemActor()); err != nil {
+			return err
 		}
+		pending = nil
 	}
 	// Dismissal is durable as soon as Resolve commits, even if its advance
 	// job has not finished. Reuse that history across definition versions.
@@ -204,20 +216,9 @@ func reconcile(ctx context.Context, d *db.DB, systemID int64, engine *approvals.
 	if err != nil {
 		return fmt.Errorf("load rescan-proposal targets for %s: %w", kind, err)
 	}
-	vars := map[string]any{
-		"kind": kind,
-		// Retain the persisted field name for proposals created by older
-		// builds; it now carries the tagged recommendation threshold.
-		"current_version":  recommended,
-		"stale_count":      stale,
-		"target_documents": targets,
-	}
-	runID, err := engine.Start(ctx, systemID, ProposalSlug, 0, vars, systemActor())
-	if err != nil {
+	vars["target_documents"] = targets
+	if _, err := engine.Start(ctx, systemID, ProposalSlug, 0, vars, systemActor()); err != nil {
 		return fmt.Errorf("start rescan-proposal for %s: %w", kind, err)
-	}
-	if engine != nil {
-		_ = runID // logging happens inside engine.Start
 	}
 	return nil
 }

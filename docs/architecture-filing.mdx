@@ -73,8 +73,9 @@ source, field and access state. See
 [Approvals](/approvals#timeouts-and-recovery).
 
 Only the [rescan detector](/pipeline-versions#automatic-proposals) starts
-`rescan-proposal` runs. The inbox and detector ignore legacy runs tied to a user
-or document. A missing or invalid pipeline revision makes a proposal ineligible
+`rescan-proposal` runs. The detector checks the pipeline kind and positive
+revision before saving a proposal. The inbox and detector ignore legacy runs
+tied to a user or document. A missing or invalid revision makes a proposal ineligible
 for listing, counting and resolution without hiding unrelated reviews.
 
 Approval run/task IDs use AUTOINCREMENT; run allocation also skips retained legacy
