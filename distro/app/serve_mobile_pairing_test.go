@@ -190,7 +190,9 @@ func TestMobilePairingRegistersConnectedApps(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				decoded, err := qrcode.NewQRCodeReader().Decode(bitmap, nil)
+				decoded, err := qrcode.NewQRCodeReader().Decode(bitmap, map[gozxing.DecodeHintType]any{
+					gozxing.DecodeHintType_PURE_BARCODE: true,
+				})
 				if err != nil {
 					t.Fatal(err)
 				}

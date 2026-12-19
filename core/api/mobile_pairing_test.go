@@ -112,7 +112,10 @@ func TestMobilePairingCreatesLocalQRAndStoresOnlyDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := qrcode.NewQRCodeReader().Decode(bitmap, nil)
+	// The response is an upright QR image, not a camera frame to search.
+	decoded, err := qrcode.NewQRCodeReader().Decode(bitmap, map[gozxing.DecodeHintType]any{
+		gozxing.DecodeHintType_PURE_BARCODE: true,
+	})
 	if err != nil || decoded.GetText() != out.PairingURL {
 		t.Fatalf("QR roundtrip failed: %v", err)
 	}
