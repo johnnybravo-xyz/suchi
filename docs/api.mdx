@@ -1152,6 +1152,10 @@ server text replaces it. Pass `include_content=0` for metadata-only reads; the
 response keeps the stable `content` key with an empty string and does not carry
 OCR text over the wire. This is the required mobile metadata/detail request.
 
+For a small initial response, `include_content=preview` returns up to 4,096
+Unicode code points. If `content_truncated` is `true`, omit `include_content`
+to fetch the complete extraction. The default still returns all text.
+
 `extraction_note` is present only when processing stored no text. It names the
 tool that was missing or failed, with its error, or says the tools found no
 text, for example `pdftotext: Syntax Error: broken xref; tesseract: pdftoppm not available`.
@@ -1251,6 +1255,8 @@ standard page envelope. `{id}` can be any family member. The response also adds
 `head_id`, the greatest visible live document ID in the family, and `can_upload`,
 which reflects the caller's current ability to upload a replacement for the
 requested row.
+Add `?counts=1` for just `{"count": N}`. The count includes the requested
+revision if it is live.
 
 ```json
 {
@@ -1879,12 +1885,16 @@ counting and pagination. When the enclosing parent is hidden or trashed, an
 attachment returns an empty family so the endpoint does not disclose sibling
 association through an inaccessible email. `is_latest` remains caller-relative.
 
+`?counts=1` returns only `count` and `has_parent`. The count excludes the
+parent; `has_parent` is true only for an attachment with a visible, live parent.
+
 ### `GET /api/documents/{id}/referenced-by/`
 
 Return live, visible documents whose `documentlink` value points to the exact
 requested row. The requested row is the authorization anchor and must itself be
-visible. Results use the normal page envelope (default 50, cap 200), ordered by
-source document ID descending and then field name:
+visible. Add `?counts=1` for just `{"count": N}`. Otherwise results use the
+normal page envelope (default 50, cap 200), ordered by source document ID
+descending and then field name:
 
 ```json
 {

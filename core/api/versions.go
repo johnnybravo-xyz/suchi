@@ -583,6 +583,10 @@ func (s *Server) ListVersions(w http.ResponseWriter, r *http.Request) {
 		s.serverErr(w, "versions.count", err)
 		return
 	}
+	if r.URL.Query().Get("counts") == "1" {
+		s.writeJSON(w, http.StatusOK, map[string]int{"count": count})
+		return
+	}
 
 	pp := ParsePageParams(r, 50, 200)
 	predecessorVisibility, predecessorArgs := documentVisibilityWhereAlias(

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { getDocumentMetadata, listSystems } from './api-core.js'
+import { getDocument, listSystems } from './api-core.js'
 import { systems, captureScope, scopeCurrent, unavailableSystem } from './systems.svelte.js'
 import { t } from './i18n.svelte.js'
 
@@ -31,7 +31,7 @@ export async function enterRoute(path, query) {
     if (systems.introduced && !requested) {
       const match = /^\/doc\/([1-9][0-9]*)$/.exec(path)
       if (match) {
-        code = (await getDocumentMetadata(match[1], { intrinsic: true })).system_code
+        code = (await getDocument(match[1], { intrinsic: true, content: 0 })).system_code
       }
       else code = systems.defaultCode || systems.results[0]?.code || ''
       if (!scopeCurrent(scope)) return

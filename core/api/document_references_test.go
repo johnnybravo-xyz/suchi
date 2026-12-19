@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/johnnybravo-xyz/suchi/core/auth"
@@ -112,6 +113,24 @@ func TestEmailAttachmentsProjectsVisibleFamilyBeforePaging(t *testing.T) {
 	}
 }
 
+func TestRelatedCountsExcludePrivateRowsAndOmitDetails(t *testing.T) {
+	s, mux := newSystemsBoundaryServer(t)
+	seedSystemsBoundary(t, s)
+	seedDocumentReferences(t, s)
+	seedEmailAttachmentFamily(t, s)
+	for path, want := range map[string]string{
+		"101/versions":          `{"count":2}`,
+		"202/referenced-by":     `{"count":2}`,
+		"301/email-attachments": `{"count":2,"has_parent":false}`,
+		"302/email-attachments": `{"count":1,"has_parent":true}`,
+	} {
+		w := systemsBoundaryRequest(mux, http.MethodGet, "/api/documents/"+path+"/?counts=1", "", memberPrincipal(5))
+		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
+			t.Errorf("%s: %d %s, want %s", path, w.Code, w.Body.String(), want)
+		}
+	}
+}
+
 func TestEmailAttachmentChildFamilyRequiresVisibleLiveParent(t *testing.T) {
 	s, mux := newSystemsBoundaryServer(t)
 	seedSystemsBoundary(t, s)
@@ -119,7 +138,11 @@ func TestEmailAttachmentChildFamilyRequiresVisibleLiveParent(t *testing.T) {
 
 	assertEmpty := func(label string) {
 		t.Helper()
-		w := systemsBoundaryRequest(mux, http.MethodGet, "/api/documents/302/email-attachments/", "", memberPrincipal(5))
+		w := systemsBoundaryRequest(mux, http.MethodGet, "/api/documents/302/email-attachments/?counts=1", "", memberPrincipal(5))
+		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"count":0,"has_parent":false}` {
+			t.Fatalf("%s: %d %s", label, w.Code, w.Body.String())
+		}
+		w = systemsBoundaryRequest(mux, http.MethodGet, "/api/documents/302/email-attachments/", "", memberPrincipal(5))
 		var family EmailAttachmentFamily
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &family) != nil ||
 			family.Count != 0 || family.Parent != nil || len(family.Results) != 0 {

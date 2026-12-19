@@ -121,6 +121,10 @@ alongside the dynamic import. Detail consumes that request and reloads only
 when its document ID changes or an explicit action requests refresh. Navigation
 aborts the opening request and the previous document's background reads, not
 writes. Arrival of sidebar categories must not restart reads or discard edits.
+Ordinary opens request `include_content=preview`. When `content_truncated`
+is set, Find, Read all and Copy text fetch the full document once and use
+only its text, leaving any edits in place. Ranked Search opens request the
+whole extraction directly so the matching passage can be outside the preview.
 The language picker uses browser-provided names, not a downloaded catalog.
 It submits selected codes only, never partial search text. Search gets
 language counts from `/api/languages/` and keeps `lang` in the route and Ask
@@ -188,8 +192,10 @@ Verify the ASN editor, projection chips, and split-upload receipt with
 `DocumentDetail.svelte` owns similar-document results, version history,
 replacement upload, attributed exact-revision notes, typed custom fields,
 outgoing references, and backlinks for one route generation. After the preview
-mounts, field definitions and dates load concurrently. Similarity, version,
-backlink and attachment reads start when the tab strip becomes visible.
+mounts, field definitions and dates load concurrently. When the tab strip
+becomes visible, Detail loads the active panel and requests only badge counts
+(`counts=1`) for unopened Versions and Linked documents tabs. Opening a tab
+loads its rows once for that document, with explicit retry and paging.
 Owners and admins fetch grants and principals on opening
 **Access**; server permissions remain authoritative. The phone-link dialog
 loads on demand. Late reads check the document/account/system generation.
@@ -310,8 +316,9 @@ dialog-local password state for detail and bulk creation. The screen passes only
 the server-projected `public_share_available` boolean; it never needs the Public
 listener address. Public always has a bounded expiry. Each owning screen captures
 document/account/system generation before creation and discards late feedback.
-Creation displays its URL before clipboard access; `lib/clipboard.js` reports
-failures so that URL stays manually selectable.
+For new share links and long extractions, `lib/clipboard.js` starts the
+clipboard write on the click and supplies the text when the request finishes.
+A denied write leaves the link or text selectable for manual copying.
 
 `DocumentDetail.svelte` requests active links with `status=active`, while its
 collapsed History requests `status=inactive` in pages of five. Revocation uses a

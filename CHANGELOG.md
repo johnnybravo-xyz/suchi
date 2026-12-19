@@ -16,6 +16,11 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- Long documents open without downloading all their extracted text. Search
+  still opens the matching passage. **Versions** and **Linked documents** show
+  counts before you open their lists.
+- After moving a document to Trash, you can choose **Undo** without waiting
+  for the list to refresh.
 - Once a filing is confirmed, you can work on the next Inbox document without
   waiting for the list to reload. Filing suggestions on the current page no
   longer disappear behind unrelated decisions in a busy Approvals queue.

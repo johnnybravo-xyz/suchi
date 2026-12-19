@@ -19,7 +19,7 @@
   import RescanDialog from '../lib/RescanDialog.svelte'
   import TypeaheadPicker from '../lib/TypeaheadPicker.svelte'
   import { createQueryAssistant } from '../lib/queryAssist.js'
-  import { copyText } from '../lib/clipboard.js'
+  import { copyPendingText, copyText } from '../lib/clipboard.js'
   import LinkQR from '../lib/LinkQR.svelte'
   import ShareLinkForm from '../lib/ShareLinkForm.svelte'
   import ISODateInput from '../lib/ISODateInput.svelte'
@@ -638,31 +638,38 @@
     const user = session.user
     const ids = [...sel]
     const version = bulkShareVersion
+    const scope = captureScope()
+    const current = () => !disposed && scopeCurrent(scope) && session.user === user && version === bulkShareVersion
     bulkBusy = true
     try {
-      const res = await createShareLink({
+      const copied = await copyPendingText(createShareLink({
         doc_ids: ids,
         label: translate("documents.selectionOfValue", { "length": ids.length }),
         visibility: bulkShareInput.visibility,
         expires_in_sec: Number(bulkShareInput.expiry),
         password: bulkShareInput.password,
-      })
-      if (disposed || !bulkShareOpen || session.user !== user || version !== bulkShareVersion) return
-      shareURL = res?.public_url || `${location.origin}/s/${res?.token}`
-      bulkShareOpen = false
-      bulkShareInput = blankShareInput()
-      await copyShareLink()
+      }).then(res => {
+        if (!current() || !bulkShareOpen) return
+        shareURL = res?.public_url || `${location.origin}/s/${res?.token}`
+        bulkShareOpen = false
+        bulkShareInput = blankShareInput()
+        return shareURL
+      }))
+      if (current() && shareURL) reportShareCopy(copied)
     } catch (ex) {
-      if (!disposed && bulkShareOpen && session.user === user && version === bulkShareVersion) {
-        notify?.(ex.message || translate("documents.couldNotCreateTheBundle"))
-      }
+      if (current() && bulkShareOpen) notify?.(ex.message || translate("documents.couldNotCreateTheBundle"))
     } finally {
       if (!disposed && session.user === user && version === bulkShareVersion) bulkBusy = false
     }
   }
 
   async function copyShareLink() {
-    const copied = await copyText(shareURL)
+    const url = shareURL
+    const copied = await copyText(url)
+    if (!disposed && url === shareURL) reportShareCopy(copied)
+  }
+
+  function reportShareCopy(copied) {
     notify?.(copied ? translate("documents.shareLinkCopied") : translate("documents.shareLinkReadySelectTheLinkAndCopy"))
   }
 

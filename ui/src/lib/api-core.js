@@ -130,8 +130,8 @@ export function qs(params) {
 
 export const whoami = () => api.get('/api/whoami')
 export const listSystems = () => api.get('/api/jd/systems')
-export const getDocument = (id, signal) => api.get(`/api/documents/${id}`, { signal })
-export const getDocumentMetadata = (id, opts) => api.get(`/api/documents/${id}?include_content=0`, opts)
+export const getDocument = (id, opts) =>
+  api.get(`/api/documents/${id}${qs({ include_content: opts?.content })}`, opts)
 export const resolveAddress = (address) => api.get(`/api/jd/resolve${qs({ address })}`)
 export const listDocuments = (params, signal) => api.get(`/api/documents/${qs(params)}`, { signal })
 export const chatStatus = () => api.get('/api/chat/status')

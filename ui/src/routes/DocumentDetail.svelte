@@ -4,7 +4,7 @@
   import { scopedHash as filingHref, captureScope, scopeCurrent } from '../lib/systems.svelte.js'
   import { rememberDocument } from '../lib/recentDocuments.js'
   import { onDestroy, tick, untrack } from 'svelte'
-  import { listIntelligence, getDocument, getDocumentMetadata, patchDocument, deleteDocument, restoreDocument, permanentlyDeleteDocument, documentVersions, documentBacklinks, documentEmailAttachments, uploadDocumentVersion, setDocumentCustomField, clearDocumentCustomField, createDocumentNote, updateDocumentNote, deleteDocumentNote, createShareLink, listShareLinks, deleteShareLink, previewPath, downloadPath, similarDocs, listGrants, putGrant, deleteGrant, listAllTags, listCorrespondents, listCustomFields, listDocuments, bulkEdit } from '../lib/api.js'
+  import { listIntelligence, getDocument, patchDocument, deleteDocument, restoreDocument, permanentlyDeleteDocument, documentVersions, documentBacklinks, documentEmailAttachments, uploadDocumentVersion, setDocumentCustomField, clearDocumentCustomField, createDocumentNote, updateDocumentNote, deleteDocumentNote, createShareLink, listShareLinks, deleteShareLink, previewPath, downloadPath, similarDocs, listGrants, putGrant, deleteGrant, listAllTags, listCorrespondents, listCustomFields, listDocuments, bulkEdit } from '../lib/api.js'
   import { go } from '../lib/router.svelte.js'
   import { SENSITIVITY_OPTIONS, compareLocalized, customFieldLabel, documentTagName, fmtDate, fmtBytes, formatDaysAway, formatLabel, isHighSensitivity, plural, sensDot, sensitivityLabel, textPrefix } from '../lib/format.js'
   import { displayLanguage, languageCode, languageNames } from '../lib/locale-options.js'
@@ -19,7 +19,7 @@
   import TextFinder from '../lib/TextFinder.svelte'
   import { searchPassage } from '../lib/textMatches.js'
   import ConfirmDialog from '../lib/ConfirmDialog.svelte'
-  import { copyText } from '../lib/clipboard.js'
+  import { copyPendingText, copyText } from '../lib/clipboard.js'
   import LinkQR from '../lib/LinkQR.svelte'
   import Lazy from '../lib/Lazy.svelte'
   import RescanDialog from '../lib/RescanDialog.svelte'
@@ -37,7 +37,7 @@
   const position = $derived(results?.id === Number(id) ? results.ids.indexOf(Number(id)) : -1)
 
   let doc = $state(null)
-  let versionHistory = $state({ count: 0, results: [], head_id: null, can_upload: false, next: null, previous: null })
+  let versionHistory = $state({ count: 0, results: [] })
   let versionsLoading = $state(false)
   let versionsError = $state('')
   let versionsPage = $state(1)
@@ -49,11 +49,11 @@
   let customFieldDefinitions = $state([])
   let customFieldsLoading = $state(false)
   let customFieldsError = $state('')
-  let backlinks = $state({ count: 0, results: [], next: null, previous: null })
+  let backlinks = $state({ count: 0, results: [] })
   let backlinksLoading = $state(false)
   let backlinksError = $state('')
   let backlinksPage = $state(1)
-  let emailAttachments = $state({ count: 0, parent: null, results: [], next: null, previous: null })
+  let emailAttachments = $state({ count: 0, results: [] })
   let emailAttachmentsLoading = $state(false)
   let emailAttachmentsError = $state('')
   let emailAttachmentsPage = $state(1)
@@ -69,6 +69,7 @@
   let err = $state('')
   let revealed = $state(false)
   let fullText = $state(false)
+  let loadingText = $state(false)
   let finding = $state(null)
   let findButton = $state()
   let textCopyFallback = $state(false)
@@ -111,7 +112,7 @@
   let shareURL = $state('')
   let shareBusy = $state(false)
   let documentLinkOpen = $state(false)
-  let relatedStarted = false
+  const startedTabs = new Set()
   let similar = $state(null)   // {results, method} | null
   let similarLoading = $state(false)
   let similarError = $state('')
@@ -165,7 +166,7 @@
     const current = visibleRelatedTabs.findIndex(tab => tab.id === relatedTab)
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? visibleRelatedTabs.length - 1
       : (current + (event.key === 'ArrowRight' ? 1 : -1) + visibleRelatedTabs.length) % visibleRelatedTabs.length
-    relatedTab = visibleRelatedTabs[next].id
+    selectRelatedTab(visibleRelatedTabs[next].id)
     tabs[next]?.focus()
   }
 
@@ -287,11 +288,11 @@
     const scope = captureScope()
     const documentID = id
     try {
-      const fresh = await getDocument(documentID, reads.signal)
+      const fresh = await getDocument(documentID, { signal: reads.signal })
       if (version !== loadVersion || !scopeCurrent(scope) || !doc) return
       doc = editingTitle ? { ...fresh, title: doc.title } : fresh
       if (!editingTitle) titleDraft = fresh.title
-      if (!fresh.processing && relatedStarted) void loadSimilarDocuments()
+      if (!fresh.processing && startedTabs.has('similar')) void loadSimilarDocuments()
     } catch {}
   }
 
@@ -306,10 +307,11 @@
     err = ''
     doc = null
     fullText = false
+    loadingText = false
     finding = null
     textCopyFallback = false
     textCopyStatus = ''
-    versionHistory = { count: 0, results: [], head_id: null, can_upload: false, next: null, previous: null }
+    versionHistory = { count: 0, results: [] }
     versionsLoading = false
     versionsError = ''
     versionsPage = 1
@@ -321,11 +323,11 @@
     documentDates = []
     customFieldsLoading = false
     customFieldsError = ''
-    backlinks = { count: 0, results: [], next: null, previous: null }
+    backlinks = { count: 0, results: [] }
     backlinksLoading = false
     backlinksError = ''
     backlinksPage = 1
-    emailAttachments = { count: 0, parent: null, results: [], next: null, previous: null }
+    emailAttachments = { count: 0, results: [] }
     emailAttachmentsLoading = false
     emailAttachmentsError = ''
     emailAttachmentsPage = 1
@@ -333,7 +335,7 @@
     customFieldEditors = {}
     editingCustomFields = false
     showMoreFields = false
-    relatedStarted = false
+    startedTabs.clear()
     similar = null
     addingReference = false
     newReferenceFieldID = ''
@@ -391,7 +393,7 @@
     noteError = ''
     notePendingDelete = null
     try {
-      const loaded = await (request ?? getDocument(documentID, reads.signal))
+      const loaded = await (request ?? getDocument(documentID, { signal: reads.signal }))
       if (version !== loadVersion || !scopeCurrent(scope)) return
       doc = loaded
       titleDraft = loaded.title
@@ -423,14 +425,38 @@
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting || version !== loadVersion) return
       observer.disconnect()
-      relatedStarted = true
-      void loadSimilarDocuments()
-      void loadVersions()
-      void loadBacklinks()
-      void loadEmailAttachments()
+      selectRelatedTab(relatedTab)
+      if (!startedTabs.has('versions')) void loadRelatedCount(versionHistory, documentVersions)
+      if (!startedTabs.has('backlinks')) {
+        void loadRelatedCount(backlinks, documentBacklinks)
+        void loadRelatedCount(emailAttachments, documentEmailAttachments)
+      }
     })
     observer.observe(node)
     return { destroy: () => observer.disconnect() }
+  }
+
+  function selectRelatedTab(tab) {
+    relatedTab = tab
+    if (startedTabs.has(tab)) return
+    startedTabs.add(tab)
+    if (tab === 'similar') void loadSimilarDocuments()
+    if (tab === 'versions') void loadVersions()
+    if (tab === 'backlinks') {
+      void loadBacklinks()
+      void loadEmailAttachments()
+    }
+  }
+
+  // A full page or navigation replaces this object. A late count can only
+  // update the original badge, never the new page.
+  async function loadRelatedCount(badge, read) {
+    try {
+      const result = await read(id, { counts: 1 }, reads.signal)
+      badge.count = result.count + (result.has_parent ? 1 : 0)
+    } catch {
+      // Badges are optional. Opening the tab always does its own read with retry.
+    }
   }
 
   async function loadSimilarDocuments() {
@@ -460,14 +486,7 @@
     try {
       const result = await documentVersions(id, { page, page_size: 50 }, reads.signal)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
-      versionHistory = {
-        count: result?.count || 0,
-        results: result?.results || [],
-        head_id: result?.head_id ?? null,
-        can_upload: Boolean(result?.can_upload),
-        next: result?.next || null,
-        previous: result?.previous || null,
-      }
+      versionHistory = result
       versionsPage = page
     } catch (ex) {
       if (!disposed && version === loadVersion && scopeCurrent(scope)) {
@@ -486,12 +505,7 @@
     try {
       const result = await documentBacklinks(id, { page, page_size: 50 }, reads.signal)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
-      backlinks = {
-        count: result?.count || 0,
-        results: result?.results || [],
-        next: result?.next || null,
-        previous: result?.previous || null,
-      }
+      backlinks = result
       backlinksPage = page
     } catch (ex) {
       if (!disposed && version === loadVersion && scopeCurrent(scope)) {
@@ -510,13 +524,7 @@
     try {
       const result = await documentEmailAttachments(id, { page, page_size: 50 }, reads.signal)
       if (disposed || version !== loadVersion || !scopeCurrent(scope)) return
-      emailAttachments = {
-        count: result?.count || 0,
-        parent: result?.parent || null,
-        results: result?.results || [],
-        next: result?.next || null,
-        previous: result?.previous || null,
-      }
+      emailAttachments = result
       emailAttachmentsPage = page
     } catch (ex) {
       if (!disposed && version === loadVersion && scopeCurrent(scope)) {
@@ -668,7 +676,7 @@
     } else {
       await setDocumentCustomField(documentID, fieldID, value)
       if (signal.aborted) return
-      const fresh = await getDocumentMetadata(documentID, { signal })
+      const fresh = await getDocument(documentID, { signal, content: 0 })
       saved = fresh.custom_fields.find(item => item.field_id === fieldID)
     }
     if (signal.aborted || id !== documentID || !scopeCurrent(scope)) return
@@ -843,7 +851,7 @@
     try {
       let results
       if (exact?.id) {
-        const target = await getDocumentMetadata(exact.id, { intrinsic: true, signal: reads.signal })
+        const target = await getDocument(exact.id, { intrinsic: true, signal: reads.signal, content: 0 })
         if (target.trashed_at != null) throw new Error(translate("documentDetail.thatDocumentIsInTrash"))
         results = [target]
       } else {
@@ -946,7 +954,7 @@
     const version = loadVersion
     let fresh
     try {
-      fresh = await getDocumentMetadata(documentID, { signal: reads.signal })
+      fresh = await getDocument(documentID, { signal: reads.signal, content: 0 })
     } catch {
       // The write succeeded; keep the selected category and allow Undo.
       if (review && refresh === tagRefreshVersion && showsDocument(documentID, scope)) {
@@ -1423,21 +1431,26 @@
     const user = session.user
     const documentID = id
     const version = shareLoadVersion
+    const scope = captureScope()
+    const current = () => !disposed && shareOpen && scopeCurrent(scope) && session.user === user &&
+      id === documentID && version === shareLoadVersion
     shareBusy = true
     try {
-      const res = await createShareLink({
+      const copied = await copyPendingText(createShareLink({
         doc_ids: [Number(documentID)], label: doc?.title || '',
         visibility: sh.visibility, expires_in_sec: Number(sh.expiry), password: sh.password,
-      })
-      if (disposed || !shareOpen || session.user !== user || id !== documentID || version !== shareLoadVersion) return
-      shareURL = res?.public_url || `${location.origin}/s/${res?.token}`
-      sh = { visibility: 'network', expiry: '0', password: '' }
-      await loadActiveShares(user, documentID, version)
-      await copyShareLink()
-    } catch (ex) {
-      if (!disposed && shareOpen && session.user === user && id === documentID && version === shareLoadVersion) {
-        notify?.(ex.message || translate("documentDetail.couldNotCreateTheLink"))
+      }).then(res => {
+        if (!current()) return
+        shareURL = shareLinkURL(res)
+        sh = { visibility: 'network', expiry: '0', password: '' }
+        return shareURL
+      }))
+      if (current() && shareURL) {
+        reportShareCopy(copied)
+        void loadActiveShares(user, documentID, version)
       }
+    } catch (ex) {
+      if (current()) notify?.(ex.message || translate("documentDetail.couldNotCreateTheLink"))
     } finally {
       if (!disposed && session.user === user && id === documentID && version === shareLoadVersion) shareBusy = false
     }
@@ -1449,6 +1462,10 @@
     const url = shareURL
     const copied = await copyText(url)
     if (disposed || session.user !== user || id !== documentID || shareURL !== url) return
+    reportShareCopy(copied)
+  }
+
+  function reportShareCopy(copied) {
     notify?.(copied ? translate("documentDetail.shareLinkCopied") : translate("documentDetail.shareLinkReadySelectTheLinkAndCopy"))
   }
 
@@ -1458,15 +1475,47 @@
     const url = shareLinkURL(link)
     const copied = await copyText(url)
     if (disposed || session.user !== user || id !== documentID) return
-    notify?.(copied ? translate("documentDetail.shareLinkCopied") : translate("documentDetail.shareLinkReadySelectTheLinkAndCopy"))
+    reportShareCopy(copied)
+  }
+
+  async function withFullText(action) {
+    if (blurred || loadingText) return
+    if (!doc.content_truncated) return action()
+    const version = loadVersion
+    const scope = captureScope()
+    loadingText = true
+    try {
+      const fresh = await getDocument(id, { signal: reads.signal })
+      if (version !== loadVersion || !scopeCurrent(scope) || blurred) return
+      if (isHighSensitivity(fresh.sensitivity) && !highSensitivity) {
+        doc.sensitivity = fresh.sensitivity
+        revealed = false
+        return
+      }
+      // A processing refresh may already have supplied newer text. Never
+      // replace metadata, notes, or edits with this read's snapshot.
+      if (doc.content_truncated) {
+        doc.content = fresh.content
+        doc.content_truncated = false
+      }
+      if (doc.content) return action()
+    } catch (ex) {
+      if (version === loadVersion && scopeCurrent(scope)) {
+        notify?.(ex.message || translate("documentDetail.couldNotLoadThisDocument"))
+      }
+    } finally {
+      if (version === loadVersion) loadingText = false
+    }
   }
 
   async function copyExtractedText() {
     if (blurred || !doc?.content) return
     const scope = captureScope()
-    const documentID = id
-    const copied = await copyText(doc.content)
-    if (disposed || !scopeCurrent(scope) || id !== documentID || blurred) return
+    const version = loadVersion
+    const copied = doc.content_truncated
+      ? await copyPendingText(withFullText(() => doc.content))
+      : await copyText(doc.content)
+    if (copied === undefined || version !== loadVersion || !scopeCurrent(scope) || blurred) return
     textCopyFallback = !copied
     textCopyStatus = copied ? translate("documentDetail.textCopied") : translate("documentDetail.selectTheTextBelowAndCopyItManually")
   }
@@ -1643,9 +1692,9 @@
       </button>
     {/if}
     {#if canReadFile && !blurred && doc.content}
-      <button class="btn sm" bind:this={findButton} onclick={() => (finding = !showFinder)}>
+      <button class="btn sm" bind:this={findButton} disabled={loadingText} onclick={() => withFullText(() => (finding = !showFinder))}>
         <Icon name={showFinder ? 'eye' : 'search'} size={13} />
-        {showFinder ? translate("documentDetail.documentPreview") : translate("search.findInText")}
+        {loadingText ? translate("common.loading") : showFinder ? translate("documentDetail.documentPreview") : translate("search.findInText")}
       </button>
     {:else if passage}
       <span class="sub" role="status">{translate("documentDetail.noTextExtracted")}</span>
@@ -2070,7 +2119,7 @@
                       aria-controls={`related-panel-${tab.id}`}
                       tabindex={relatedTab === tab.id ? 0 : -1}
                       class:on={relatedTab === tab.id}
-                      onclick={() => (relatedTab = tab.id)}
+                      onclick={() => selectRelatedTab(tab.id)}
                       onkeydown={handleRelatedTabKey}>
                 {tab.shortLabel}
                 {#if count > 0}<span class="pill">{count}</span>{/if}
@@ -2415,7 +2464,7 @@
               <span class="pill danger" style="font-size:.7rem">{sensitivityLabel(doc.sensitivity)}</span>
               <button class="btn sm" style="margin-left:auto" onclick={() => (revealed = true)}><Icon name="eye" size={12} /> {translate("documentDetail.reveal")}</button>
             {:else}
-              <button class="btn sm" style="margin-left:auto" onclick={copyExtractedText}>{translate("documentDetail.copyText")}</button>
+              <button class="btn sm" style="margin-left:auto" disabled={loadingText} onclick={copyExtractedText}>{translate("documentDetail.copyText")}</button>
             {/if}
           </h3>
           {#if !blurred && textCopyStatus}<p class="sub" role="status">{textCopyStatus}</p>{/if}
@@ -2426,9 +2475,9 @@
             {@const preview = blurred ? '' : textPrefix(doc.content, 2000)}
             <p class="sub extracted" dir="auto" class:blurred class:expanded={fullText}
                aria-hidden={blurred}>{blurred ? translate("documentDetail.revealToReadExtractedText") : fullText || preview === doc.content ? doc.content : `${preview}…`}</p>
-            {#if !blurred && preview !== doc.content}
-              <button class="btn sm" style="margin-top:10px" aria-expanded={fullText}
-                      onclick={() => (fullText = !fullText)}>{fullText ? translate("documentDetail.showLess") : translate("documentDetail.readAll")}</button>
+            {#if !blurred && (doc.content_truncated || preview !== doc.content)}
+              <button class="btn sm" style="margin-top:10px" aria-expanded={fullText} disabled={loadingText}
+                      onclick={() => withFullText(() => (fullText = !fullText))}>{loadingText ? translate("common.loading") : fullText ? translate("documentDetail.showLess") : translate("documentDetail.readAll")}</button>
             {/if}
           {/if}
         </section>
@@ -2590,7 +2639,7 @@
               </div>
             {/each}
           </div>
-        {:else}
+        {:else if !shareError}
           <p class="sub">{translate("documentDetail.noActiveLinks")}</p>
         {/if}
       </section>

@@ -237,6 +237,31 @@ func TestDocumentDetailExposesDeviceOCRProvenance(t *testing.T) {
 	}
 }
 
+func TestDocumentPreviewKeepsShortTextAndFlagsLongExtractions(t *testing.T) {
+	s, mux := newSystemsBoundaryServer(t)
+	seedSystemsBoundary(t, s)
+	boundary := strings.Repeat("𠮷", 4096)
+	for _, text := range []string{"", "short", "page\x00two", boundary, boundary + "末"} {
+		if _, err := s.DB.Write.Exec(`UPDATE documents SET content=? WHERE id=101`, text); err != nil {
+			t.Fatal(err)
+		}
+		for _, mode := range []string{"?include_content=preview", ""} {
+			w := systemsBoundaryRequest(mux, http.MethodGet, "/api/documents/101"+mode, "", memberPrincipal(5))
+			var doc DocumentDetail
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &doc) != nil {
+				t.Fatalf("mode %q, %d bytes: status %d: %s", mode, len(text), w.Code, w.Body.String())
+			}
+			want := text
+			if mode != "" && len(text) > len(boundary) {
+				want = boundary
+			}
+			if doc.Content != want || doc.ContentTruncated != (want != text) {
+				t.Fatalf("mode %q: got %d bytes, truncated=%v, want %d bytes", mode, len(doc.Content), doc.ContentTruncated, len(want))
+			}
+		}
+	}
+}
+
 func TestUploadMetadataRejectsInvalidRequests(t *testing.T) {
 	t.Run("device text on non-PDF", func(t *testing.T) {
 		s, d, principal := newUploadMetadataServer(t)

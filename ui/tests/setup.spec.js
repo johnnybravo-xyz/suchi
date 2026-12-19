@@ -4157,6 +4157,54 @@ test('protects restricted previews like confidential documents', async ({ page }
   await expect(page.locator('.extracted')).toHaveAttribute('aria-hidden', 'false')
 })
 
+for (const outcome of ['copied', 'denied', 'hidden', 'navigated']) {
+  test(`starts copying before full text arrives: ${outcome}`, async ({ page }) => {
+    await mockAPI(page, { documentDetails: {
+      42: { document: { content: 'Preview', content_truncated: true } },
+    } })
+    await page.addInitScript(deny => {
+      window.copyEvents = []
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        async write([item]) {
+          window.copyEvents.push('started')
+          if (deny) throw new DOMException('Denied', 'NotAllowedError')
+          try {
+            const blob = await item.getType('text/plain')
+            window.copyEvents.push(await blob.text())
+          } catch (error) {
+            window.copyEvents.push('cancelled')
+            throw error
+          }
+        },
+      } })
+    }, outcome === 'denied')
+    let pending
+    await page.route('**/api/documents/42', route => { pending = route })
+    await page.goto('/#/doc/42')
+    const text = page.getByRole('region', { name: 'Extracted text', exact: true })
+    await text.getByRole('button', { name: 'Copy text', exact: true }).click()
+    await expect.poll(() => !!pending).toBe(true)
+    const events = () => page.evaluate(() => window.copyEvents)
+    expect(await events()).toEqual(['started'])
+    if (outcome === 'navigated') {
+      await page.evaluate(() => { location.hash = '#/doc/43' })
+      await expect(page.getByRole('heading', { name: 'Document 43', exact: true })).toBeVisible()
+    }
+    const content = 'Preview and the complete document'
+    await pending.fulfill({ json: { id: 42, content, sensitivity: outcome === 'hidden' ? 'restricted' : '' } })
+    if (outcome === 'copied') {
+      await expect(text.getByRole('status')).toHaveText('Text copied')
+      expect(await events()).toEqual(['started', content])
+    } else if (outcome === 'denied') {
+      await expect(text.getByLabel('Full extracted text for copying')).toHaveValue(content)
+    } else {
+      await expect.poll(events).toEqual(['started', 'cancelled'])
+      await expect(page.getByText(content, { exact: true })).toHaveCount(0)
+      if (outcome === 'hidden') await expect(text.getByRole('button', { name: 'Reveal' })).toBeVisible()
+    }
+  })
+}
+
 for (const clipboard of ['available', 'rejected']) {
   test(`reads and copies full extracted text with ${clipboard} clipboard`, async ({ page }) => {
     const content = 'First line\n' + 'A clear line of text. '.repeat(180) + '\nFinal line beyond preview'
@@ -4390,7 +4438,7 @@ test('edits document tags inline and preserves tags when a change is refused', a
     pages.push(pageNumber)
     return route.fulfill({ json: { results: pageNumber === 1 ? tags.slice(0, 2) : tags.slice(2), next: pageNumber === 1 ? '/api/tags/?page=2' : null } })
   })
-  await page.route('**/api/documents/42', route => route.fulfill({ json: {
+  await page.route('**/api/documents/42*', route => route.fulfill({ json: {
     id: 42, title: 'Airtel payment receipt', mime_type: 'application/pdf', tags: assigned, languages: 'en',
     tag_names: Object.fromEntries(tags.filter(tag => assigned.includes(tag.slug)).map(tag => [tag.slug, tag.name])),
   } }))
@@ -4661,7 +4709,7 @@ test('a refile refreshes filing and review tags in one read without replacing ex
   await expect(page.locator('.title-address')).toHaveText('12')
   await expect(tags).toHaveText(['Paid in full'])
   await expect(page.locator('.extracted')).toHaveText('Total paid')
-  expect(reads).toEqual([null, '0'])
+  expect(reads).toEqual(['preview', '0'])
 })
 
 test('a delayed refile refresh keeps a newer tag removal and updates the filing chip', async ({ page }) => {
@@ -4887,7 +4935,7 @@ test('document edit refreshes a classifier review tag after metadata and tag wri
   await page.getByRole('combobox', { name: 'Sensitivity' }).selectOption('internal')
   await expect(row.locator('.pill')).toHaveCount(0)
   expect(edits).toEqual([{ sensitivity: 'internal' }])
-  expect(reads).toEqual([[null, ['needs-review']], ['0', []]])
+  expect(reads).toEqual([['preview', ['needs-review']], ['0', []]])
 
   tags = ['needs-review']
   await page.reload()
@@ -4898,7 +4946,7 @@ test('document edit refreshes a classifier review tag after metadata and tag wri
   await picker.press('Enter')
   await expect(row.locator('.pill')).toHaveText(['Other label'])
   expect(writes).toEqual([{ documents: [42], method: 'add_tag', parameters: { tag_id: 9 } }])
-  expect(reads.slice(2)).toEqual([[null, ['needs-review']], ['0', ['other']]])
+  expect(reads.slice(2)).toEqual([['preview', ['needs-review']], ['0', ['other']]])
 })
 
 test('bulk tag assignment retries partial failure without dropping the selection', async ({ page }) => {
@@ -5260,6 +5308,27 @@ test('loads active share links and paginated history from server filters', async
   await dialog.getByRole('button', { name: 'Next', exact: true }).click()
   await expect(dialog.getByText('Expired', { exact: true })).toBeVisible()
   expect(reads.some(query => query.includes('status=inactive') && query.includes('page=2'))).toBe(true)
+})
+
+test('keeps a newly created link when the active links refresh stalls and fails', async ({ page }) => {
+  await mockAPI(page, { userRole: 'member', capabilities: ['share_links'] })
+  const url = 'https://archive.example.test/s/created'
+  await page.route('**/api/share_links/', route => route.fulfill({ json: { id: 7, public_url: url } }))
+  await page.route('**/api/share_links/?*', route => route.fulfill({ json: { results: [] } }))
+  await page.goto('/#/doc/42')
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Share document' })
+  await expect(dialog.getByText('No active links.')).toBeVisible()
+  let refresh
+  await page.route('**/api/share_links/?*', route => { refresh = route })
+  await dialog.getByRole('button', { name: 'Create & copy' }).click()
+  await expect(page.locator('.notice')).toContainText(/Share link (copied|ready)/)
+  await expect.poll(() => !!refresh).toBe(true)
+  await refresh.fulfill({ status: 503, json: { error: 'Link list unavailable' } })
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await expect(dialog.getByText('No active links.')).toHaveCount(0)
+  await expect(dialog.getByLabel('Share link', { exact: true })).toHaveValue(url)
+  await expect(dialog.getByRole('button', { name: 'Copy link', exact: true })).toBeEnabled()
 })
 
 test('does not show a previous document share link while the next list is loading', async ({ page }) => {
@@ -8603,6 +8672,7 @@ test('opens a readable Trash document without overlapping actions and restores i
   expect(restoreRequests).toEqual([31])
   expect(apiRequests.some(request => request.path === '/api/acls/document/31')).toBe(false)
   await page.getByRole('tab', { name: /^Versions/ }).click()
+  await page.getByRole('tab', { name: 'Similar documents' }).click()
   await page.getByRole('button', { name: 'Access', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Document access' })).toBeVisible()
   await expect.poll(() => apiRequests.map(request => request.path)).toEqual(expect.arrayContaining(liveOnlyPaths))
@@ -8921,7 +8991,7 @@ test('filing systems derives a legacy numeric deep link intrinsically, then scop
   await expect(page).toHaveURL(/#\/doc\/148\?system=S02$/)
   await expect(page.getByTitle('Filing category address', { exact: true })).toHaveText('S02.13')
   expect(requests.filter(item => item.path === '/api/documents/148').map(item => item.system)).toEqual([null, 'S02'])
-  expect(content).toEqual(['0', null])
+  expect(content).toEqual(['0', 'preview'])
   expect(requests.filter(item => item.path === '/api/jd/categories/').every(item => item.system === 'S02')).toBe(true)
   await expect(page.getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('href', '/download/148?system=S02')
   await page.getByRole('button', { name: 'Open on my phone', exact: true }).click()

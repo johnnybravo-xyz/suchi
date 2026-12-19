@@ -27,6 +27,10 @@ async function archive(page, documents, hits = []) {
         created_at: 1780000000, added_at: 1780000000, updated_at: 1780000000,
         sources: [], tags: [], correspondents: [], custom_fields: [], notes: [], ...documents[id],
       }
+      if (url.searchParams.get('include_content') === 'preview' && body.content?.length > 4096) {
+        body.content = body.content.slice(0, 4096)
+        body.content_truncated = true
+      }
     }
     return route.fulfill({ json: body })
   })
@@ -38,7 +42,7 @@ test('search passage opens the ranked occurrence, steps across matches and retur
   hits.push({ id: 42, title: 'Water bill', snippet: '…Total <mark>BILLS</mark> paid <img src=x>…' },
     { id: 43, title: 'Gas bill', snippet: '<mark>billing</mark> date' })
   const previews = await archive(page, {
-    42: { archive_blob: 'archive', content: 'Bills overdue\f' + 'Other lines.\n'.repeat(250) + 'Total BILLS paid <img src=x> today. Bills pending.' },
+    42: { archive_blob: 'archive', content: 'Bills overdue\f' + 'Other lines.\n'.repeat(500) + 'Total BILLS paid <img src=x> today. Bills pending.' },
     43: { content: 'billing date' },
   }, hits)
   await page.goto('/#/search?q=bill+tag%3Atax&lang=en')
@@ -71,6 +75,45 @@ test('search passage opens the ranked occurrence, steps across matches and retur
   await page.getByRole('button', { name: 'Back to results' }).click()
   await expect(page).toHaveURL(/#\/search\?q=bill\+tag%3Atax&lang=en$/)
   await expect(hit).toBeVisible()
+})
+
+test('long document opens without the full text and Find reads beyond the preview once', async ({ page }) => {
+  const content = 'A line of text. '.repeat(500) + 'Last paragraph.'
+  await archive(page, { 42: { content } })
+  let fullReads = 0
+  await page.route('**/api/documents/42', route => {
+    fullReads++
+    return route.fallback()
+  })
+  await page.goto('/#/doc/42')
+  await expect(page.locator('.preview iframe')).toBeVisible()
+  await expect(page.locator('.extracted')).not.toContainText('Last paragraph')
+  expect(fullReads).toBe(0)
+  await page.getByRole('button', { name: 'Find in extracted text' }).click()
+  const field = page.getByRole('searchbox', { name: 'Find in extracted text' })
+  await field.fill('Last paragraph')
+  await expect(page.locator('.preview mark')).toHaveText('Last paragraph')
+  await page.getByRole('button', { name: 'Read all' }).click()
+  await expect(page.locator('.extracted')).toContainText('Last paragraph')
+  expect(fullReads).toBe(1)
+})
+
+test('a refused full-text read never copies the preview, and a retry copies the whole text', async ({ page }) => {
+  const content = 'Annual statement. '.repeat(350) + 'Closing balance.'
+  await archive(page, { 42: { content } })
+  await page.addInitScript(() => {
+    window.copies = []
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: text => window.copies.push(text) } })
+  })
+  await page.route('**/api/documents/42', route => route.fulfill({ status: 403, json: { error: 'Access denied' } }), { times: 1 })
+  await page.goto('/#/doc/42')
+  const copy = page.getByRole('button', { name: 'Copy text' })
+  await copy.click()
+  await expect(page.locator('.notice')).toContainText('Access denied')
+  expect(await page.evaluate(() => window.copies)).toEqual([])
+  await copy.click()
+  await expect(page.getByText('Text copied', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => window.copies)).toEqual([content])
 })
 
 test('search passage direct find leaves native previews as default and treats special characters literally', async ({ page }) => {

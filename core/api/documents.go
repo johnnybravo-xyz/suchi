@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/johnnybravo-xyz/suchi/core/asn"
 	"github.com/johnnybravo-xyz/suchi/core/audit"
@@ -889,6 +890,7 @@ type DocumentDetail struct {
 	Title               string                  `json:"title"`
 	TitleOwner          string                  `json:"title_owner"`
 	Content             string                  `json:"content"`
+	ContentTruncated    bool                    `json:"content_truncated,omitempty"`
 	ContentSource       string                  `json:"content_source"`
 	// ExtractionNote says why processing stored no text; empty otherwise.
 	ExtractionNote string `json:"extraction_note,omitempty"`
@@ -1059,14 +1061,15 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 	if !s.authorize(w, r, principal, authz.KindDocument, id, authz.PermView) {
 		return
 	}
-	includeContent := r.URL.Query().Get("include_content") != "0"
+	contentMode := r.URL.Query().Get("include_content")
+	const previewRunes = 4096
 
 	var (
 		d           DocumentDetail
 		archBlob    sql.NullString
 		archSize    sql.NullInt64
 		mimeNull    sql.NullString
-		content     sql.NullString
+		content     string
 		trashed     sql.NullInt64
 		sensitivity sql.NullString
 		jdCode      sql.NullInt64
@@ -1087,7 +1090,9 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 	err = s.DB.Read.QueryRowContext(r.Context(), `
 		SELECT d.id, d.owner_id, d.title, d.title_owner, js.code, d.archive_serial_number,
 		       sp.id, sp.name, sp.path,
-		       CASE WHEN ? THEN COALESCE(d.content, '') ELSE '' END,
+		       CASE ? WHEN '0' THEN ''
+		              WHEN 'preview' THEN COALESCE(substr(CAST(d.content AS BLOB), 1, ?), '')
+		              ELSE COALESCE(d.content, '') END,
 		       d.original_blob, d.original_size,
 		       d.archive_blob, d.archive_size, d.mime_type,
 		       d.jd_category_id, d.sensitivity,
@@ -1104,7 +1109,7 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 		LEFT JOIN jd_areas      ja ON ja.code_start = jc.area_start AND ja.system_id = d.system_id
 		LEFT JOIN storage_paths sp ON sp.id = d.storage_path_id AND sp.system_id = d.system_id
 		WHERE d.id = ?
-	`, includeContent, postingest.Kind, postingest.PostClassifyKind, id).Scan(&d.ID, &d.OwnerID, &d.Title, &d.TitleOwner, &d.SystemCode, &archiveSerialNumber,
+	`, contentMode, previewRunes*utf8.UTFMax+1, postingest.Kind, postingest.PostClassifyKind, id).Scan(&d.ID, &d.OwnerID, &d.Title, &d.TitleOwner, &d.SystemCode, &archiveSerialNumber,
 		&renderedLayoutID, &renderedLayoutName, &renderedLayoutPath, &content, &d.OriginalBlob, &d.OriginalSize,
 		&archBlob, &archSize, &mimeNull,
 		&d.JDCategoryID, &sensitivity, &d.CreatedAt, &d.AddedAt, &d.UpdatedAt, &trashed,
@@ -1119,8 +1124,12 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, "db_read", "failed to read doc")
 		return
 	}
-	if content.Valid {
-		d.Content = content.String
+	d.Content = content
+	if contentMode == "preview" && len(content) > previewRunes {
+		// SQLite text substr stops at NUL. Read enough bytes for any UTF-8
+		// prefix plus a lookahead byte, then cut at a character boundary.
+		d.Content = truncateRunes(content, previewRunes)
+		d.ContentTruncated = len(d.Content) < len(content)
 	}
 	if archBlob.Valid {
 		d.ArchiveBlob = archBlob.String

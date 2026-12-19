@@ -550,7 +550,9 @@
   $effect.pre(() => {
     if (page !== 'doc' || !documentID || !scopeReady) return
     const controller = new AbortController()
-    const request = getDocument(documentID, controller.signal)
+    // A ranked passage can be anywhere in the extraction.
+    const fromSearch = untrack(() => results?.id === Number(documentID) && results.snippets)
+    const request = getDocument(documentID, { signal: controller.signal, content: fromSearch ? undefined : 'preview' })
     // A rejection can precede the module. Detail awaits the original promise.
     request.catch(() => {})
     opening = { id: documentID, request }

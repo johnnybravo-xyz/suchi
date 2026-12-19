@@ -314,6 +314,10 @@ func (s *Server) ListReferencedBy(w http.ResponseWriter, r *http.Request) {
 		s.serverErr(w, "references.count", err)
 		return
 	}
+	if r.URL.Query().Get("counts") == "1" {
+		s.writeJSON(w, http.StatusOK, map[string]int{"count": total})
+		return
+	}
 
 	pp := ParsePageParams(r, 50, 200)
 	rowArgs := append([]any{}, countArgs...)
@@ -403,6 +407,10 @@ func (s *Server) ListEmailAttachments(w http.ResponseWriter, r *http.Request) {
 		}
 		summary, ok := summaries[familyID]
 		if !ok {
+			if r.URL.Query().Get("counts") == "1" {
+				s.writeJSON(w, http.StatusOK, map[string]any{"count": 0, "has_parent": false})
+				return
+			}
 			s.writeEmailAttachmentFamily(w, r, nil, 0, ParsePageParams(r, 50, 200), nil)
 			return
 		}
@@ -427,6 +435,10 @@ func (s *Server) ListEmailAttachments(w http.ResponseWriter, r *http.Request) {
 		FROM documents d
 		WHERE `+whereSQL, countArgs...).Scan(&total); err != nil {
 		s.serverErr(w, "email_attachments.count", err)
+		return
+	}
+	if r.URL.Query().Get("counts") == "1" {
+		s.writeJSON(w, http.StatusOK, map[string]any{"count": total, "has_parent": parent != nil})
 		return
 	}
 

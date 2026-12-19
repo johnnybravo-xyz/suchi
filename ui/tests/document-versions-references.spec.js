@@ -64,7 +64,8 @@ async function openVersions(page) {
 test('shows explicit revision state and retries an uncertain replacement with one key', async ({ page }) => {
   const keys = []
   let attempts = 0
-  await installDetailAPI(page, async ({ route, request, path }) => {
+  let historyReads = 0
+  await installDetailAPI(page, async ({ route, request, path, url }) => {
     if (path === '/api/documents/42') {
       await route.fulfill({ json: detail(42, { title: 'Viewed revision' }) })
       return true
@@ -74,6 +75,11 @@ test('shows explicit revision state and retries an uncertain replacement with on
       return true
     }
     if (path === '/api/documents/42/versions/' && request.method() === 'GET') {
+      if (url.searchParams.get('counts') === '1') {
+        await route.fulfill({ json: { count: 2 } })
+        return true
+      }
+      historyReads++
       await route.fulfill({ json: {
         count: 2,
         head_id: 42,
@@ -113,11 +119,15 @@ test('shows explicit revision state and retries an uncertain replacement with on
     'No similar documents found.',
   )
   await expect(page.getByRole('tab', { name: 'Versions 1' })).toBeVisible()
+  expect(historyReads).toBe(0)
   const history = await openVersions(page)
   await expect(history.locator('.version-notice')).toHaveCount(0)
   await expect(history.getByText('Latest', { exact: true })).toBeVisible()
   await expect(history.getByText('Viewing', { exact: true })).toBeVisible()
   await expect(history.getByText('Earlier', { exact: true })).toBeVisible()
+  await similarTab.click()
+  await openVersions(page)
+  expect(historyReads).toBe(1)
   await history.locator('input[type=file]').setInputFiles(replacementFile)
   await expect(history.getByText('corrected.pdf', { exact: true })).toBeVisible()
   await history.getByRole('button', { name: 'Upload replacement', exact: true }).click()
@@ -280,6 +290,10 @@ test('shows email attachment family as built-in links', async ({ page }) => {
   let firstPageAttempts = 0
   await installDetailAPI(page, async ({ route, url, path }) => {
     if (path !== '/api/documents/42/email-attachments/') return false
+    if (url.searchParams.get('counts') === '1') {
+      await route.fulfill({ json: { count: 2, has_parent: true } })
+      return true
+    }
     const pageNumber = Number(url.searchParams.get('page') || 1)
     if (pageNumber === 1 && firstPageAttempts++ === 0) {
       await route.fulfill({ status: 500, json: { code: 'server_error', error: 'server error' } })
@@ -305,6 +319,9 @@ test('shows email attachment family as built-in links', async ({ page }) => {
 
   await page.goto('/#/doc/42')
   const linkedTab = page.getByRole('tab', { name: /^Linked documents/ })
+  await linkedTab.scrollIntoViewIfNeeded()
+  await expect(linkedTab).toContainText('3')
+  expect(firstPageAttempts).toBe(0)
   await linkedTab.click()
   const family = page.getByRole('region', { name: 'Email attachments' })
   await expect(family.getByRole('alert')).toBeVisible()
@@ -375,6 +392,10 @@ test('keeps outgoing and incoming document links in one compact tab', async ({ p
       return true
     }
     if (path === '/api/documents/42/referenced-by/') {
+      if (url.searchParams.get('counts') === '1') {
+        await route.fulfill({ json: { count: 1 } })
+        return true
+      }
       await route.fulfill({ json: {
         count: 1,
         results: [{ id: 55, title: 'Follow-up note', system_code: 'S02', jd_address: 'S02.13', created_at: 1780000055, is_latest: false, field_id: 12, field_name: 'Previous agreement' }],
@@ -451,7 +472,7 @@ test('keeps outgoing and incoming document links in one compact tab', async ({ p
   await linkType.selectOption('9')
   await expect(linksFrom.getByLabel('Governing record document')).toBeVisible()
   expect(writes[1].method).toBe('DELETE')
-  expect(sourceReads).toEqual([['S01', null], ['S01', '0']])
+  expect(sourceReads).toEqual([['S01', 'preview'], ['S01', '0']])
   await expect(page.locator('.extracted')).toHaveText('Terms of the amendment')
 })
 
@@ -574,7 +595,8 @@ test('shows only populated typed metadata and keeps compact add and edit control
 test('ignores late history and backlink responses after exact-route navigation', async ({ page }) => {
   let oldVersions
   let oldBacklinks
-  await installDetailAPI(page, async ({ route, request, path }) => {
+  await installDetailAPI(page, async ({ route, request, path, url }) => {
+    if (url.searchParams.get('counts') === '1') return false
     if (path === '/api/documents/42') {
       await route.fulfill({ json: detail(42, { title: 'First route' }) })
       return true
@@ -596,7 +618,8 @@ test('ignores late history and backlink responses after exact-route navigation',
 
   await page.goto('/#/doc/42')
   await expect(page.getByText('First route', { exact: true }).first()).toBeVisible()
-  await page.getByRole('tab', { name: 'Versions' }).scrollIntoViewIfNeeded()
+  await openVersions(page)
+  await page.getByRole('tab', { name: /^Linked documents/ }).click()
   await expect.poll(() => Boolean(oldVersions && oldBacklinks)).toBe(true)
   await page.evaluate(() => { location.hash = '#/doc/43' })
   await expect(page.getByText('Second route', { exact: true }).first()).toBeVisible()

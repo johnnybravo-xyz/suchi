@@ -4,7 +4,7 @@
   import { captureScope, scopeCurrent, scopedHash as filingHref } from './systems.svelte.js'
   import { onMount, onDestroy, untrack } from 'svelte'
   import { session } from './session.svelte.js'
-  import { uploadDocument, getDocument, getDocumentMetadata, listDocuments, listTasks } from './api.js'
+  import { uploadDocument, getDocument, listDocuments, listTasks } from './api.js'
   import { fmtBytes, plural } from './format.js'
   import { markUploaded } from './upload_bus.svelte.js'
   import { processingBus } from './processing_bus.svelte.js'
@@ -188,7 +188,7 @@
         entry.state = 'processing'
         return
       }
-      const doc = failedJob ? await getDocumentMetadata(entry.id) : await getDocument(entry.id)
+      const doc = await getDocument(entry.id, { content: failedJob ? 0 : undefined })
       if (!current(user)) return
       if (doc?.trashed_at != null) {
         const split = await listDocuments({ split_origin_id: entry.id, page_size: 200 })
@@ -228,7 +228,7 @@
     const values = { page: match[2] || '', asn: match[3] || '' }
     if (match[4]) {
       // The holder is named only when this uploader may open it.
-      const holder = await getDocumentMetadata(match[4]).catch(() => null)
+      const holder = await getDocument(match[4], { content: 0 }).catch(() => null)
       if (holder?.title) return translate("uploadBox.scanIssueASNConflictWithTitle", { ...values, id: match[4], title: holder.title })
     }
     return translate(key, values)
