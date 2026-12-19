@@ -132,7 +132,7 @@ export const whoami = () => api.get('/api/whoami')
 export const listSystems = () => api.get('/api/jd/systems')
 export const getDocument = (id, opts) =>
   api.get(`/api/documents/${id}${qs({ include_content: opts?.content })}`, opts)
-export const resolveAddress = (address) => api.get(`/api/jd/resolve${qs({ address })}`)
+export const resolveAddress = (address, signal) => api.get(`/api/jd/resolve${qs({ address })}`, { signal })
 export const listDocuments = (params, signal) => api.get(`/api/documents/${qs(params)}`, { signal })
 export const chatStatus = () => api.get('/api/chat/status')
 export const listJDCategories = (params) => singleFlightGet(`/api/jd/categories/${qs({ page_size: 500, ...params })}`)

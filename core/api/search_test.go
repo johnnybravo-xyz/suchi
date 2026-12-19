@@ -248,6 +248,59 @@ func TestSearchRecencyPaginationAppliesFiltersAndACLBeforeLimit(t *testing.T) {
 	}
 }
 
+func TestSearchNegatedArchiveNumberIncludesUnnumberedDocuments(t *testing.T) {
+	s := newListServer(t)
+	numbered, unnumbered := seedRichQueryData(t, s)
+	if _, err := s.DB.Write.Exec(`UPDATE documents SET archive_serial_number=42 WHERE id=?`, numbered); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"-asn:42", "-asn:>40", "annual -asn:42"} {
+		code, hits, body := doSearch(t, s, query, adminPrincipal(1))
+		if code != http.StatusOK || hits.Count != 1 || len(hits.Results) != 1 || hits.Results[0].ID != unnumbered {
+			t.Fatalf("search %q: status=%d hits=%+v body=%v", query, code, hits, body)
+		}
+		code, rows, count := doList(t, s, "/api/documents/?q="+url.QueryEscape(query), adminPrincipal(1))
+		if code != http.StatusOK || count != 1 || len(rows) != 1 || rows[0].ID != unnumbered {
+			t.Fatalf("documents %q: status=%d count=%d rows=%+v", query, code, count, rows)
+		}
+	}
+}
+
+func TestSearchRecencyCapsFutureSourceDates(t *testing.T) {
+	s := newChatTestServer(t)
+	seedChatDoc(t, s, 1, 1, "One", "quarterly statement", "public", false)
+	seedChatDoc(t, s, 2, 1, "Two", "quarterly statement", "public", false)
+	if _, err := s.DB.Write.Exec(`UPDATE documents SET created_at = unixepoch() + id * 20 * 86400`); err != nil {
+		t.Fatal(err)
+	}
+	code, hits, body := doSearch(t, s, "statement", adminPrincipal(1))
+	if code != http.StatusOK || len(hits.Results) != 2 || hits.Results[0].Rank != hits.Results[1].Rank {
+		t.Fatalf("future dates should receive the same boost: status=%d hits=%+v body=%v", code, hits, body)
+	}
+}
+
+func TestSearchAutocompleteRespectsLimitAndNegation(t *testing.T) {
+	s := newListServer(t)
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"is:", 1},
+		{"date-role:", 1},
+		{"-ve", 0},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/autocomplete/?limit=1&q="+url.QueryEscape(tc.query), nil)
+		rec := httptest.NewRecorder()
+		s.Autocomplete(rec, req.WithContext(auth.WithPrincipal(req.Context(), adminPrincipal(1))))
+		var out struct {
+			Results []AutocompleteSuggestion `json:"results"`
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &out) != nil || len(out.Results) != tc.want {
+			t.Fatalf("autocomplete %q: status=%d body=%s", tc.query, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestSearchMalformedQueryReturnsBadRequest(t *testing.T) {
 	var logs bytes.Buffer
 	s := &Server{

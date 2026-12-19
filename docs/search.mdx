@@ -104,11 +104,15 @@ into:
 6. the caller-relative version currentness predicate; and
 7. live-document exclusion unless `is:trash` controls trash state.
 
-Text results include a content snippet with `<mark>` around the matching span:
-a 20-token word-index snippet when the word index matched, otherwise a
-240-character window of the trigram highlight. Filter-only queries do not join
-FTS; they return an empty snippet and use newest-first ordering.
+Search uses a 20-token word-index snippet or a 240-character window of the
+trigram highlight, with `<mark>` around matching content. Title-only hits may
+have no marks. A match that requires different indexes for different clauses
+can have no snippet. Confidential and restricted hits always have empty snippets.
 The command menu requests `include_snippets=0` to skip both kinds of excerpt.
+
+Without positive text clauses, Search orders by `created_at` then ID, both
+descending, and returns rank zero and empty snippets. Negated text still
+filters membership. Metadata-only queries do not need either text index.
 The Search language filter works without query text. It shares the `lang:`
 predicate with Documents, saved views and Ask. Each predicate matches whole
 codes, including the equivalent three-letter spelling on older records.
@@ -134,12 +138,11 @@ compare `value_date`, and booleans compare `value_bool`. `asn:` compares the
 nullable archive serial number on the document row. These predicates stay
 inside the same visible/current candidate query used for counts and pages.
 
-Searches first materialize only the requested page of document IDs and scores.
-Row-ID-restricted FTS passes then build one snippet for each page result, so
-broad matches do not build display text for the whole candidate set. Word-index
-matches rank first, then documents found only by the trigram index, then
-documents found only by the short-term substring check. Tier, score and
-document ID form a stable order; `recency=off` drops the recency term. See [SQLite WITH-clause materialization](https://www.sqlite.org/lang_with.html#materialization_hints).
+Search selects the requested page of IDs before loading titles, filing
+addresses and snippets. Documents matching the complete word-index expression
+rank first. Other matches use the trigram score when available, otherwise zero,
+before the recency adjustment. Within each group, Search orders by score and
+then document ID, both ascending.
 
 ### BM25 weighting
 
@@ -149,13 +152,9 @@ When text clauses exist, ranking begins with SQLite FTS5 BM25:
 bm25(documents_fts, 3.0, 1.0)
 ```
 
-The first weight applies to `title`, the second to `content`. A title match is
-therefore three times as strong as the corresponding body-text contribution.
-SQLite's BM25 rank is ordered ascending: a more negative value is a stronger
-match. Documents found only by the trigram index rank by
-`bm25(documents_trigram, 3.0, 1.0)` after every word-index match. The trigram
-index scores only documents the word index missed, since a word-index score
-always takes precedence.
+Each occurrence in `title` contributes three times the term frequency of an
+occurrence in `content`. A more negative score is a stronger match. The trigram
+index uses the same weights and scores only documents the word index missed.
 
 ### Recency decay
 
@@ -166,6 +165,7 @@ rank = bm25(title=3, content=1)
        - 0.5 / (1 + age_seconds / 2_592_000)
 ```
 
+Age is the time since `created_at`, with future dates treated as age zero.
 `2_592_000` seconds is 30 days:
 
 | Document age   | Recency contribution |
@@ -175,9 +175,8 @@ rank = bm25(title=3, content=1)
 | 90 days        | `-0.125`             |
 | About one year | roughly `-0.04`      |
 
-The term breaks ties and nudges close matches; lexical relevance remains the
-main signal. Hyperbolic decay avoids depending on optional SQLite math
-extensions. Use `recency=off` for raw BM25 ordering:
+The boost can outweigh small BM25 differences within a group. Use
+`recency=off` to disable it:
 
 ```http
 GET /api/search/?q=invoice&recency=off
@@ -188,6 +187,8 @@ GET /api/search/?q=invoice&recency=off
 Search defaults to 25 results and caps pages at 100. Each hit includes `id`,
 `title`, marked `snippet`, raw/blended `rank`, `created_at`, and `mime_type`.
 The response uses the standard `{count,next,previous,results}` envelope.
+`count` covers all matching documents visible to the caller. A page past
+the end has empty `results` but still reports the full count.
 
 ### Finding a passage in a document
 
@@ -252,12 +253,11 @@ recognized query qualifier, the endpoint returns full replacement queries for:
 - `asn:none`; and
 - `is:` states.
 
-The browser debounces requests by 160 ms and discards stale responses. Selecting
+The browser waits for typing to pause and cancels stale requests. Selecting
 a completion changes the query text; it does not run the query.
 
-When the input is not query-language completion, the endpoint retains its
-bounded taxonomy-prefix behavior for tags and correspondents. It caps combined
-suggestions at 20 by default and 50 explicitly.
+For other input, the endpoint suggests tags and correspondents by prefix.
+`limit` applies to both kinds of completion and accepts 1–50 (default 20).
 
 ## Similar documents
 

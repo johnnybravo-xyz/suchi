@@ -79,16 +79,12 @@ func (r apiQueryResolver) Resolve(ctx context.Context, filter, value string) ([]
 	}
 	defer rows.Close()
 	candidates := make([]searchquery.Candidate, 0, 1)
-	seen := map[int64]bool{}
 	for rows.Next() {
 		var candidate searchquery.Candidate
 		if err := rows.Scan(&candidate.ID, &candidate.Label); err != nil {
 			return nil, fmt.Errorf("scan %s value: %w", filter, err)
 		}
-		if !seen[candidate.ID] {
-			seen[candidate.ID] = true
-			candidates = append(candidates, candidate)
-		}
+		candidates = append(candidates, candidate)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate %s values: %w", filter, err)
@@ -125,9 +121,11 @@ func (s *Server) compileQueryWith(ctx context.Context, q sqlQueryer, raw string)
 // appendQueryPredicates adds text membership and filter predicates. Text
 // ranking stays with the callers that order by relevance.
 func appendQueryPredicates(where []string, args []any, plan searchquery.Plan) ([]string, []any) {
-	for _, predicate := range append(append([]searchquery.Predicate{}, plan.TextPredicates...), plan.Predicates...) {
-		where = append(where, predicate.SQL)
-		args = append(args, predicate.Args...)
+	for _, predicates := range [][]searchquery.Predicate{plan.TextPredicates, plan.Predicates} {
+		for _, predicate := range predicates {
+			where = append(where, predicate.SQL)
+			args = append(args, predicate.Args...)
+		}
 	}
 	return where, args
 }
@@ -169,7 +167,7 @@ func (s *Server) queryCompletions(ctx context.Context, raw string, limit int) ([
 	if completion.FilterName {
 		suggestions := make([]AutocompleteSuggestion, 0, 4)
 		for _, name := range searchquery.FilterNames() {
-			if !strings.HasPrefix(name, completion.Prefix) {
+			if !strings.HasPrefix(name, completion.Prefix) || (completion.Negated && name == "version") {
 				continue
 			}
 			token := name + ":"
@@ -201,9 +199,10 @@ func (s *Server) queryCompletions(ctx context.Context, raw string, limit int) ([
 		fixed = []string{"none"}
 	}
 	if fixed != nil {
-		suggestions := make([]AutocompleteSuggestion, 0, len(fixed))
+		suggestions := make([]AutocompleteSuggestion, 0, min(len(fixed), limit))
+		prefix := strings.ToLower(completion.Prefix)
 		for _, value := range fixed {
-			if !strings.HasPrefix(value, strings.ToLower(completion.Prefix)) {
+			if !strings.HasPrefix(value, prefix) {
 				continue
 			}
 			token := searchquery.FormatFilter(completion.Filter, value)
@@ -212,6 +211,9 @@ func (s *Server) queryCompletions(ctx context.Context, raw string, limit int) ([
 				Kind:  completion.Filter,
 				Query: searchquery.ApplyCompletion(raw, completion, token),
 			})
+			if len(suggestions) == limit {
+				break
+			}
 		}
 		return suggestions, true, nil
 	}

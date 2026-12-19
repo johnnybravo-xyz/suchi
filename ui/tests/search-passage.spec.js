@@ -77,6 +77,48 @@ test('search passage opens the ranked occurrence, steps across matches and retur
   await expect(hit).toBeVisible()
 })
 
+test('search paging reapplies equivalent URLs and recovers when the last page disappears', async ({ page }) => {
+  const hits = Array.from({ length: 26 }, (_, i) => ({ id: i + 1, title: `Bill ${i + 1}` }))
+  await archive(page, {}, hits)
+  await page.goto('/#/search?q=water%20bill&lang=en')
+  const next = page.getByRole('button', { name: 'Next ›' })
+  await next.click()
+  await expect(page.getByText('Bill 26', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(page.getByText('Bill 1', { exact: true })).toBeVisible()
+
+  const input = page.getByPlaceholder('Search text or use jd:, tag:, from:…')
+  await input.fill('unsubmitted edit')
+  hits.splice(0, 25)
+  const restored = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname === '/api/search/' && url.searchParams.get('page') === '1'
+  })
+  await next.click()
+  const params = new URL((await restored).url()).searchParams
+  expect(params.get('q')).toBe('water bill')
+  expect(params.get('lang')).toBe('en')
+  await expect(page.getByText('1 result', { exact: true })).toBeVisible()
+  await expect(page.getByText('Bill 26', { exact: true })).toBeVisible()
+  await expect(input).toHaveValue('unsubmitted edit')
+  await expect(next).toHaveCount(0)
+})
+
+test('search cancels a pending category lookup when the query changes', async ({ page }) => {
+  await archive(page, {}, [{ id: 42, title: 'Water bill' }])
+  let pending
+  await page.route('**/api/jd/resolve?*', route => { pending = route.request() })
+  await page.goto('/#/search?q=S01.21')
+  await expect.poll(() => !!pending).toBe(true)
+  const canceled = page.waitForEvent('requestfailed', failed => failed === pending)
+  const input = page.getByPlaceholder('Search text or use jd:, tag:, from:…')
+  await input.fill('water')
+  await input.press('Enter')
+  await canceled
+  await expect(page.getByText('Water bill', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/#\/search\?q=water$/)
+})
+
 test('long document opens without the full text and Find reads beyond the preview once', async ({ page }) => {
   const content = 'A line of text. '.repeat(500) + 'Last paragraph.'
   await archive(page, { 42: { content } })

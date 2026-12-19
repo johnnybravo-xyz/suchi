@@ -3235,15 +3235,15 @@ test('document pagination preserves dates and resets on filter or sort changes',
     await page.getByRole('button', { name: 'Filters', exact: true }).click()
   }
   await page.getByRole('button', { name: 'Any date', exact: true }).click()
-  const dateFrom = page.getByLabel('Added on or after', { exact: true })
+  const dateFrom = page.getByLabel('Created on or after', { exact: true })
   await expect(dateFrom).toHaveAttribute('type', 'text')
   await expect(dateFrom).toHaveAttribute('placeholder', 'yyyy-mm-dd')
-  await expect(page.getByRole('button', { name: 'Choose added on or after' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Choose Created on or after' })).toBeVisible()
   await dateFrom.fill('2026-09-01')
   await dateFrom.press('Tab')
   await expect(page).toHaveURL(/#\/documents\?created_at__gte=1788220800$/)
-  await page.getByLabel('Added on or before', { exact: true }).fill('2026-09-30')
-  await page.getByLabel('Added on or before', { exact: true }).press('Tab')
+  await page.getByLabel('Created on or before', { exact: true }).fill('2026-09-30')
+  await page.getByLabel('Created on or before', { exact: true }).press('Tab')
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   const pager = page.getByRole('navigation', { name: 'Document pages' })
   await pager.getByRole('link', { name: 'Page 3', exact: true }).click()
@@ -3254,8 +3254,8 @@ test('document pagination preserves dates and resets on filter or sort changes',
   const activeDateRange = page.getByRole('button', { name: '2026-09-01 – 2026-09-30', exact: true })
   await expect(activeDateRange).toBeVisible()
   await activeDateRange.click()
-  await expect(page.getByLabel('Added on or after', { exact: true })).toHaveValue('2026-09-01')
-  await expect(page.getByLabel('Added on or before', { exact: true })).toHaveValue('2026-09-30')
+  await expect(page.getByLabel('Created on or after', { exact: true })).toHaveValue('2026-09-01')
+  await expect(page.getByLabel('Created on or before', { exact: true })).toHaveValue('2026-09-30')
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(pager).toContainText('Page 3 of 15')
   const sorted = page.waitForRequest(request => {
@@ -7659,15 +7659,15 @@ test('sends the exact Inbox, Documents, and Search context with document questio
     await page.getByRole('button', { name: 'Filters (4)', exact: true }).click()
   }
   await page.getByRole('button', { name: 'Any date', exact: true }).click()
-  await page.getByLabel('Added on or after', { exact: true }).fill('2026-08-01')
+  await page.getByLabel('Created on or after', { exact: true }).fill('2026-08-01')
   const finalScope = page.waitForRequest(request => {
     const url = new URL(request.url())
     return url.pathname === '/api/documents/' &&
       url.searchParams.get('created_at__gte') === '1785542400' &&
       url.searchParams.get('created_at__lte') === '1788134399'
   })
-  await page.getByLabel('Added on or before', { exact: true }).fill('2026-08-30')
-  await page.getByLabel('Added on or before', { exact: true }).press('Tab')
+  await page.getByLabel('Created on or before', { exact: true }).fill('2026-08-30')
+  await page.getByLabel('Created on or before', { exact: true }).press('Tab')
   await finalScope
   await ask('full scope')
   expect(chatRequests.at(-1).scope).toEqual({

@@ -40,9 +40,8 @@ type SearchHit struct {
 // Recency decay adds a hyperbolic preference for fresher docs, so a
 // same-relevance new upload outranks a 3-year-old with the same score.
 //
-// Half-life = 30 days. `k=0.5` is modest: the recency term shifts BM25
-// by at most 0.5, which nudges genuinely-close matches without ever
-// flipping a much-more-relevant older doc below a marginal newer one.
+// Half-life = 30 days. A future source date has age zero so the
+// adjustment stays bounded even when an imported timestamp is wrong.
 // Callers can disable with `?recency=off` to see raw BM25F ordering.
 const (
 	bm25TitleWeight   = 3.0
@@ -62,7 +61,7 @@ const searchAddressJoins = ` LEFT JOIN jd_systems sys ON sys.id=d.system_id
 // recency-decay boost. `?recency=off` disables the recency term for
 // operators who want raw BM25F ordering.
 //
-// Trashed documents are excluded. Non-admin callers are ACL- or demo-scoped.
+// Trash is opt-in via is:trash. Non-admin callers are ACL- or demo-scoped.
 func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 	if !auth.RequireScope(w, r, auth.ScopeDocumentsRead) {
 		return
@@ -144,12 +143,17 @@ func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 	var queryArgs []any
 	if queryPlan.Match == "" {
 		pageSQL = `
+			WITH page AS MATERIALIZED (
+				SELECT d.id, COUNT(*) OVER () AS total
+				FROM documents d` + whereSQL + `
+				ORDER BY d.created_at DESC, d.id DESC
+				LIMIT ? OFFSET ?
+			)
 			SELECT d.id, d.title, '', 0.0, d.created_at,
 			       COALESCE(d.mime_type, ''), COALESCE(d.sensitivity, ''), sys.code,
-			       COALESCE(category.code,0), d.archive_serial_number, COUNT(*) OVER ()
-			FROM documents d` + searchAddressJoins + whereSQL + `
-			ORDER BY d.created_at DESC, d.id DESC
-			LIMIT ? OFFSET ?`
+			       COALESCE(category.code,0), d.archive_serial_number, page.total
+			FROM page JOIN documents d ON d.id = page.id` + searchAddressJoins + `
+			ORDER BY d.created_at DESC, d.id DESC`
 		queryArgs = append(queryArgs, args...)
 		queryArgs = append(queryArgs, extraArgs...)
 		queryArgs = append(queryArgs, p.PageSize, p.Offset())
@@ -209,9 +213,8 @@ func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 	// full-text match. A page past the end returns no rows to carry that
 	// count, so only then is the total counted separately.
 	if len(out) == 0 && p.Offset() > 0 {
-		countArgs := append(append([]any{}, args...), extraArgs...)
 		if err := s.DB.Read.QueryRowContext(r.Context(),
-			"SELECT COUNT(*) FROM documents d"+whereSQL, countArgs...).Scan(&total); err != nil {
+			"SELECT COUNT(*) FROM documents d"+whereSQL, append(args, extraArgs...)...).Scan(&total); err != nil {
 			s.serverErr(w, "search.count", err)
 			return
 		}
@@ -220,8 +223,7 @@ func (s *Server) Search(w http.ResponseWriter, r *http.Request) {
 }
 
 // searchFTSPageSQL ranks word-index hits (porter stems, bm25 plus recency)
-// ahead of substring-only trigram hits, then documents matched only by the
-// short-term substring check. SQLite's lazy CASE skips both excerpt lookups
+// ahead of other matches. SQLite's lazy CASE skips both excerpt lookups
 // for sensitive hits and requests without snippets. A word hit's score always
 // wins, so the trigram index only scores documents the word index missed.
 func searchFTSPageSQL(whereSQL string, trigram bool) string {
@@ -246,7 +248,7 @@ func searchFTSPageSQL(whereSQL string, trigram bool) string {
 		)` + trigramCTE + `, ranked AS MATERIALIZED (
 			SELECT d.id, word_hits.id IS NULL AS tier,
 			       COALESCE(word_hits.score, ` + trigramScore + `, 0)
-			         - ? / (1.0 + (CAST(unixepoch() - d.created_at AS REAL) / ?)) AS match_rank,
+			         - ? / (1.0 + max(0, unixepoch() - d.created_at) / ?) AS match_rank,
 			       COUNT(*) OVER () AS total
 			FROM documents d
 			LEFT JOIN word_hits ON word_hits.id = d.id` + trigramJoin + whereSQL + `
@@ -302,15 +304,16 @@ func (s *Server) Autocomplete(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireSystem(w, r, principal); !ok {
 		return
 	}
-	raw := r.URL.Query().Get("q")
+	params := r.URL.Query()
+	raw := params.Get("q")
 	if strings.TrimSpace(raw) == "" {
 		s.writeJSON(w, http.StatusOK,
 			map[string]any{"results": []AutocompleteSuggestion{}})
 		return
 	}
-	kind := r.URL.Query().Get("kind")
+	kind := params.Get("kind")
 	limit := 20
-	if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 && v <= 50 {
+	if v, err := strconv.Atoi(params.Get("limit")); err == nil && v > 0 && v <= 50 {
 		limit = v
 	}
 	if suggestions, recognized, err := s.queryCompletions(r.Context(), raw, limit); recognized {

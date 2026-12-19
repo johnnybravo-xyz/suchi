@@ -44,6 +44,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Fixed
 
+- Search returns to the last available page when results shrink. Excluding
+  an archive serial number no longer hides documents without a number.
+  The **Created** date filters now say which date they use.
 - Backup retention and backup-age checks ignore symlinks and other files
   that aren't regular snapshots. Restore checks each blob as it copies it.
 - Stopping the server no longer costs an interrupted job a retry. A later

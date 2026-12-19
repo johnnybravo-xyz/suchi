@@ -24,18 +24,17 @@
   // markup from the document, go through Svelte's normal text escaping.
   const snippets = $derived(hits.map(hit => hit.snippet && !isHighSensitivity(hit.sensitivity)
     ? hit.snippet.split(/<mark>(.*?)<\/mark>/gs) : []))
+  const pageSize = 25
   let count = $state(0)
   let page = $state(1)
   let loading = $state(false)
   let err = $state('')
   let searched = $state(false)
   let languages = $state([])
-  let runVersion = 0
-  let activeController // cancel superseded searches, not only their UI updates
+  let activeController
   let suggestions = $state([])
   const queryAssistant = createQueryAssistant((next) => (suggestions = next))
   onDestroy(() => {
-    runVersion++
     queryAssistant.dispose()
     activeController?.abort()
   })
@@ -57,35 +56,32 @@
     } catch { /* facet is optional */ }
   })()
 
-  async function run() {
-    const version = ++runVersion
+  async function run(requestPage = 1) {
     activeController?.abort()
-    activeController = undefined
-    loading = false
     err = ''
     // Pagination and Back belong to the submitted query, not an unsubmitted edit.
     const query = urlQuery.trim()
     if (!query && !lang) {
-      hits = []; count = 0; searched = false
+      activeController = undefined
+      loading = false; hits = []; count = 0; searched = false
       publishEmptyScope()
       return
     }
-    const requestPage = page
     const requestLang = lang
-    const controller = new AbortController()
-    activeController = controller
+    activeController = new AbortController()
+    const { signal } = activeController
     loading = true; searched = true
     try {
       if (isCanonicalFilingAddress(query)) {
         // A missing category is ordinary text, such as the price 10.15.
-        const result = await resolveAddress(query).catch(ex => { if (ex?.status === 404) return null; throw ex })
-        if (version !== runVersion) return
+        const result = await resolveAddress(query, signal).catch(ex => { if (ex?.status === 404) return null; throw ex })
+        if (signal.aborted) return
         if (result) {
           go(resolvedFilingAddressHash(result))
           return
         }
       }
-      const params = { page: requestPage, page_size: 25 }
+      const params = { page: requestPage, page_size: pageSize }
       if (requestLang) params.lang = requestLang
       onScopeChange?.({
         label: translate("search.currentSearchResults"),
@@ -94,20 +90,31 @@
         tag_ids: [], correspondent_ids: [], created_at_gte: null, created_at_lte: null,
         language: requestLang,
       })
-      const res = await search(query, params, controller.signal)
-      if (version !== runVersion) return
-      hits = res?.results || []
-      count = res?.count ?? hits.length
-    } catch (ex) {
-      if (version === runVersion) {
-        err = ex.message || translate("search.searchFailed")
-        hits = []
-        count = 0
-        searched = false
+      for (;;) {
+        const res = await search(query, params, signal)
+        if (signal.aborted) return
+        // A page can disappear while viewing a document or paging through results.
+        const lastPage = Math.ceil(res.count / pageSize)
+        if (lastPage > 0 && params.page > lastPage) {
+          params.page = lastPage
+          continue
+        }
+        page = params.page
+        hits = res.results
+        count = res.count ?? hits.length
+        break
       }
+    } catch (ex) {
+      if (signal.aborted) return
+      err = ex.message || translate("search.searchFailed")
+      hits = []
+      count = 0
+      searched = false
     } finally {
-      if (activeController === controller) activeController = undefined
-      if (version === runVersion) loading = false
+      if (!signal.aborted) {
+        activeController = undefined
+        loading = false
+      }
     }
   }
 
@@ -120,25 +127,27 @@
 
   function runExample(query) {
     q = query
-    page = 1
     navigateToQuery()
   }
 
   function navigateToQuery() {
+    const query = q.trim()
+    // Equivalent URL encodings (e.g. %20 and +) don't change the route values.
+    if (query === urlQuery && lang === urlLanguage) {
+      queryAssistant.clear()
+      run()
+      return
+    }
     const params = new URLSearchParams()
-    if (q.trim()) params.set('q', q.trim())
+    if (query) params.set('q', query)
     if (lang) params.set('lang', lang)
-    const query = params.toString()
-    const hash = `#/search${query ? `?${query}` : ''}`
-    if (location.hash === filingHref(hash)) run()
-    else go(hash)
+    go(`#/search${params.size ? `?${params}` : ''}`)
   }
 
   const selectedLanguage = $derived(languages.some(item => item.code === lang) ? lang : languageCode(lang))
 
   function setLang(code) {
     lang = code === selectedLanguage ? '' : code
-    page = 1
     navigateToQuery()
   }
 
@@ -154,7 +163,7 @@
   }
 
   function submit(e) {
-    e.preventDefault(); page = 1
+    e.preventDefault()
     navigateToQuery()
   }
   $effect(() => {
@@ -165,12 +174,11 @@
       q = query
       lang = language
       queryAssistant.clear()
-      page = returningPage ?? 1
+      run(returningPage ?? 1)
       returningPage = null
-      run()
     })
   })
-  const pages = $derived(Math.max(1, Math.ceil(count / 25)))
+  const pages = $derived(Math.ceil(count / pageSize))
 </script>
 
 <div class="content-narrow">
@@ -234,9 +242,9 @@
     </div>
     {#if pages > 1}
       <div class="pager" inert={loading}>
-        <button class="btn sm" disabled={page <= 1} onclick={() => { page--; run() }}>{translate("search.prev")}</button>
+        <button class="btn sm" disabled={page <= 1} onclick={() => run(page - 1)}>{translate("search.prev")}</button>
         <span>{translate("search.pageValueOfValue", { "page": page, "pages": pages })}</span>
-        <button class="btn sm" disabled={page >= pages} onclick={() => { page++; run() }}>{translate("search.next")}</button>
+        <button class="btn sm" disabled={page >= pages} onclick={() => run(page + 1)}>{translate("search.next")}</button>
       </div>
     {/if}
   {/if}

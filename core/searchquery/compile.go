@@ -48,14 +48,15 @@ func Compile(query ResolvedQuery) Plan {
 	positiveDateArgs := []any{}
 	for _, clause := range query.Clauses {
 		if clause.Kind == ClauseText {
-			predicate := compileTextMembership(clause.Clause, clause.Negated)
+			word, trigram := compileText(clause.Clause)
+			predicate := compileTextMembership(clause.Clause, word, trigram)
 			if clause.Negated {
 				plan.Predicates = append(plan.Predicates, predicate)
 				continue
 			}
 			plan.TextPredicates = append(plan.TextPredicates, predicate)
-			positiveText = append(positiveText, compileText(clause.Clause))
-			if trigram := compileTrigramText(clause.Clause); trigram != "" {
+			positiveText = append(positiveText, word)
+			if trigram != "" {
 				positiveTrigram = append(positiveTrigram, trigram)
 			}
 			continue
@@ -112,17 +113,17 @@ func Compile(query ResolvedQuery) Plan {
 // substring of three or more characters (German compounds, CJK runs). Shorter
 // terms in scripts written without spaces fall back to a substring check on
 // the outer row, so it only reads documents the other filters keep.
-func compileTextMembership(clause Clause, negated bool) Predicate {
+func compileTextMembership(clause Clause, word, trigram string) Predicate {
 	sql := "SELECT rowid FROM documents_fts WHERE documents_fts MATCH ?"
-	args := []any{compileText(clause)}
-	trigram := compileTrigramText(clause)
+	args := []any{word}
 	if trigram != "" || !UnspacedScript(clause.Text) {
 		if trigram != "" {
-			sql += " UNION SELECT rowid FROM documents_trigram WHERE documents_trigram MATCH ?"
+			// IN already tests set membership, even when both indexes match.
+			sql += " UNION ALL SELECT rowid FROM documents_trigram WHERE documents_trigram MATCH ?"
 			args = append(args, trigram)
 		}
 		operator := "IN"
-		if negated {
+		if clause.Negated {
 			operator = "NOT IN"
 		}
 		return Predicate{SQL: "d.id " + operator + " (" + sql + ")", Args: args}
@@ -141,26 +142,10 @@ func compileTextMembership(clause Clause, negated bool) Predicate {
 		args = append(args, clause.Text)
 	}
 	membership := "(" + strings.Join(conditions, " OR ") + ")"
-	if negated {
+	if clause.Negated {
 		membership = "NOT " + membership
 	}
 	return Predicate{SQL: membership, Args: args}
-}
-
-// compileTrigramText is empty for terms the trigram index cannot match.
-func compileTrigramText(clause Clause) string {
-	if utf8.RuneCountInString(clause.Text) < 3 {
-		return ""
-	}
-	value := `"` + strings.ReplaceAll(clause.Text, `"`, `""`) + `"`
-	switch clause.Field {
-	case TextTitle:
-		return "title : " + value
-	case TextContent:
-		return "content : " + value
-	default:
-		return value
-	}
 }
 
 // UnspacedScript reports text in a script written without spaces between
@@ -174,19 +159,22 @@ func UnspacedScript(text string) bool {
 	return false
 }
 
-func compileText(clause Clause) string {
-	value := `"` + strings.ReplaceAll(clause.Text, `"`, `""`) + `"`
-	if clause.Prefix {
-		value += "*"
-	}
+func compileText(clause Clause) (word, trigram string) {
+	var column string
 	switch clause.Field {
 	case TextTitle:
-		return "title : " + value
+		column = "title : "
 	case TextContent:
-		return "content : " + value
-	default:
-		return value
+		column = "content : "
 	}
+	word = column + `"` + strings.ReplaceAll(clause.Text, `"`, `""`) + `"`
+	if utf8.RuneCountInString(clause.Text) >= 3 {
+		trigram = word
+	}
+	if clause.Prefix {
+		word += "*"
+	}
+	return word, trigram
 }
 
 // LanguagePredicate matches a normalized code and its legacy ISO 639-3
@@ -336,7 +324,8 @@ func compileASN(clause ResolvedClause) Predicate {
 	}
 	sql := "d.archive_serial_number " + string(clause.Operator) + " ?"
 	if clause.Negated {
-		sql = "NOT (" + sql + ")"
+		// An unnumbered document doesn't match a numeric comparison.
+		sql = "(d.archive_serial_number IS NULL OR NOT (" + sql + "))"
 	}
 	return Predicate{SQL: sql, Args: []any{clause.Integer}}
 }

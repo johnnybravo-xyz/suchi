@@ -38,20 +38,23 @@ set. Ranked Search adds ranking; Documents applies its selected list ordering.
 
 ## Terms, prefixes, and phrases
 
-A bare word is a Unicode-aware prefix term:
+A bare word matches word prefixes:
 
 ```text
 annu rep
 ```
 
-This matches terms beginning with both `annu` and `rep`, such as “annual
-report”. Do not type `*`; raw FTS wildcard syntax is rejected.
-
-Double quotes create an exact phrase rather than a prefix:
+This finds “annual report”. Do not type `*`; raw FTS wildcard syntax is
+rejected. Double quotes search for a phrase rather than separate prefixes:
 
 ```text
 "annual report"
 ```
+
+Quotes turn off prefix expansion, not stemming or substring matching.
+Terms and phrases of at least three characters can also match inside longer
+words: `versicherung` finds `Krankenversicherung`. Shorter terms in scripts
+written without spaces, such as `東京`, can match inside a longer run of text.
 
 Quoted filter values preserve spaces:
 
@@ -78,8 +81,8 @@ Whitespace between positive clauses means **AND**:
 invoice renewal
 ```
 
-This means “contains an `invoice…` term and a `renewal…` term.” Filters compose
-the same way:
+Both terms must match, but they need not be adjacent. Filters compose the
+same way:
 
 ```text
 invoice tag:tax sensitivity:confidential
@@ -139,7 +142,7 @@ is:inbox -is:encrypted
 
 Comparisons are accepted only by date filters, numeric/date custom fields, and `asn:`.
 `tag:>=tax`, `has-field:>Receipt`, and `field:Status>Open` are rejected.
-`version:` cannot be negated or repeated.
+`version:` cannot be negated, combined with `is:trash`, or given conflicting values.
 All positive `date:` comparisons and `date-role:` clauses must match the same
 Calendar date. Negated date clauses remain independent `NOT EXISTS`
 conditions. Dates available to Calendar are readable document metadata, so
@@ -161,10 +164,12 @@ Field-value predicates retain the same source-document ACL and caller-relative
 version rules as every other discovery filter.
 
 `archive_serial_number` is system-scoped physical-filing metadata. The API and
-web app expose it as **ASN _n_** and allow authorized edits; `asn:none` tests
-for a null value. Source saved views with exact, missing, greater-than, or
-less-than archive-number rules import into these selectors. Query matching
-still applies ordinary system, ACL, Trash, and version-currentness rules.
+web app expose it as **ASN _n_** and allow authorized edits. `asn:none` finds
+unnumbered documents. `-asn:42` excludes only number 42, keeping unnumbered
+documents; add `-asn:none` to require a number. Source saved views with exact,
+missing, greater-than, or less-than archive-number rules import into these
+selectors. Query matching still applies ordinary system, ACL, Trash, and
+version-currentness rules.
 
 Version currentness is caller-relative. Discovery surfaces use the greatest
 live document ID the caller can see in each version family; a hidden or trashed
@@ -251,14 +256,13 @@ Invalid queries return HTTP `400` with `code: "bad_query"`:
   "code": "bad_query",
   "error": "no tag value matches \"missing\" at byte 0",
   "position": 0,
-  "filter": "tag",
-  "suggestions": []
+  "filter": "tag"
 }
 ```
 
 `position` is a zero-based byte offset in the submitted query. `filter` names
-the failing qualifier. `suggestions` contains closed-vocabulary or ambiguity
-help when available. The web app keeps the active form visible rather than
+the failing qualifier, if any. `suggestions` is present only when there are
+possible values to offer. The web app keeps the active form visible rather than
 turning a failed query into an empty result.
 
 | Input              | Result                             |

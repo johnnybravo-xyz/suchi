@@ -5,43 +5,43 @@ description: "Find documents by their text, language, filing category or metadat
 
 ## Search documents
 
-**Search** and **Documents** share the [query language](/query-language).
-Suggestions appear as you type. Choose **Apply** to run the search. If the
-query is invalid, you can correct it beside the error message.
-[Search architecture](/search) explains how Suchi finds matches.
+Use **Search** to see the best matches first, or **Documents** to sort and
+select them. Both accept the same [queries](/query-language). Try
+`invoice -draft` and press Enter. For filters such as `tag:`, choose a
+suggestion as you type. If the query is invalid, edit it beside the error
+message.
 
-Select a language in **Search** to browse just those documents, even with
-the search box empty. Add words to narrow the results, or choose **all** to
-remove the language filter. `lang:hi` and `lang:hin` both find Hindi documents.
+In **Search**, choose a language even with the box empty. The number beside
+each language counts all your visible current documents in that language.
+The result count reflects the whole search, not just the page. Choose **all**
+to clear the language filter. `lang:hi` and `lang:hin` both find Hindi documents.
+
+Open a highlighted result to [read the matching passage](/search#finding-a-passage-in-a-document).
+**Back to results** restores the submitted query, language and page. If that
+page is gone, Search shows the last page that still has matches.
 
 ## Filter and sort results
 
-In **Documents**, search spans the width of the page. Filters sit on the left,
-with list and grid display, refresh and sorting on the right. **Any date**
-opens the From/To controls for the date a document was added.
+In **Documents**, **Any date** filters by when a document was created.
+That date can come from an email or import. To find when a document entered
+the archive, use a query such as `added:>=2026-09-01`.
 
-Choose **Grid** to browse by the first page. Beside **Grid**, choose **Small**
-to fit more documents on screen or **Large** for a closer look. **Medium**
-is the default. This browser remembers the size even if you switch to **List**.
+Choose **Grid** to browse first pages and change the preview size. This
+browser remembers the size even if you switch to **List**.
 
-Refresh updates the list and
-its filter choices without clearing your selection. When you change a filter,
-page or search, the previous rows dim and stay inactive until the new results
-arrive.
+Refresh updates the list and filter choices without clearing your selection.
+While a new page or search loads, previous results stay visible but inactive.
 
 On narrow screens, **Filters (n)** collapses tag, correspondent, sharing,
-sensitivity and added-date controls. Active filters remain visible as removable
+sensitivity and date controls. Active filters remain visible as removable
 chips above the results, and **Clear all** removes that disclosed set without
 discarding text search, filing category or sort order.
 
-The dedicated **Shared by me** toggle includes each document once while at
-least one link created by the current user is unexpired, unrevoked, and still
-permitted by current ownership and ACLs.
+**Shared by me** shows documents with at least one active link you created.
 
-Live Documents, Search, Calendar, and Ask your documents show only the newest
-live version visible to the caller by default. The `version:` query selector can
-show all or only older versions; direct document URLs and exact saved snapshots
-continue to address the selected version.
+Search and Documents normally show the newest live version you can read.
+Use `version:all` to include older versions or `version:older` to see only
+those versions. Direct links and saved snapshots still open the exact version.
 
 In list and grid results, the document link is separate from selection,
 filing and Trash controls. On a computer, hover over a result for quick
@@ -51,19 +51,11 @@ To reuse a search or check a range of months, [create a saved view](/web-app-vie
 
 ## Ask your documents
 
-With a model enabled, capable users see **Ask your documents** beside the
-Omnibox; Enter remains search. **Ask your documents** opens a side drawer, or a
-full-screen drawer on phones, and names the current document context. Following
-a document link parks it as **Question open**; the ribbon restores it.
-Escape/**Close** ends the parked state. **Clear** removes the conversation and
-resets sensitive consent. Changing the document context or model resets the
-conversation; turning sensitive consent off clears it. The background is inert
-while the drawer is open.
-
-**Save these documents as a view** preserves the exact document IDs. Suggested
-dates link to Approvals; accepted dates open the listed documents' all-dates
-agenda. Questions are read-only and do not themselves extract or save data. See
-[Ask your documents](/archive-chat) for the complete workflow and contracts.
+If available, choose [Ask your documents](/archive-chat) beside the Omnibox
+to ask about the current results. Enter in the Omnibox still runs a search.
+After following a document link, choose **Question open** to return to the
+conversation. **Save these documents as a view** keeps the exact documents
+used for the answer.
 
 ## Document URLs and filters
 
@@ -79,26 +71,15 @@ agenda. Questions are read-only and do not themselves extract or save data. See
 | Active links created by the user         | `share_link`             | `#/documents?share_link=active`           |
 | Sort order                               | `ordering`               | `#/documents?ordering=title`             |
 | Page                                     | `page`                   | `#/documents?page=3`                     |
-| Added on/after (Unix seconds)            | `created_at__gte`        | `#/documents?created_at__gte=1788220800` |
-| Added on/before (inclusive Unix seconds) | `created_at__lte`        | `#/documents?created_at__lte=1790812799` |
+| Created on/after (Unix seconds)          | `created_at__gte`        | `#/documents?created_at__gte=1788220800` |
+| Created on/before (inclusive seconds)    | `created_at__lte`        | `#/documents?created_at__lte=1790812799` |
 
-Combine `system=CODE` with other filters after introducing filing systems. Reload, Back/Forward,
-copied links and new tabs retain it. An old unqualified numeric document URL first
-resolves its authorized document, then updates system context. Search and Omnibox
-resolve `SYS.AC` category addresses and open Documents with the runtime `jd`
-category ID; an address with no reachable category searches as text. Numeric IDs
-and document links remain the exact-document mechanism. Collection rows show the
-category address, or the category code in a single archive, as an aligned blue
-chip that deepens with the hovered or focused row, and cards pair it with the
-category name in their metadata line. A view of one category, including the
-Inbox, leaves it out because every row would repeat it. Document Detail shows it
-as a blue chip beside the title. The API/saved-view field `jd_category_id`
-translates to browser `jd`; it is not a
-supported browser parameter itself.
+Bookmark or copy the URL to keep the filters. With multiple filing systems,
+keep `system=CODE` in the link. In Search or the Omnibox, a category address
+such as `S01.21` opens that category in Documents. If no accessible category
+matches, Suchi searches for the text instead. Browser links use `jd`, not the
+API field `jd_category_id`.
 
-Documents/Inbox keep pagination in the URL. Opening detail and using Back restores
-the page and filters. The compact footer provides nearby pages, first/last and
-Previous/Next; page one may omit `page`. Changing a filter/sort starts at page one;
-explicit historical URLs restore their page. Invalid values become page one and
-out-of-range values become the last page without adding history. Only the newest
-request updates the screen.
+Documents and Inbox keep the page in the URL. Back restores the page and
+filters. Changing a filter or sort starts at page one. Invalid page numbers
+return to page one; pages beyond the end return to the last page.
