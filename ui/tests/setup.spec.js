@@ -2915,14 +2915,76 @@ test('filters Documents by active share links', async ({ page }, testInfo) => {
   await expect(page).toHaveURL(/#\/documents\?q=receipt$/)
 })
 
+for (const destination of ['changing filters', 'leaving the list']) {
+  test(`offers Undo for a late Trash move after ${destination}`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop', 'Row Trash is a desktop action')
+    const options = { restoreRequests: [], documents: [{ id: 42, title: 'Electricity bill' }] }
+    await mockAPI(page, options)
+    let pending
+    await page.route('**/api/documents/42', route => { pending = route })
+    await page.goto('/#/documents')
+    await page.locator('.document-row').hover()
+    await page.getByRole('button', { name: 'Trash Electricity bill', exact: true }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Move to trash' }).click()
+    await expect.poll(() => pending?.request().method()).toBe('DELETE')
+
+    const filtering = destination === 'changing filters'
+    options.documents = [{ id: 43, title: 'Water bill' }]
+    await page.evaluate(hash => { location.hash = hash }, filtering ? '#/documents?q=Water' : '#/doc/43')
+    const current = filtering ? page.getByLabel('Select Water bill', { exact: true })
+      : page.getByRole('heading', { name: 'Document 43', exact: true })
+    await expect(current).toBeVisible()
+    if (filtering) await current.check()
+    await pending.fulfill({ status: 204 })
+    if (filtering) options.documents.push({ id: 44, title: 'Water meter' })
+    await page.locator('.notice').getByRole('button', { name: /Undo/ }).click()
+    await expect(page.locator('.notice')).toContainText('Undone')
+    expect(options.restoreRequests).toEqual([42])
+    await expect(current).toBeVisible()
+    if (filtering) {
+      await expect(current).toBeChecked()
+      await expect(page.getByLabel('Select Water meter', { exact: true })).toBeVisible()
+    }
+  })
+}
+
+test('Undo restores pagination after trashing the last row on a page', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'Row Trash is a desktop action')
+  const last = { id: 51, title: 'Last receipt' }
+  const options = { documentsCount: 51, documents: [last], restoreRequests: [] }
+  await mockAPI(page, options)
+  await page.route('**/api/documents/51', route => {
+    options.documentsCount = 50
+    options.documents = [{ id: 50, title: 'Previous receipt' }]
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/#/documents?page=2')
+  await page.locator('.document-row').hover()
+  await page.getByRole('button', { name: 'Trash Last receipt' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Move to trash' }).click()
+  await expect(page).toHaveURL(/#\/documents$/)
+  await expect(page.getByLabel('Select Previous receipt', { exact: true })).toBeVisible()
+  options.documentsCount = 51
+  await page.locator('.notice').getByRole('button', { name: /Undo/ }).click()
+  const pager = page.getByRole('navigation', { name: 'Document pages' })
+  await expect(pager).toContainText('Page 1 of 2')
+  expect(options.restoreRequests).toEqual([51])
+  options.documents = [last]
+  await pager.getByRole('link', { name: 'Page 2', exact: true }).click()
+  await expect(page.getByLabel('Select Last receipt', { exact: true })).toBeVisible()
+})
+
 test('keeps document controls outside named document links and labels filters', async ({ page }, testInfo) => {
+  const restoreRequests = []
   await mockAPI(page, {
     tags: [{ id: 7, name: 'Tax' }],
     correspondents: [{ id: 8, name: 'Power company' }],
+    restoreRequests,
+    documentsCount: 51,
     documents: [{
       id: 42, title: 'Electricity bill', created_at: 1780000000, tags: ['Tax'],
       jd_category_code: 13, jd_category_name: 'Utilities', jd_area_name: 'Home',
-    }],
+    }, { id: 43, title: 'Water bill', created_at: 1780000000 }],
   })
   await page.goto('/#/documents')
   if (testInfo.project.name === 'mobile') {
@@ -2948,6 +3010,30 @@ test('keeps document controls outside named document links and labels filters', 
     await expect(page.getByRole('alertdialog', { name: 'Move document to trash?' })).toBeVisible()
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page).toHaveURL(/#\/documents$/)
+
+    await page.route('**/api/documents/42', route => route.request().method() === 'DELETE'
+      ? route.fulfill({ status: 204 }) : route.fallback())
+    let refresh
+    await page.route('**/api/documents/?*', route => { refresh = route }, { times: 1 })
+    const pager = page.getByRole('navigation', { name: 'Document pages' })
+    await expect(pager).toBeVisible()
+    await row.getByRole('checkbox').check()
+    await row.hover()
+    await trash.click()
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('button', { name: 'Move to trash' }).click()
+    await expect.poll(() => !!refresh).toBe(true)
+    await expect(dialog).toHaveCount(0)
+    await expect(row).toHaveCount(0)
+    await expect(page.locator('.bulkbar')).toHaveCount(0)
+    await expect(pager).toHaveCount(0)
+    await page.getByLabel('Select Water bill', { exact: true }).check()
+    await page.locator('.notice').getByRole('button', { name: /Undo/ }).click()
+    await expect(link).toBeVisible()
+    expect(restoreRequests).toEqual([42])
+    await refresh.fulfill({ json: { count: 50, results: [{ id: 43, title: 'Water bill' }] } })
+    await expect(pager).toBeVisible()
+    await expect(page.getByLabel('Select Water bill', { exact: true })).toBeChecked()
   }
 
   await page.getByRole('button', { name: 'Grid', exact: true }).click()

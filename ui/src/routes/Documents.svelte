@@ -273,6 +273,10 @@
       loading = true
       filingDoc = null
       previewID = null
+      if (trashRequest?.kind === 'one') {
+        trashRequest = null
+        trashBusy = false
+      }
     }
     err = ''
     if (inboxMode && !inbox?.id) {
@@ -385,6 +389,22 @@
     filingError = ''
     filingDoc = doc
   }
+  // Keep the next row usable while the server refills this page.
+  function removeRow(id) {
+    const index = docs.findIndex(row => row.id === id)
+    if (index < 0) return
+    docs.splice(index, 1)
+    count--
+    if (sel.has(id)) {
+      if (sel.size === 1) clearSel()
+      else {
+        sel = new Set(sel)
+        sel.delete(id)
+      }
+    }
+    if (lastIdx > index || lastIdx === docs.length) lastIdx--
+  }
+
   async function file(doc, category, suggestion) {
     const previous = doc.jd_category_id
     if (!suggestion) filingError = ''
@@ -394,19 +414,7 @@
       else await patchDocument(doc.id, { jd_category_id: category.id })
       if (disposed) return false
       if (filingDoc === doc) filingDoc = null
-      // Keep the next Inbox row usable while the server refills this page.
-      if (inboxMode && (suggestion?.categoryID ?? category.id) !== inboxID) {
-        const index = docs.findIndex(row => row.id === doc.id)
-        if (index >= 0) {
-          docs.splice(index, 1)
-          count--
-          if (sel.has(doc.id)) {
-            sel = new Set(sel)
-            sel.delete(doc.id)
-          }
-          if (lastIdx > index || lastIdx === docs.length) lastIdx--
-        }
-      }
+      if (inboxMode && (suggestion?.categoryID ?? category.id) !== inboxID) removeRow(doc.id)
       const label = suggestion ? suggestionLabel(suggestion) : `${category.code} ${category.name}`
       notify?.(translate("documents.filedUnderValue", { category: label }), { undo: async () => {
         await patchDocument(doc.id, { jd_category_id: previous })
@@ -434,15 +442,27 @@
       await bulk(translate("documents.trashed"), 'delete', {}, ids => [[ids, 'restore', {}]])
       trashRequest = null
     } else {
+      const id = request.doc.id
+      const scope = captureScope()
       try {
-        await deleteDocument(request.doc.id)
-        await load()
-        trashRequest = null
-        notify?.(translate("documents.trashed"), { undo: async () => {
-          await restoreDocument(request.doc.id)
-          await load()
-        } })
-      } catch (ex) { notify?.(ex.message || translate("documents.couldNotTrashIt")) }
+        await deleteDocument(id)
+      } catch (ex) {
+        if (disposed || trashRequest !== request) return
+        trashBusy = false
+        notify?.(ex.message || translate("documents.couldNotTrashIt"))
+        return
+      }
+      if (!scopeCurrent(scope)) return
+      notify?.(translate("documents.trashed"), { undo: async () => {
+        if (!scopeCurrent(scope)) return
+        await restoreDocument(id)
+        if (scopeCurrent(scope)) await load()
+      } })
+      if (disposed || trashRequest !== request) return
+      trashRequest = null
+      removeRow(id)
+      if (page > pages) go(pageHash(pages), { replace: true })
+      else void load()
     }
     trashBusy = false
   }

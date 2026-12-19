@@ -76,6 +76,9 @@ positions a native dialog beside the trigger or as a phone sheet. The queue
 and per-row filing share this surface; filing mounts `TypeaheadPicker.svelte`
 on demand and retains the query after a failed write. After a confirmed filing,
 Inbox removes that row and keeps the next one usable during the page refresh.
+Moving a single document to Trash also removes the confirmed row and offers
+Undo before the page refresh completes. Late confirmations still offer Undo
+in the same account and filing system without replacing a newer screen.
 For each nonempty page, Inbox requests only the visible IDs' filing suggestions
 with `include=approvals&filing_for=…`. Unrelated reviews cannot crowd out those
 suggestions, even when the full Approvals queue spans several pages.
