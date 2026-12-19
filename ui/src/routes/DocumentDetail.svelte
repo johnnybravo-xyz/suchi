@@ -173,6 +173,12 @@
   const highSensitivity = $derived(isHighSensitivity(doc?.sensitivity))
   const blurred = $derived(highSensitivity && !revealed)
   const trashed = $derived(doc?.trashed_at != null)
+  // A rename or sensitivity change also changes what Recent may display.
+  $effect(() => {
+    if (!doc || trashed) return
+    const entry = { id: doc.id, title: highSensitivity ? '' : doc.title }
+    untrack(() => rememberDocument(session.user?.user_id, captureScope().code, entry))
+  })
   const ownerOrAdmin = $derived(session.user?.role === 'admin' ||
     (session.user?.user_id > 0 && doc?.owner_id === session.user.user_id))
   const canManageTrash = $derived(trashed && ownerOrAdmin)
@@ -397,9 +403,6 @@
       if (version !== loadVersion || !scopeCurrent(scope)) return
       doc = loaded
       titleDraft = loaded.title
-      if (loaded.trashed_at == null) {
-        rememberDocument(session.user?.user_id, scope.code, { id: loaded.id, title: isHighSensitivity(loaded.sensitivity) ? '' : loaded.title })
-      }
       archiveSerialNumberDraft = loaded.archive_serial_number == null ? '' : String(loaded.archive_serial_number)
       if (loaded.trashed_at != null) {
         relatedTab = 'notes'

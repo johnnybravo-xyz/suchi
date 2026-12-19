@@ -70,6 +70,11 @@ func SecurityHeaders(spaFormActionURL string) Middleware {
 			} else {
 				h.Set("Content-Security-Policy", strict)
 			}
+			// Account and archive responses stay out of browser and proxy caches.
+			// File handlers can opt into private revalidation after authorization.
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				h.Set("Cache-Control", "no-store")
+			}
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("Referrer-Policy", "no-referrer")
 			h.Set("X-Frame-Options", "DENY")

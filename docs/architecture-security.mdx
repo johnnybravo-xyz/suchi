@@ -12,6 +12,9 @@ including rate-limit rejections, with request IDs, security headers, access logs
 and metrics. Limiters run before body limits, authentication, token policy,
 Fetch Metadata checks and the normalized mux. Credential/pairing, main-share and
 demo POST traffic use distinct limiter instances.
+API responses default to `Cache-Control: no-store`, including errors. Authorized
+file handlers such as thumbnails can explicitly allow private revalidation.
+Hashed application assets retain their long-lived cache policy.
 
 An optional share listener is a separate socket and fresh mux, not a Host-header
 branch. `api.ShareSurface` captures `PublicOnly` and the configured origin at

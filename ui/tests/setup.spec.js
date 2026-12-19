@@ -4558,6 +4558,23 @@ test('keeps human titles pinned until the owner unpins them', async ({ page }) =
   await expect(pinned).toBeVisible()
 })
 
+test('Recent forgets the title when an open document becomes confidential', async ({ page }) => {
+  await mockAPI(page, {
+    filingTreeChosen: true, documentDetails: { 42: { document: { title: 'Annual review', sensitivity: 'internal' } } },
+  })
+  await page.goto('/#/doc/42')
+  await expect(page.locator('.title-rename')).toHaveText('Annual review')
+  const omni = page.getByRole('searchbox', { name: 'Search or run a command' })
+  await omni.focus()
+  await expect(page.getByRole('option', { name: 'Annual review', exact: true })).toBeVisible()
+  await omni.press('Escape')
+  await page.getByRole('combobox', { name: 'Sensitivity', exact: true }).selectOption('confidential')
+  await expect(page.locator('.notice')).toContainText('Sensitivity saved')
+  await omni.focus()
+  await expect(page.getByRole('option', { name: 'Document #42', exact: true })).toBeVisible()
+  await expect(page.getByRole('listbox')).not.toContainText('Annual review')
+})
+
 test('keeps a new document behind Reveal when an earlier sensitivity save finishes', async ({ page }) => {
   await mockAPI(page, { documentDetails: {
     42: { document: { sensitivity: 'internal', title: 'Earlier document' } },

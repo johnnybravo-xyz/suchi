@@ -33,6 +33,29 @@ func TestSecurityHeadersAllowsOIDCAuthorizationOriginOnlyForSPA(t *testing.T) {
 	}
 }
 
+func TestSecurityHeadersProtectAPIWithoutDisablingAssetCaching(t *testing.T) {
+	handler := SecurityHeaders("")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/documents/1/thumb":
+			w.Header().Set("Cache-Control", "private, no-cache")
+		case "/api/tokens":
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	for path, want := range map[string]string{
+		"/api/documents/1":       "no-store",
+		"/api/tokens":            "no-store",
+		"/api/documents/1/thumb": "private, no-cache",
+		"/app/assets/index.js":   "",
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if got := rec.Header().Get("Cache-Control"); got != want {
+			t.Errorf("%s: Cache-Control %q, want %q", path, got, want)
+		}
+	}
+}
+
 func TestSecurityHeadersRejectsUnsafeFormActionURL(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
