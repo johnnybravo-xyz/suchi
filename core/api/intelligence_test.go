@@ -304,6 +304,8 @@ func TestIntelligenceScopedCalendarPaginationAcrossYears(t *testing.T) {
 		{"all years across pages", "", 2, []int64{first, alpha, alphaSecond, zulu, last}},
 		{"calendar page size", "", 500, []int64{first, alpha, alphaSecond, zulu, last}},
 		{"inclusive month bounds", "&sort_from=2026-09-01&sort_to=2026-09-30", 2, []int64{alpha, alphaSecond, zulu}},
+		{"upcoming roles before paging", "&role=due,expiry,renewal", 1, []int64{first, alphaSecond, zulu, last}},
+		{"both matching roles", "&role=issued,renewal", 2, []int64{first, alpha, alphaSecond, zulu, last}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path := "/api/intelligence/?type=date&status=accepted&document_ids=57,58,59,61&page_size=" + itoa(int64(test.pageSize)) + test.bounds
@@ -399,9 +401,13 @@ func TestIntelligencePrecisionFiltersBeforeScopedPagination(t *testing.T) {
 	}
 }
 
-func TestIntelligenceRejectsInvalidPrecisionFilters(t *testing.T) {
+func TestIntelligenceRejectsInvalidDateFilters(t *testing.T) {
 	s := newIntelligenceTestServer(t)
-	for _, query := range []string{"precision=day", "type=date&precision=week", "type=amount&precision=day"} {
+	for _, query := range []string{
+		"precision=day", "type=date&precision=week", "type=amount&precision=day",
+		"role=due", "type=date&role=due,unknown", "type=date&role=issued,",
+		"type=date&role=issued,due,start,end,expiry,renewal,service,other,due",
+	} {
 		rec := doIntelligenceRequest(t, s, http.MethodGet, "/api/intelligence/?"+query, "", adminPrincipal(1))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("query=%q status=%d body=%s", query, rec.Code, rec.Body.String())

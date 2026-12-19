@@ -3393,7 +3393,7 @@ test('stores new saved views as one canonical query', async ({ page }) => {
   }
   await dialog.getByLabel('View name').fill('Private investments')
   await dialog.getByLabel('Query').fill('"distribution advice"')
-  await dialog.getByLabel('Filing category').selectOption('6')
+  await dialog.getByLabel('Filing category', { exact: true }).selectOption('6')
   await dialog.getByLabel('Sensitivity', { exact: true }).selectOption('confidential')
   await expect(dialog.getByLabel('Custom field value').getByRole('option', { name: 'Has value — Invoice number' })).toHaveCount(1)
   await dialog.getByLabel('Custom field value').selectOption({ label: 'Missing value — Payment receipt' })
@@ -3571,6 +3571,11 @@ test('edits saved views in place and keeps drafts after a rejected save', async 
   await expect(dialog.getByRole('switch', { name: 'Share this view' })).toHaveAttribute('aria-checked', 'true')
   await dialog.getByLabel('View name').fill('Unsaved name')
   await dialog.getByLabel('Query').fill('discarded')
+  await dialog.getByRole('button', { name: 'Delete view' }).click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(dialog.getByLabel('View name')).toHaveValue('Unsaved name')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('link', { name: /Investments/ })).toBeVisible()
   await page.getByRole('button', { name: 'New view' }).click()
@@ -3614,7 +3619,7 @@ test('editing legacy saved views preserves multi-value scopes and ordering witho
   const dialog = page.locator('.view-builder')
   await expect(dialog.getByLabel('Tag', { exact: true })).toHaveValue('2,7')
   await expect(dialog.getByLabel('Correspondent', { exact: true })).toHaveValue('3,9')
-  await expect(dialog.getByLabel('Filing category')).toHaveValue('6')
+  await expect(dialog.getByLabel('Filing category', { exact: true })).toHaveValue('6')
   await expect(dialog.getByLabel('Share this view')).toHaveCount(0)
   await dialog.getByLabel('View name').fill('Retained scope')
   await dialog.getByRole('button', { name: 'Save changes' }).click()
@@ -3626,7 +3631,7 @@ test('editing legacy saved views preserves multi-value scopes and ordering witho
   }
 
   await page.getByRole('button', { name: 'Edit Retained scope' }).click()
-  await dialog.getByLabel('Filing category').selectOption('')
+  await dialog.getByLabel('Filing category', { exact: true }).selectOption('')
   await dialog.getByLabel('Sensitivity', { exact: true }).selectOption('restricted')
   await dialog.getByRole('button', { name: 'Save changes' }).click()
   await expect(dialog).toHaveCount(0)
@@ -3775,7 +3780,7 @@ test('keeps saved views ahead of the creation form', async ({ page }) => {
   await page.goto('/#/views')
 
   await expect(page.getByRole('link', { name: /Private investments/ })).toBeVisible()
-  await expect(page.getByText('distribution advice · confidential', { exact: true })).toBeVisible()
+  await expect(page.getByText('distribution advice · Confidential', { exact: true })).toBeVisible()
   await expect(page.locator('.view-builder')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'New view' }).click()
@@ -3810,7 +3815,7 @@ test('prefills empty-state View starters from the active filing tree with generi
   const builder = page.locator('.view-builder')
   await expect(builder.getByRole('heading', { name: 'New view' })).toBeVisible()
   await expect(builder.getByLabel('View name')).toHaveValue('22 Investments')
-  await expect(builder.getByLabel('Filing category')).toHaveValue('6')
+  await expect(builder.getByLabel('Filing category', { exact: true })).toHaveValue('6')
   await expect(builder.getByLabel('Query')).toHaveCount(0)
   await expect(page.locator('.views-panel')).toHaveCount(0)
   await builder.getByRole('button', { name: 'Cancel' }).click()
@@ -8261,8 +8266,8 @@ test('keeps partial dates out of exact day cells', async ({ page }) => {
   await mockAPI(page, {
     filingTreeChosen: true, intelligenceQueries,
     intelligence: [
-      { id: 94, document_id: 20, document_title: 'Day-specific notice', value: { date: '2026-01-14', precision: 'day' } },
-      { id: 95, document_id: 21, document_title: 'Monthly service plan', value: { date: '2026-01-01', precision: 'month' } },
+      { id: 94, document_id: 20, document_title: 'Service plan', value: { date: '2026-01-01', precision: 'day' } },
+      { id: 95, document_id: 20, document_title: 'Service plan', value: { date: '2026-01-01', precision: 'month' } },
       { id: 96, document_id: 22, document_title: 'Yearly coverage plan', value: { date: '2026-01-01', precision: 'year' } },
     ].map(event => ({ ...event, type: 'date', role: 'due', status: 'accepted', confidence: 0.95 })),
   })
@@ -8270,11 +8275,13 @@ test('keeps partial dates out of exact day cells', async ({ page }) => {
   await expect(page.locator('.agenda-event')).toHaveCount(3)
   const grid = page.locator('.month-grid')
   await expect(grid.locator('a[href="#/doc/20"]')).toBeVisible()
-  await expect(grid.locator('a[href="#/doc/21"], a[href="#/doc/22"]')).toHaveCount(0)
+  await expect(grid.locator('a[href="#/doc/22"]')).toHaveCount(0)
   await expect(grid.locator('.day.has-events')).toHaveCount(1)
+  await grid.getByRole('button', { name: 'Show dates for Jan 1, 2026', exact: true }).click()
+  await expect(page.locator('.feed-group.focused .agenda-event')).toHaveCount(1)
   const groups = page.locator('.feed-day')
   await expect(groups).toHaveCount(3)
-  await expect(groups.nth(0)).toContainText('Jan 14')
+  await expect(groups.nth(0)).toContainText('Jan 1')
   await expect(groups.nth(1)).toHaveText('January 2026')
   await expect(groups.nth(2)).toHaveText('2026')
   expect(intelligenceQueries.at(-1)).toMatchObject({ sort_from: '2026-01-01', sort_to: '2026-01-31' })
@@ -8409,6 +8416,9 @@ test('highlights a grid day and scrolls its complete feed group without leaving 
   await expect(dayButton).toHaveAttribute('aria-pressed', 'true')
   await expect(dayCell).toHaveClass(/selected/)
   await expect(group).toHaveClass(/focused/)
+  await expect.poll(() => agenda.evaluate(element => element.scrollTop)).toBe(0)
+  await agenda.evaluate(element => { element.scrollTop = element.scrollHeight })
+  await dayCell.getByRole('button', { name: '+1 more', exact: true }).click()
   await expect.poll(() => agenda.evaluate(element => element.scrollTop)).toBe(0)
   await expect(page).toHaveURL(rangeURL)
   expect(intelligenceQueries).toHaveLength(requestCount)
@@ -9929,9 +9939,8 @@ test('shows coming-up dates on the Dashboard and a document date with a calendar
     intelligenceQueries: queries,
     intelligence: query => query.document_ids === '42'
       ? { results: [date(9, 42, 'Car insurance policy', 'renewal', '2026-11-20')] }
-      : { results: [
+      : { count: 2, results: [
         date(7, 41, 'Electricity bill', 'due', '2026-10-25'),
-        date(8, 43, 'Lease agreement', 'issued', '2026-10-24'),
         date(9, 42, 'Car insurance policy', 'renewal', '2026-11-20'),
       ] },
   })
@@ -9943,6 +9952,7 @@ test('shows coming-up dates on the Dashboard and a document date with a calendar
   await expect(comingUp.locator('.irow').nth(1)).toHaveAttribute('href', '#/doc/42')
   const range = queries.find(query => query.sort_from)
   expect([range.status, range.precision, range.sort_from, range.sort_to]).toEqual(['accepted', 'day', '2026-10-23', '2026-11-22'])
+  expect(range.role.split(',').sort()).toEqual(['due', 'expiry', 'renewal'])
 
   await page.goto('/#/doc/42')
   const dates = page.locator('.document-dates')
@@ -10000,11 +10010,16 @@ test('caps Coming up at three dates and counts the rest in its heading', async (
   await mockAPI(page, {
     filingTreeChosen: true,
     capabilities: ['archive_intelligence'],
-    intelligence: () => ({ results: dates }),
+    intelligence: query => {
+      const issued = Array.from({ length: 50 }, (_, i) => ({ ...dates[0], id: 100 + i, role: 'issued', document_title: `Receipt ${i}` }))
+      const matches = [...issued, ...dates].filter(date => !query.role || query.role.split(',').includes(date.role))
+      return { count: matches.length, results: matches.slice(0, Number(query.page_size)) }
+    },
   })
   await page.goto('/#/dashboard')
   const comingUp = page.locator('.coming-up')
   await expect(comingUp.locator('.irow')).toHaveCount(3)
+  await expect(comingUp.locator('.irow').first()).toContainText('Bill 1')
   const count = page.locator('.coming-count')
   await expect(count).toHaveText(' · 18')
   await expect(count).toHaveAttribute('title', '18 dates in the next 30 days')

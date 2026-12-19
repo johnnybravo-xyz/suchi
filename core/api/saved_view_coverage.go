@@ -102,17 +102,17 @@ func (s *Server) documentCoverage(w http.ResponseWriter, r *http.Request) {
 			join += " AND di.extractor = 'demo-corpus'"
 		}
 	}
-	projection := `WITH coverage AS (
-		SELECT d.id, COALESCE(CAST(` + period + ` AS INTEGER), 0) AS period
-		FROM documents d` + join + ` WHERE ` + where + `)`
+	from := ` FROM documents d` + join + ` WHERE ` + where
+	period = `COALESCE(CAST(` + period + ` AS INTEGER), 0)`
 	if month != "" {
 		pp := ParsePageParams(r, 20, 100)
 		if bucket != 0 {
 			bucket += year * 100
 		}
-		rows, err := s.DB.Read.QueryContext(r.Context(), projection+`
-			SELECT d.id, d.title FROM documents d
-			WHERE d.id IN (SELECT id FROM coverage WHERE period = ?)
+		// Page the matching documents directly. Several dates can place the
+		// same document in a bucket, so deduplicate before applying the limit.
+		rows, err := s.DB.Read.QueryContext(r.Context(), `SELECT DISTINCT d.id, d.title`+from+`
+			AND `+period+` = ?
 			ORDER BY d.id DESC LIMIT ? OFFSET ?`, append(args, bucket, pp.PageSize+1, pp.Offset())...)
 		if err != nil {
 			s.serverErr(w, "coverage.documents", err)
@@ -135,7 +135,8 @@ func (s *Server) documentCoverage(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusOK, map[string]any{"results": results[:min(len(results), pp.PageSize)], "has_more": len(results) > pp.PageSize})
 		return
 	}
-	rows, err := s.DB.Read.QueryContext(r.Context(), projection+`
+	rows, err := s.DB.Read.QueryContext(r.Context(), `
+		WITH coverage AS (SELECT d.id, `+period+` AS period`+from+`)
 		SELECT period % 100, COUNT(DISTINCT id) FROM coverage
 		WHERE period = 0 OR period BETWEEN ? AND ? GROUP BY period`, append(args, year*100+1, year*100+12)...)
 	if err != nil {

@@ -2782,7 +2782,7 @@ Returns the standard pagination envelope. Filters:
 | --- | --- |
 | `status` | `pending`, `accepted` (default), or `rejected` |
 | `type` | Registered type, currently `date` |
-| `role` | Type-specific role; requires `type` |
+| `role` | One role or a comma-separated list, e.g. `due,expiry,renewal`. Matches any listed role before counting and paging. Requires `type`. |
 | `precision` | Optional `day`, `month`, or `year`; requires `type=date` |
 | `sort_from`, `sort_to` | Type-specific normalized range; dates use `YYYY-MM-DD` |
 | `document_ids` | Up to 500 comma-separated source document IDs |

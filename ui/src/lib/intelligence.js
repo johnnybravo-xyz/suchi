@@ -30,13 +30,6 @@ export function daysUntil(isoDate, today = localISODate()) {
   return Math.round((Date.parse(`${isoDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
 }
 
-// Accepted exact-day dates with an upcoming role, from today on, soonest first.
-export function upcomingDates(events, today = localISODate()) {
-  return (events || [])
-    .filter(event => UPCOMING_ROLES.includes(event.role) && event.value?.precision === 'day' && intelligenceDateValue(event) >= today)
-    .sort((a, b) => intelligenceDateValue(a).localeCompare(intelligenceDateValue(b)))
-}
-
 export function intelligenceDateValue(candidate) {
   return candidate?.value?.date || candidate?.sort_value || ''
 }

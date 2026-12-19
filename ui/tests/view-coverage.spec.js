@@ -66,6 +66,24 @@ test('recurring documents list each view once, then open only that checklist', a
   await expect(page.getByRole('link', { name: /Insurance/ })).toBeVisible()
 })
 
+test('a shared recurring view on a later page opens from its checklist link', async ({ page }) => {
+  await archive(page)
+  await page.route('**/api/saved_views/?*', route => {
+    const { searchParams } = new URL(route.request().url())
+    const first = searchParams.get('page') !== '2'
+    return route.fulfill({ json: {
+      results: first
+        ? [{ id: 1, name: 'Insurance', filter_json: '{}' }]
+        : [{ id: 7, name: 'Statements', owner_id: 2, shared: true, filter_json: '{"coverage":{"from":"2025-01","to":"2025-04","basis":"service"}}' }],
+      next: first ? '/api/saved_views/?page=2' : null,
+    } })
+  })
+  await page.goto('/#/views?coverage=7&month=3')
+  await expect(page.getByRole('heading', { name: 'Statements' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'March statement' })).toHaveAttribute('href', '#/doc/42')
+  await expect(page.getByRole('button', { name: /Edit/ })).toHaveCount(0)
+})
+
 test('compare recurring documents respects saved bases, finished months and back navigation', async ({ page }) => {
   await archive(page)
   await page.goto('/#/views?coverage=all')

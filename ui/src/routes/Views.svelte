@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script>
   import { t as translate } from "../lib/i18n.svelte.js";
-  import { onDestroy, tick } from 'svelte'
+  import { getAbortSignal, onDestroy, tick, untrack } from 'svelte'
   import { session } from '../lib/session.svelte.js'
   import { scopedHash as filingHref } from '../lib/systems.svelte.js'
-  import { listSavedViews, createSavedView, patchSavedView, deleteSavedView,
-           listDocuments, listTags, listCorrespondents, listCustomFields, createTaxon } from '../lib/api.js'
+  import { listAllSavedViews, createSavedView, patchSavedView, deleteSavedView,
+           listDocuments, listAllTags, listCorrespondents, listCustomFields, createTaxon } from '../lib/api.js'
   import {
     canonicalSavedViewQuery,
     savedViewHash,
@@ -40,7 +40,6 @@
   const validMonth = /^[1-9]\d{3}-(0[1-9]|1[0-2])$/
   const invalidRange = $derived(nv.coverage && (!validMonth.test(nv.coverage.from) || !validMonth.test(nv.coverage.to) || nv.coverage.from > nv.coverage.to))
   let editing = $state(null)
-  let startCreateHandled = $state(false)
   let nameInput = $state()
   let tags = $state([]), corrs = $state([]), customFields = $state([])
   let visibleFilters = $state([])
@@ -50,10 +49,7 @@
   const filingCategories = $derived(jdCategories.filter((category) => !category.is_area))
   let facets = $state('idle')
   let newEntry = $state(null)
-  let loadVersion = 0
-  let matchController
-  let matchTimer
-  let matchVersion = 0
+  let listController
   let nv = $state(emptyView())
   let deleteRequest = $state(null)
   let deleteBusy = $state(false)
@@ -65,13 +61,13 @@
     sens: 'sensitivity',
   }
   const VIEW_FILTERS = [
-    { kind: 'jd', label: 'category', keys: ['jd'] },
-    { kind: 'tag', label: 'tag', keys: ['tag'] },
-    { kind: 'corr', label: 'correspondent', keys: ['corr'] },
+    { kind: 'jd', label: translate('views.filingCategory'), keys: ['jd'] },
+    { kind: 'tag', label: translate('views.tag'), keys: ['tag'] },
+    { kind: 'corr', label: translate('views.correspondent'), keys: ['corr'] },
     { kind: 'sender', label: translate('views.sender'), keys: ['sender'] },
     { kind: 'fieldPresence', label: translate("views.customField2"), keys: ['fieldPresence'] },
-    { kind: 'sens', label: 'sensitivity', keys: ['sens'] },
-    { kind: 'dates', label: 'dates', keys: ['dateFrom', 'dateTo', 'dateRole'] },
+    { kind: 'sens', label: translate('views.sensitivity'), keys: ['sens'] },
+    { kind: 'dates', label: translate('views.documentDate'), keys: ['dateFrom', 'dateTo', 'dateRole'] },
     { kind: 'q', label: translate("views.searchText2"), keys: ['q'] },
   ]
   const DEFAULT_VIEW_PATTERNS = [
@@ -129,13 +125,14 @@
   }
 
   async function load() {
-    const version = ++loadVersion
+    listController?.abort()
+    listController = new AbortController()
+    const { signal } = listController
     loading = true
     loadError = ''
     try {
-      const r = await listSavedViews({ include: 'shared' })
-      if (version !== loadVersion) return
-      const raw = r?.results || r || []
+      const raw = await listAllSavedViews(signal)
+      if (signal.aborted) return
       const current = new Date().getFullYear()
       views = raw.map(view => {
         const filters = parseSavedViewFilters(view.filter_json)
@@ -145,9 +142,9 @@
         return { ...view, filters, first, last, year: Math.max(first, Math.min(last, current)) }
       })
     } catch (ex) {
-      if (version === loadVersion) loadError = ex.message || translate("views.couldNotLoadSavedViews2")
+      if (!signal.aborted) loadError = ex.message || translate("views.couldNotLoadSavedViews2")
     } finally {
-      if (version === loadVersion) loading = false
+      if (!signal.aborted) loading = false
     }
   }
 
@@ -168,7 +165,7 @@
     }
     if (filters.tags__id__in) summary.push(translate("views.tagValue", { tag: nameFor(tags, filters.tags__id__in, translate("views.selectedTag")) }))
     if (filters.correspondents__id__in) summary.push(translate("views.correspondentValue", { correspondent: nameFor(corrs, filters.correspondents__id__in, translate("views.selectedCorrespondent")) }))
-    if (filters.sensitivity) summary.push(sensitivityLabel(filters.sensitivity).toLocaleLowerCase())
+    if (filters.sensitivity) summary.push(sensitivityLabel(filters.sensitivity))
     if (filters.ordering) summary.push(filters.ordering === 'title' ? translate("views.titleOrder") : filters.ordering === '-created_at' ? translate("views.newestFirst") : translate("views.customOrder"))
     return summary.join(' · ') || translate("views.allDocuments")
   }
@@ -194,10 +191,7 @@
     })).map((filter) => filter.kind)
   }
 
-  function availableFilters() {
-    const shown = new Set(visibleFilters)
-    return VIEW_FILTERS.filter((filter) => !shown.has(filter.kind))
-  }
+  const availableFilters = $derived(VIEW_FILTERS.filter(filter => !visibleFilters.includes(filter.kind)))
 
   function addFilter(event) {
     const kind = event.currentTarget.value
@@ -229,7 +223,7 @@
       : null
     if (category) {
       nv.name = translate("views.valueValue", { "code": category.code, "name": category.name })
-      nv.jd = category.id
+      nv.jd = String(category.id)
       filters = ['jd']
     } else if (kind === 'missing') {
       const to = localISODate().slice(0, 7)
@@ -289,7 +283,7 @@
     if (facets === 'loading' || facets === 'ready') return
     facets = 'loading'
     const results = await Promise.allSettled([
-      listTags().then((r) => (tags = r?.results || r || [])),
+      listAllTags().then(items => (tags = items)),
       listCorrespondents().then((r) => (corrs = r?.results || r || [])),
       listCustomFields().then((r) => (customFields = r?.results || r || [])),
     ])
@@ -323,6 +317,7 @@
       const { id } = await createTaxon(tag ? 'tags' : 'correspondents', { name })
       const items = tag ? tags : corrs
       items.push({ id, name })
+      if (entry !== newEntry) return
       nv[entry.kind] = entry.kind === 'sender' ? name : String(id)
       finishEntry()
     } catch (ex) {
@@ -333,8 +328,6 @@
 
   function closeEditor() {
     if (saving || newEntry?.busy) return
-    matchController?.abort()
-    clearTimeout(matchTimer)
     resetEditor()
     saveError = ''
     if (startCreate) go('#/views')
@@ -342,6 +335,8 @@
 
   function draftFilters() {
     const filters = editing ? { ...editing.filters } : {}
+    // The saved month window controls the checklist, not the document count.
+    delete filters.coverage
     if (nv.ids.length) {
       filters.document_ids = nv.ids
       return filters
@@ -353,7 +348,7 @@
       if (nv.tag) filters.tags__id__in = String(nv.tag).split(',').map(Number)
       else delete filters.tags__id__in
     }
-    // Keep untouched legacy filters, including multi-value OR scopes.
+    // Keep untouched legacy filters, including multi-value scopes.
     // Only changed selections join the rich query; ordering stays intact.
     for (const [field, key] of Object.entries(filterFields)) {
       if (String(filters[key] ?? '') === String(nv[field])) {
@@ -378,6 +373,7 @@
 
     saveError = ''
     saving = true
+    const draft = nv
     try {
       const filters = draftFilters()
       if (nv.coverage) filters.coverage = nv.coverage
@@ -397,13 +393,17 @@
         })
         id = created.id
       }
+      if (listController.signal.aborted || nv !== draft) return
       notify?.(editing ? translate("views.viewUpdated") : translate("views.viewSaved"))
       resetEditor()
       if (filters.coverage) go(`#/views?coverage=${id}`)
       else if (startCreate) go('#/views')
       await load()
-    } catch (ex) { saveError = ex.message || translate("views.couldNotSaveTheView") }
-    finally { saving = false }
+    } catch (ex) {
+      if (nv === draft) saveError = ex.message || translate("views.couldNotSaveTheView")
+    } finally {
+      saving = false
+    }
   }
 
   function remove(view) {
@@ -431,60 +431,50 @@
   }
 
   $effect(() => {
-    const previewKey = editorOpen
-      ? JSON.stringify([
-          editing?.id || 0, nv.q, nv.tag, nv.corr, nv.sender, nv.jd, nv.sens,
-          nv.dateFrom, nv.dateTo, nv.dateRole, nv.fieldPresence, nv.ids, visibleFilters,
-        ])
-      : ''
-    clearTimeout(matchTimer)
-    matchController?.abort()
-    const version = ++matchVersion
-    if (!previewKey) {
+    if (!editorOpen) {
       matchCount = null
       matchLoading = false
       matchError = false
       return
     }
+    // Track filter values only. Adding an empty control or renaming the view
+    // doesn't change which documents match.
+    for (const filter of VIEW_FILTERS) {
+      for (const key of filter.keys) nv[key]
+    }
+    nv.ids
+    const signal = getAbortSignal()
     matchLoading = true
     matchError = false
-    matchTimer = setTimeout(async () => {
-      const controller = new AbortController()
-      matchController = controller
+    const timer = setTimeout(async () => {
       try {
-        const result = await listDocuments({ ...draftFilters(), page_size: 1 }, controller.signal)
-        if (version !== matchVersion) return
-        matchCount = result?.count ?? 0
-      } catch (ex) {
-        if (version !== matchVersion || ex?.name === 'AbortError') return
+        const result = await listDocuments({ ...draftFilters(), page_size: 1 }, signal)
+        if (!signal.aborted) matchCount = result?.count ?? 0
+      } catch {
+        if (signal.aborted) return
         matchCount = null
         matchError = true
       } finally {
-        if (version === matchVersion) matchLoading = false
+        if (!signal.aborted) matchLoading = false
       }
     }, 180)
+    return () => clearTimeout(timer)
   })
 
   $effect(() => {
-    if (!startCreate) {
-      startCreateHandled = false
-    } else if (!startCreateHandled) {
-      startCreateHandled = true
-      openCreate(createQuery, parseDocumentIDs(createDocumentIDs))
-    }
+    if (!startCreate) return
+    const q = createQuery
+    const ids = parseDocumentIDs(createDocumentIDs)
+    untrack(() => openCreate(q, ids))
+    return resetEditor
   })
 
-  onDestroy(() => {
-    loadVersion++
-    matchController?.abort()
-    clearTimeout(matchTimer)
-  })
-
+  onDestroy(() => listController.abort())
   load()
 </script>
 
 <svelte:window onkeydown={(event) => {
-  if (!editorOpen || event.isComposing || event.key !== 'Escape' || newEntry?.busy) return
+  if (!editorOpen || deleteRequest || event.isComposing || event.key !== 'Escape' || newEntry?.busy) return
   if (newEntry) finishEntry()
   else closeEditor()
 }} />
@@ -555,7 +545,7 @@
                     <span class="operator-token">{translate("views.is")}</span>
                     <select class="input filter-value" aria-label={translate("views.filingCategory")} bind:value={nv.jd}>
                       <option value="">{translate("views.chooseCategory")}</option>
-                      {#each filingCategories as category}<option value={category.id}>{category.code} {category.name}</option>{/each}
+                      {#each filingCategories as category}<option value={String(category.id)}>{category.code} {category.name}</option>{/each}
                       {#if nv.jd && !filingCategories.some(category => String(category.id) === String(nv.jd))}
                         <option value={nv.jd}>{translate("views.savedCategoryValue", { "jd": nv.jd })}</option>
                       {/if}
@@ -657,14 +647,14 @@
               {/each}
             </div>
 
-            {#if availableFilters().length}
+            {#if availableFilters.length}
               <div class="add-filter-row">
                 <span class="plus-mark" aria-hidden="true">+</span>
                 <select class="add-filter-select" value="" aria-label={translate("views.addViewFilter")} onchange={addFilter}>
                   <option value="">{translate("views.addAFilter")}</option>
-                  {#each availableFilters() as filter}<option value={filter.kind}>{filter.label}</option>{/each}
+                  {#each availableFilters as filter}<option value={filter.kind}>{filter.label}</option>{/each}
                 </select>
-                <span class="available-filter-hint">{availableFilters().map(filter => filter.label).join(' · ')}</span>
+                <span class="available-filter-hint">{availableFilters.map(filter => filter.label).join(' · ')}</span>
               </div>
             {/if}
           {/if}
@@ -697,7 +687,7 @@
             {/if}
           </span>
           {#if editing}
-            <button class="delete-view" type="button" disabled={deleteBusy || !!deleteRequest || !!newEntry} onclick={() => remove(editing)}>{translate("views.deleteView")}</button>
+            <button class="delete-view" type="button" disabled={saving || deleteBusy || !!deleteRequest || !!newEntry} onclick={() => remove(editing)}>{translate("views.deleteView")}</button>
           {/if}
         </div>
         <div class="footer-actions">
@@ -710,7 +700,7 @@
       {/snippet}
     </RuleWorkspace>
   {:else if coverage !== null && !loading && !loadError}
-    {#key coverage}
+    {#key coverage === 'all' ? coverage : route.query.toString()}
       <ViewCoverage {recurring} view={views.find(view => view.id === Number(coverage))}
                     comparing={coverage === 'all'} onedit={openEdit} />
     {/key}

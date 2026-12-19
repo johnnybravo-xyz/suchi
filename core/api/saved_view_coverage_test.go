@@ -71,7 +71,9 @@ func TestSavedViewCoverage(t *testing.T) {
 		}
 	}
 	for query, id := range map[string]int64{
-		"basis=any&month=3":                            101,
+		"basis=any&month=3&page_size=1":                101,
+		"basis=document&month=3":                       101,
+		"basis=document&month=unknown":                 103,
 		"basis=service&month=unknown":                  103,
 		"basis=start&month=unknown&page_size=1&page=2": 101,
 	} {

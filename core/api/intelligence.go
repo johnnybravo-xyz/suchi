@@ -187,11 +187,6 @@ func (s *Server) ListIntelligence(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "bad_type", "unknown intelligence type")
 		return
 	}
-	role := strings.TrimSpace(q.Get("role"))
-	if role != "" && (candidateType == "" || !intelligence.ValidRole(candidateType, role)) {
-		s.writeError(w, http.StatusBadRequest, "bad_role", "role is invalid for this intelligence type")
-		return
-	}
 	precision := strings.TrimSpace(q.Get("precision"))
 	if precision != "" && (candidateType != intelligence.TypeDate ||
 		(precision != "day" && precision != "month" && precision != "year")) {
@@ -227,9 +222,18 @@ func (s *Server) ListIntelligence(w http.ResponseWriter, r *http.Request) {
 		where = append(where, "di.intelligence_type = ?")
 		args = append(args, candidateType)
 	}
-	if role != "" {
-		where = append(where, "di.role = ?")
-		args = append(args, role)
+	if raw := strings.TrimSpace(q.Get("role")); raw != "" {
+		// Bound the list before building SQL. Excess commas make the last role invalid.
+		roles := strings.SplitN(raw, ",", len(intelligence.DateRoles()))
+		for _, role := range roles {
+			role = strings.TrimSpace(role)
+			if !intelligence.ValidRole(candidateType, role) {
+				s.writeError(w, http.StatusBadRequest, "bad_role", "role is invalid for this intelligence type")
+				return
+			}
+			args = append(args, role)
+		}
+		where = append(where, "di.role IN ("+placeholders(len(roles))+")")
 	}
 	if precision != "" {
 		// Legacy date facts without precision retain their exact-day behavior.

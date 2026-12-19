@@ -3,20 +3,14 @@ title: "Document dates"
 description: "Dates linked to document text, automatic application, review-first mode, and Calendar."
 ---
 
-Suchi can find important dates in document text and place them on Calendar. Each
-date keeps its document and the exact matching text, so you can check the result
-instead of trusting an unexplained event.
+Open **Calendar** to see accepted dates. Expand **From the document** to
+check the source text and model confidence. Dates awaiting a decision appear
+under **Approvals → Dates**.
 
-New dates that meet the model-confidence threshold reach Calendar automatically
-by default. Choose **Review first** under **Application mode** to check inferred
-changes in Approvals. Existing accepted and rejected dates retain their recorded
-history.
-
-Calendar, review queues, counts, date queries and local ICS export use the
-captured filing system and visible documents. Membership and document ACLs
-remain required; an approval assignment does not grant entry. Switching systems
-clears the former Calendar/review context. Date/model policy settings remain
-instance-wide.
+Administrators and members with **Manage document dates** can open Calendar.
+Extraction and review also require permission to change the document.
+Switching filing systems changes which documents you can see, not the
+server's model or review settings.
 
 ## How it works
 
@@ -31,12 +25,8 @@ flowchart LR
     A -->|Reject| R[Removed from review]
 ```
 
-For each document, the existing classification request may suggest up to three
-important dates. Suchi checks the date, its role, and the matching text before
-storing it. This does not add a second model request.
-
-The model chooses a role from the document's context. These are the eight
-allowed roles and their intended meanings, not hard-coded classification rules:
+The optional model can suggest up to three dates per document during
+classification, without a second request. It chooses a role for each date:
 
 | Role      | Intended meaning                                    |
 | --------- | --------------------------------------------------- |
@@ -49,29 +39,24 @@ allowed roles and their intended meanings, not hard-coded classification rules:
 | `service` | When a service was provided                         |
 | `other`   | Another relevant date that does not fit those roles |
 
-Suchi checks the date format, allowed role, exact quote, and matching date
-spelling in the original extracted text. In a numeric date that starts with a
-four-digit year, such as `2026-03-04`, `2026–03–04` or `2026 03 04`, and in a
-date written year-first with Chinese, Japanese or Korean markers, such as
-`2026年3月4日` or `2026년 3월 4일`, the numbers must be year, month and day in
-that order. Numeric locale forms whose month/day order is genuinely ambiguous,
-such as `02/01/2006`, remain valid for either interpretation. Other quoted
-dates must contain exactly the day, month and year the precision names:
-numbers, or a month name or common abbreviation in English, German, French,
-Spanish, Italian, Portuguese, Dutch, Swedish, Danish, Norwegian, Finnish,
-Polish, Czech, Turkish, Russian, Ukrainian or Thai. Japanese era years
-(`令和8年`), Buddhist-era years, two-digit years and full-width, Arabic,
-Persian, Devanagari, Bengali or Thai digits are read as numbers. An extra
-number (such as a time), a second month name, or a component that disagrees
-rejects the date rather than guessing.
-These checks do not independently verify the model's interpretation of a role.
-Read the quote and open the document before relying on a date; even a
-model-confidence score of 100% is not a guarantee.
+Suchi checks the date and role format and requires an exact quote from the
+extracted text. It cannot verify the model's interpretation of a deadline.
+Check the document before relying on a date.
 
-## Date precision and model confidence
+A year-first date such as `2026-03-04`, `2026年3月4日` or `2026년 3월 4일`
+must match 4 March. An ambiguous date such as `02/01/2006` can match either
+2 January or 1 February. Extra numbers, a second month name or conflicting
+values invalidate a date.
 
-Precision describes how much of the date the document supplies. There are
-exactly three values:
+Suchi recognizes month names and common abbreviations in English, German,
+French, Spanish, Italian, Portuguese, Dutch, Swedish, Danish, Norwegian,
+Finnish, Polish, Czech, Turkish, Russian, Ukrainian and Thai. It also reads
+Japanese era years, Buddhist-era years, two-digit years and full-width,
+Arabic, Persian, Devanagari, Bengali or Thai digits.
+
+## Date precision and confidence
+
+Precision describes how much of the date the document supplies:
 
 | Precision | Meaning                              | Example display |
 | --------- | ------------------------------------ | --------------- |
@@ -79,148 +64,96 @@ exactly three values:
 | `month`   | A month, without a known day         | Aug 2026        |
 | `year`    | A year, without a known month or day | 2026            |
 
-Calendar and Approvals display only the known precision. For storage and
-sorting, August 2026 uses `2026-08-01` and the year 2026 uses `2026-01-01`.
-Those first-day placeholders do not mean the document names that exact day.
+Suchi sorts August 2026 under `2026-08-01` and the year 2026 under
+`2026-01-01`. These dates appear in the agenda when the first day falls
+in range, but never in a day cell.
 
-Model confidence is the model's self-reported score for its suggestion, not a
-measured probability of correctness. A model can report high confidence even
-when the document names only a year. Percentages are rounded; even **100%** is
-not a guarantee. Check the document text before relying on a date.
+**Model confidence** is the model's own score, not a measured probability.
+Even a year-only suggestion can show **100%**.
 
 ## Configure application mode
 
 Open **Settings → Archive configuration → Classification**.
 
-**Apply when confident** is selected by default:
+- **Apply when confident** (default) adds each valid date that meets the
+  model threshold (`0.70` by default). Lower scores go to Approvals. Each
+  date has its own score, separate from the overall document score.
+- **Review first** sends all valid suggestions to Approvals.
 
-- **Apply when confident:** Add dates to Calendar and apply suggested metadata
-  when they meet your thresholds.
-- **Review first:** Send inferred changes to Approvals before they apply.
+Choose **Save application mode**. The mode also covers inferred metadata
+and local archive matching, but not explicit rules. Changing the mode or
+threshold never accepts pending dates.
 
-Use **Save application mode** to save this choice independently of matching,
-model activation, credentials, and reading-depth settings. It covers new
-inferred dates, model metadata, and local archive matching, not explicit rules
-written by a user.
-
-The model/date threshold defaults to `0.70`. Each date uses its own score,
-independently of the document's overall classification score. Local matching
-needs no model: its automatic threshold defaults to `0.90`, with a `0.50`
-minimum review-suggestion score. Below-threshold usable dates still need review.
-
-Configure the optional model and choose **Test connection**. The test uses
-synthetic text; it checks connectivity and response format, not accuracy, and
-does not enable the model. **Enable model and save options** activates the tested
-configuration. Application mode does not authorize external text sharing.
-
-Saving settings, lowering a threshold or restarting Suchi never promotes existing
-pending dates. The current mode applies to new ingests and explicit rescans.
+To activate a model, choose **Test connection**, then **Enable model**.
+The test uses synthetic text and does not measure accuracy. Application mode
+does not authorize external text sharing. See [LLM classifier](/llm-classifier).
 
 ## Automatic and reviewed dates
 
-Calendar distinguishes how each date got there:
+- An unlabeled date met the automatic threshold without human review.
+- **Previously accepted** means the date has neither a recorded review nor
+  the current automatic policy marker. This includes older automatic dates.
+- **Reviewed** means someone accepted the date. Suchi records who and when.
 
-- An **automatic** date met the current threshold policy and was accepted
-  without a human reviewer or review time. The exact document text is still
-  checked.
-- A **previously accepted** date has no recorded review. This includes dates
-  accepted automatically by older versions. Its value, original text, and
-  attribution are preserved; Suchi does not invent a reviewer.
-- A **reviewed** date records the person's decision and review time. Rejected
-  dates do not appear on Calendar.
-
-Calendar leaves automatic dates unlabeled. Previously accepted dates keep a
-manila chip and reviewed dates a green one. **From the document** holds matching
-text and **Model confidence**. Automatic still means accepted without review
-under `threshold-auto-v1`, not merely a missing reviewer.
-
-Rescanning replaces pending model suggestions, not accepted or rejected dates.
-New suggestion IDs are never reused. Older pending suggestions without a
-provable document version cannot be accepted; request fresh extraction instead.
-An older immutable document version retains its own review history: a new
-version does not retarget an earlier date or copy its authority.
+Rejected dates stay off Calendar. A rescan can replace pending suggestions,
+but preserves accepted and rejected dates on their original document version.
 
 ## Review dates in Approvals
 
-Approvals lists dates that still need a decision in its **Dates** tab, grouped
-by document. When there are more than two document groups, desktop uses
-a two-column grid; mobile remains a single column.
+In **Approvals → Dates**, check the suggested date, role and source text
+for each document. Use **Reveal** for sensitive text. Choose **Add to
+Calendar** or **Reject**. **Add all N dates to Calendar** accepts all
+eligible dates. Other suggestions stay pending.
 
-For each date, read the suggested date, role, exact document text and **How
-this was suggested** details, then choose **Add to Calendar** or **Reject**.
-When more than one date can be added, **Add all N dates to Calendar** in the
-toolbar accepts every one of them at once. Dates you leave alone stay pending.
-
-Stale or unsupported suggestions cannot be added; supported stale suggestions
-can still be rejected. Sensitive text requires **Reveal**. Refresh after
-document or access changes; queued extraction is not an accepted date.
-
-See [Approvals](/approvals) for permissions and API behavior.
+If you cannot add a stale suggestion, request fresh extraction. You can still
+reject supported stale suggestions. See [Approvals](/approvals).
 
 ## Find dates on Calendar
 
-The public demo has read-only, curated dates labeled **Demo example**. They are
-not live model results and do not show **Model confidence**. Its default
-Calendar lists all example dates across months and years. Model calls,
-date extraction, and date review remain unavailable to demo visitors.
+Calendar opens on the current month. **30 Days** and **2 Weeks** start
+today. Use the arrows to move one range at a time, or select the current
+month to return. **Document view** and **Date role** narrow the results.
+The URL keeps the range and filters.
 
-Calendar pairs a grid with a date-grouped agenda. It defaults to the current
-fixed month; **30 Days** and **2 Weeks** select rolling ranges beginning today.
-Arrows move one complete month or rolling range, and the current-month control
-resets the default. Range, saved View, and date-role state stays in the URL.
-The **All documents** scope still enforces document access rules.
+The grid and agenda show the first 500 dates in range. Narrow the filters
+if there are more. The grid shows one link per document per exact day,
+even when that document has several roles on the day.
 
-Only exact-day dates populate grid cells. Month-only and year-only dates remain
-in the agenda when their sorting date falls in the range. Research links omit
-range bounds and include all dates.
+The public demo opens on all **Demo example** dates, across years.
+The examples are read-only and have no model scores.
 
 ### Focus a day's dates
 
-Selecting a day highlights its cell and scrolls the adjacent feed to its full
-group without changing the URL, filters, or query. A direct exact-day URL instead
-opens a paged full-width agenda, for example
-`#/calendar?date=2026-08-06&role=due`; **Back to Calendar** returns to the current
-month with View and role intact.
+Select a day or **more** to scroll to that group without changing the URL.
+A direct link such as `#/calendar?date=2026-08-06&role=due` opens a paged
+agenda for that exact day. **Back to Calendar** returns to the current
+month with the same view and role.
 
 ### Dates linked from Ask your documents
 
-**Open N calendar dates** opens every accepted date for the answer's documents.
-The **Dates from N selected documents · All dates** banner counts documents,
-not dates. **Date role** still filters the agenda; range controls and **Document
-view** stay hidden because the route already names the documents. Results over
-500 use **Previous** and **Next**. **Open full calendar** clears the document
-scope and returns to the current fixed month.
+**Open N calendar dates** shows accepted dates for the answer's documents
+across all years. The banner counts documents, not dates. You can filter
+by **Date role** and page through 500 dates at a time. **Open full calendar**
+clears the document and role filters and returns to the current month.
 
 ### Add a reviewed date to another calendar
 
-In an agenda entry, expand **Add to calendar**, choose **Remind me**, read the
-export notice and select **Download .ics**. Open or import the file in a calendar
-application. Choose **No reminder**, **On the day**, or 1, 7, 30, 60 or 90 days
-before. The choice applies to this export only.
-This is available for reviewed, accepted dates with an exact day, for any date
-role. Automatic dates do not offer export. Neither do month/year-only dates,
-whose sorting placeholders are not known calendar days.
+Only reviewed, accepted dates with an exact day offer export. In Calendar or
+Document Detail, expand **Add to calendar**, choose **Remind me** and select
+**Download .ics**. Import the file into your calendar app.
 
-Document Detail lists a document's accepted dates under **Dates** with how far
-away each one is, and offers **Add to calendar** for the same exportable dates.
-A schedule with more than four dates keeps its first three on the card and
-moves the rest under **Later dates** in the **More** section, whose label counts
-them.
+Choose no reminder, the day itself, or 1, 7, 30, 60 or 90 days before.
+The default is one day before a due date, one week before expiry or renewal,
+and off otherwise. Your calendar app controls alerts.
 
-The downloaded file contains one all-day event with the document title, date
-role, and a link to the document. The default reminder is one day before a due
-date, a week before expiry or renewal, and off for other roles. Your calendar
-app controls whether and when it alerts you. The file contains no attachment or
-quoted document text. The link still requires the recipient's normal Suchi access; an export
-does not create a public share link.
+Suchi creates one all-day event in your browser. It includes the document
+title, date role and a private document link, but no attachment or quoted
+text. The link still requires normal Suchi access. Importing the file into a
+synced calendar may send those details to its provider.
 
-Suchi generates the file locally in the browser, without connecting a calendar
-account. Importing it into a synced calendar may send its contents to that
-calendar's provider. The file is a snapshot, not a subscription: later changes
-in Suchi do not update an imported event. Repeated exports from the same archive
-URL retain the event's identifier, but duplicate-import behavior depends on the
-calendar application. No reminder, recurrence, or time zone is inferred, and
-the event does not mark the day as busy.
+The event does not block your time or update when Suchi changes. Repeated
+exports from the same archive URL keep the same event ID. Your calendar app
+decides how to handle duplicate imports.
 
 ### Search by date
 
@@ -233,26 +166,13 @@ date-role:renewal
 is:dated
 ```
 
-Pending and rejected dates never match these filters.
+You can use these filters on documents you can read, even without **Manage
+document dates**. Pending and rejected dates never match.
 
 ## Apply the current settings to older documents
 
-Model settings affect new documents and explicitly requested extraction.
-They never change the decision on a pending, accepted or rejected date.
-
-To process older documents:
-
-1. Open **Documents**.
-2. Select the documents.
-3. Choose **Rescan** or **Extract dates**.
-
-New usable results follow the current mode and their own model-confidence score.
-Rescanning preserves accepted and rejected dates, including older automatic
-acceptance. Automatic acceptance and review check the current document version
-and exact text inside the database transaction; in-flight human decisions are
-not overwritten. Review also checks current document access. Retrying the same
-recorded decision does not apply it twice; an opposite decision on an already
-resolved suggestion is a conflict.
+In **Documents**, select the documents and choose **Rescan** or **Extract
+dates**. New suggestions follow the current application mode and threshold.
 
 See [Pipeline versions and rescans](/pipeline-versions) for the difference
 between unprocessed, stale, and completed documents.
@@ -268,22 +188,12 @@ Check these in order:
 4. **Model settings:** confirm the model is active and check application mode
    and threshold.
 5. **Processing:** select the document and run **Rescan** or **Extract dates**.
-6. **Access:** confirm you can read the document and have **Manage document
-   dates** permission.
+6. **Access:** confirm you have **Manage document dates** and permission to
+   change the document if you need to extract or review dates.
 
 If no valid date appears after a successful rescan, inspect the processing job
 under Approvals and the model configuration under
 [LLM classifier](/llm-classifier).
-
-## Current limits
-
-- Dates are all-day document facts, not timed meetings.
-- Time zones and reminders are not inferred.
-- Relative phrases that cannot be normalized from explicit document text are
-  ignored.
-- Bare account numbers, totals, and version numbers are not treated as dates.
-- At most three dates are proposed per classification run.
-- Existing Calendar dates are never silently removed by a setting change.
 
 For the storage fields and HTTP contracts, see [Ask your documents](/archive-chat)
 and [API reference](/api#extracted-facts-archive_intelligence).

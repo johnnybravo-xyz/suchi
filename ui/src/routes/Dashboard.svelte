@@ -6,7 +6,7 @@
   import { listIntelligence, listSavedViews } from '../lib/api.js'
   import { documentListHash, parseSavedViewFilters, savedViewHash } from '../lib/documentFilters.js'
   import { formatDate, formatDaysAway, formatNumber, plural, sensDot } from '../lib/format.js'
-  import { addDays, daysUntil, formatIntelligenceDate, intelligenceRoleLabel, localISODate, upcomingDates } from '../lib/intelligence.js'
+  import { addDays, daysUntil, formatIntelligenceDate, intelligenceRoleLabel, localISODate, UPCOMING_ROLES } from '../lib/intelligence.js'
   import { session } from '../lib/session.svelte.js'
   import { hasCapability } from '../lib/capabilities.js'
   import Icon from '../lib/Icon.svelte'
@@ -125,10 +125,7 @@
       if (version !== loadVersion) return
       const raw = res?.results || res || []
       viewTotal = res?.count ?? raw.length
-      const sorted = raw.map(v => ({
-        ...v,
-        filters: parseSavedViewFilters(v.filter_json),
-      })).sort((a, b) => a.position - b.position)
+      const sorted = raw.sort((a, b) => a.position - b.position)
 
       const selected = sorted.slice(0, dashboardViewLimit)
       const shared = sorted.find((view) => view.owner_id)
@@ -137,7 +134,7 @@
         else selected.push(shared)
       }
 
-      views = selected
+      views = selected.map(v => ({ ...v, filters: parseSavedViewFilters(v.filter_json) }))
     } catch (ex) {
       if (version !== loadVersion) return
       views = []
@@ -152,11 +149,10 @@
     if (!canViewDates) return
     const today = localISODate()
     try {
-      const res = await listIntelligence({
-        status: 'accepted', type: 'date', precision: 'day',
-        sort_from: today, sort_to: addDays(today, comingUpDays), page_size: 50,
+      comingUp = await listIntelligence({
+        status: 'accepted', type: 'date', precision: 'day', role: UPCOMING_ROLES.join(','),
+        sort_from: today, sort_to: addDays(today, comingUpDays), page_size: comingUpLimit,
       }, comingUpController.signal)
-      comingUp = upcomingDates(res?.results, today)
     } catch {
       comingUp = null
     }
@@ -230,9 +226,10 @@
   <a class="metric card" href={filingHref("#/inbox")} class:attn={inboxCount > 0}>
     <span class="m-label"><Icon name="inbox" size={14} /> {translate("dashboard.inbox")}</span>
     <span class="m-value">{inboxCategory && st ? inboxCount : '—'}</span>
-    <span class="m-sub">{inboxCategory && st
-      ? (inboxCount > 0 ? translate("dashboard.waitingToBeFiled") : translate("dashboard.everythingIsFiled"))
-      : (taxonomyLoaded ? (taxonomyError || translate("dashboard.inboxUnavailable")) : translate("dashboard.loadingArchiveStructure"))}</span>
+    <span class="m-sub">{!taxonomyLoaded ? translate("dashboard.loadingArchiveStructure")
+      : !inboxCategory ? (taxonomyError || translate("dashboard.inboxUnavailable"))
+      : !st ? (statsError || translate("dashboard.loadingArchiveStatus"))
+      : inboxCount > 0 ? translate("dashboard.waitingToBeFiled") : translate("dashboard.everythingIsFiled")}</span>
   </a>
   <a class="metric card" href={filingHref("#/tasks")} class:attn={pending > 0}>
     <span class="m-label"><Icon name="tasks" size={14} /> {translate("dashboard.approvals")}</span>
@@ -285,17 +282,17 @@
   <div>
     {#if comingUp}
       <div class="dash-head">
-        <h3>{translate("dashboard.comingUp")}{#if comingUp.length > comingUpLimit}<span class="coming-count" title={plural("dashboard.comingUpCount", comingUp.length, { days: comingUpDays })}>{' · '}{formatNumber(comingUp.length)}</span>{/if}</h3>
+        <h3>{translate("dashboard.comingUp")}{#if comingUp.count > comingUpLimit}<span class="coming-count" title={plural("dashboard.comingUpCount", comingUp.count, { days: comingUpDays })}>{' · '}{formatNumber(comingUp.count)}</span>{/if}</h3>
         <a class="btn sm" href={filingHref("#/calendar")}>{translate("dashboard.calendar")}</a>
       </div>
     {/if}
-    {#if comingUp && !comingUp.length}
+    {#if comingUp && !comingUp.count}
       <div class="card coming-up" style="color:var(--muted);font-size:.86rem">
         {translate("dashboard.nothingInTheNextDays", { days: comingUpDays })}
       </div>
     {:else if comingUp}
       <div class="index coming-up">
-        {#each comingUp.slice(0, comingUpLimit) as event (event.id)}
+        {#each comingUp.results as event (event.id)}
           <a class="irow" href={filingHref(`#/doc/${event.document_id}`)}>
             <span class="coming-when">
               <b>{formatIntelligenceDate(event, { month: 'short', day: 'numeric' })}</b>

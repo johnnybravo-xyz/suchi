@@ -26,33 +26,28 @@ reports; it performs no update check.
 
 ## Dashboard behavior
 
-**Total documents**, **Inbox**, **Approvals** and **Failed jobs** share one status
-request. Loading or unavailable counts show `—`, not zero or a healthy status.
+**Total documents**, **Inbox** and **Approvals** show counts for your filing
+system. Members see **Processing**; administrators see **Failed jobs**.
+A dash means the count isn't available yet.
 
-An open document refreshes when processing finishes, keeping edits in progress.
-**Recently added** shows the seven most recently added visible documents, by
-when Suchi added them; dates in the current year omit the year. For people who
-can see Calendar, **Coming up** lists the next three accepted, exact-day due,
-expiry and renewal dates within 30 days, with how far away each is. When more
-are due, the heading counts them all, for example **Coming up · 18**. With none
-due it says **Nothing in the next 30 days.**, and a failed load hides the card.
-**Views** shows up to four
-shortcuts with filter summaries, including at least one shared view when available.
-**New view** starts creation; the empty message is **No saved views yet.** Read
-failures show **Retry** rather than an empty archive.
+**Recently added** lists the last seven documents you can see. When processing
+finishes, an open document refreshes without discarding edits.
+
+If you have Calendar access, **Coming up** shows the next three due dates,
+expiries or renewals within 30 days. Only accepted dates with a known day
+count. **Coming up · 18** means there are 18 dates in that window.
+
+**Views** shows up to four saved filters. Choose **New view** to save another.
 
 ## Search and shortcuts
 
-The top bar provides search, **Upload** and theme controls. Opened empty, the
-search menu lists **Recent** documents you opened in this browser, then
-**Commands** and **Pages**. Typing two or more characters adds the best-matching
-**Documents** and saved **Views**; **Search everything for** submits the complete
-text. Commands include **New view**, **Pair a phone**, and **Add a mailbox** for
-people who manage mailboxes. Recent documents are kept per user and filing system,
-omit titles of Confidential and Restricted documents, and are forgotten on sign-out.
-The empty search field shows its platform shortcut: **⌘ K** on Apple devices or
-**Ctrl K** on Windows and Linux. Query suggestions appear in Search/Documents
-fields, separately from this menu.
+Open search with **⌘ K** on Mac or **Ctrl K** on Windows and Linux. Start
+typing to find saved **Views**, commands and pages. After two characters,
+matching **Documents** appear too. **Search everything for** runs the full query.
+
+The empty menu shows **Recent** documents for this account and filing system
+in this browser. Confidential and Restricted titles are omitted. Signing out
+clears the list.
 
 Press **?** outside a text field, or choose **Keyboard shortcuts** in the search
 menu, for the shortcuts Suchi handles. The Search page offers two example queries

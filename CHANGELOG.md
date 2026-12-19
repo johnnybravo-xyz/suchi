@@ -44,6 +44,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Fixed
 
+- **Coming up** counts deadlines even when many unrelated dates come first.
+  Calendar and Views can open shared views beyond the first page. Dates
+  without a known day no longer highlight an exact day on the same document.
 - Search returns to the last available page when results shrink. Excluding
   an archive serial number no longer hides documents without a number.
   The **Created** date filters now say which date they use.

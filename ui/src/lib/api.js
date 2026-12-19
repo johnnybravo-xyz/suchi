@@ -148,6 +148,17 @@ export const listPresets = () => api.get('/api/presets/')
 export const listFilingSets = () => api.get('/api/filing-sets/')
 
 export const listSavedViews = (params, signal) => api.get(`/api/saved_views/${qs(params)}`, { signal })
+export async function listAllSavedViews(signal) {
+  const params = { include: 'shared', page_size: 500, page: 1 }
+  let result = await listSavedViews(params, signal)
+  const views = result.results
+  while (result.next) {
+    params.page++
+    result = await listSavedViews(params, signal)
+    views.push(...result.results)
+  }
+  return views
+}
 export const savedViewCoverage = (id, params, signal) => api.get(`/api/saved_views/${id}/coverage${qs(params)}`, { signal })
 export const createSavedView = (b) => api.post('/api/saved_views/', b)
 export const patchSavedView = (id, b) => api.patch(`/api/saved_views/${id}`, b)

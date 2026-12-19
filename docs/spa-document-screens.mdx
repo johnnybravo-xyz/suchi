@@ -251,8 +251,9 @@ document scope from the hash. It defaults to the browser's current local month;
 `days=30` and `days=14` use rolling ranges beginning at `start` or today. Range
 navigation preserves View/role, and the current-month link resets the default.
 Calendar uses `RuleWorkspace.svelte` and the 1,240-pixel cap shared by Views and
-Automations. Grid selection is local UI state: it highlights a day and scrolls
-the adjacent grouped feed without a request.
+Automations. Both Calendar and Views follow all saved-view pages, including
+shared views. Selecting a day scrolls the grouped feed without refetching.
+Only exact dates link between the grid and feed.
 
 `document_ids` opens an all-dates agenda. Exact-day requests use equal bounds
 and `precision=day`; exact-day and all-dates agendas page by 500.

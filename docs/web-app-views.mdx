@@ -5,82 +5,68 @@ description: "Save a search, check recurring documents by month and add reviewed
 
 ## Saved views
 
-**Views** lists **Recurring Documents** above ordinary saved filters. Each
-view appears once. Select a recurring view to check its months, or an ordinary
-view to open its documents. **Edit** is available only for your views.
-An empty list offers up to three category starters drawn from
-different areas of the active filing tree. Trees with fewer categories fill the
-remaining positions with **Waiting to file**, **This year’s taxes**, and
-**From one correspondent** patterns.
+Open **Views** to see **Recurring Documents** first, then saved searches.
+Select a recurring view to check its months or a saved search to see its
+documents. Only the owner can edit or delete a view.
 
 ## Recurring documents
 
-To check recurring records, choose **Views > Create a recurring document view**.
-Name the View, pick the first and last month and choose which date to count.
-Select a tag such as **Invoice** and the **Sender**, or add any other filters
-you need. Save to see a checklist. Only finished months in range with no match
-need checking. Expand **Matched months** to see counts and open documents.
-Reopen the checklist from Dashboard or Views; use the year buttons if the
-range crosses December.
+1. Choose **Create a recurring document view**. Name it and select the first
+   and last months, inclusive.
+2. Choose the **Date basis**. For a March service billed in April, **Service**
+   counts March and **Issued** counts April if both dates are on Calendar.
+   **Document date** uses the source timestamp in UTC when it differs from
+   the recorded import time.
+3. Pick a tag such as **Invoice** and a **Sender**, or choose other filters.
+   You can save the view before the first document arrives.
 
-You can save a View before the first document arrives. If a name is missing
-from the lists, administrators can choose **Create tag** or **Create
-correspondent**, enter a name and choose **Create**. This adds the entry to
-the filing system immediately, even if you later cancel the View. Members
-can select existing entries.
+**Save view** opens the checklist. Use the year controls for longer ranges.
+Only finished months with no match need checking. A gap does not prove a
+document is missing. Check **Unknown month** for matching documents without
+a usable date for that basis, across all years. Expand **Matched months** to
+see counts and open documents.
+
+Administrators can choose **Create tag** or **Create correspondent** in the
+editor. **Create** saves the entry immediately, even if you cancel the view.
 
 ### Compare all
 
-**Compare all** lines up recurring views by month. Keep each view's saved date
-basis or choose one for the whole grid. For example, a March service period may
-appear on an invoice issued in April. Select a count to inspect the documents
-or a **?** to check a gap. **Only views with gaps** hides rows without gaps.
-Use the back link to return to the comparison.
+**Compare all** shows recurring views that cover the selected year. Keep
+their saved date settings or choose one basis for all rows. Select a count
+to see the documents or a **?** to check a gap. **Only views with gaps**
+hides complete rows. The **Compare all** link returns to your comparison.
 
 ### Check a view once
 
-To check an ordinary view once without changing it, select the calendar icon
-beside it. No match doesn't prove a document is missing. Check **Unknown month**
-for documents without a usable date, across all years.
+Select the calendar icon beside a saved search to check its months without
+changing the view. See [Monthly coverage](/query-language#monthly-coverage)
+for the counting rules.
 
 ## Create or edit a saved search
 
-**New view**, a starter pattern, or **Edit** replaces the list with a focused
-builder. Filters appear only after **Add a filter** and cover search text,
-category, tag, correspondent, one **Custom field value** presence choice,
-sensitivity, and document dates. The custom-field choice can require **Has
-value** or **Missing value** and serializes to the same `has-field:` query used
-by Search/Documents. Empty choices mean all values; date ranges use
-`yyyy-mm-dd`. The footer reports the current matching-document count.
-**Save changes** updates in place; **Cancel**/Escape discards the draft.
+Choose **New view**, a suggested filter, or **Edit**. Use **Add a filter**
+for search text, category, tag, correspondent, sender, sensitivity, document
+dates or a **Custom field value**. For a custom field, choose **Has value**
+or **Missing value**. The footer shows how many documents match.
 
-Rich filters reopen as search text for editing/removal, except the custom-field
-presence token, which reopens in its dedicated control. Older flat filters
-retain selections, multiple values, and ordering; exact document snapshots can
-be renamed or shared without changing their document set. New Views store a
-normalized rich query; untouched legacy fields survive edits. Validation
-failures remain in the builder. Choices load when needed, not for an empty View.
-See [Saved-view query rules](/query-language#saved-views).
+When editing, you may see filters as search text. The editor preserves
+existing selections and ordering. You can rename or share an exact document
+list without changing which documents it contains. **Cancel** or Escape
+discards the draft. See [Saved-view query rules](/query-language#saved-views).
 
 ## Share a view
 
-Admins and members with **Share saved views** can select **Share this view**.
-Shared views appear within their system and still obey document ACLs. Only the
-owner can edit/delete; revoking sharing capability makes their views private
-without deleting them.
+Administrators and members with **Share saved views** can select **Share this
+view**. Other people in the filing system see only documents they can read.
+Removing the owner's sharing permission makes their views private.
 
 ## Calendar
 
-Calendar is available to administrators, members with **Manage document dates**
-and demo visitors.
+Administrators and members with **Manage document dates** can open Calendar.
+The public demo offers read-only examples. You can still search accepted dates
+and check monthly coverage without this permission.
 
-**Manage document dates** enables selection extraction, review and Calendar/query
-use. Calendar shares the Views and Automations workspace width and defaults to
-the current month, with rolling **30 Days** and **2 Weeks** controls. Selecting a
-grid day highlights it and scrolls the adjacent date group without changing the
-range. Hovering or focusing a date in either pane tints its partner in the other,
-the same way Approvals links its two queues; a date hidden behind **more** tints
-its whole day, and the agenda scrolls to a hovered chip's entry once the pointer
-rests. [Document dates](/document-dates) owns filters, direct-date routes, status
-treatments, and local `.ics` export. In Calendar or on a document, open **Add to
-calendar** on a reviewed day to choose the reminder before downloading.
+Select a day to scroll to its agenda entries. Hover over or focus a document
+in either pane to see its match in the other. On a reviewed day, choose
+**Add to calendar** to set a reminder and download an `.ics` file.
+See [Document dates](/document-dates) for filters, review and export.

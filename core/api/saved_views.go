@@ -68,39 +68,32 @@ func (s *Server) ListSavedViews(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	includeShared := r.URL.Query().Get("include") == "shared" || isDemoCorpusKind(p.Kind)
-	where := "owner_id = ?"
-	args := []any{p.UserID}
+	where := "system_id = ? AND owner_id = ?"
 	if includeShared {
-		where = "(owner_id = ? OR shared = 1)"
+		where = "system_id = ? AND (owner_id = ? OR shared = 1)"
 	}
-	where = "system_id = ? AND (" + where + ")"
-	args = append([]any{systemID}, args...)
 
 	var total int
 	if err := s.DB.Read.QueryRowContext(r.Context(),
-		"SELECT COUNT(*) FROM saved_views WHERE "+where, args...).Scan(&total); err != nil {
+		"SELECT COUNT(*) FROM saved_views WHERE "+where, systemID, p.UserID).Scan(&total); err != nil {
 		s.serverErr(w, "saved_views.count", err)
 		return
 	}
 	pp := ParsePageParams(r, 100, 500)
-	// Arg order matches placeholder order left-to-right: WHERE first,
-	// then the ORDER BY tie-breaker, then LIMIT/OFFSET.
-	queryArgs := append([]any{}, args...)
-	queryArgs = append(queryArgs, p.UserID, pp.PageSize, pp.Offset())
 	rows, err := s.DB.Read.QueryContext(r.Context(), `
 		SELECT id, owner_id, name, filter_json, display, position, shared,
 		       created_at, updated_at
 		FROM saved_views
 		WHERE `+where+`
-		ORDER BY (owner_id = ?) DESC, position ASC, name ASC
+		ORDER BY (owner_id = ?) DESC, position ASC, name ASC, id ASC
 		LIMIT ? OFFSET ?
-	`, queryArgs...)
+	`, systemID, p.UserID, p.UserID, pp.PageSize, pp.Offset())
 	if err != nil {
 		s.serverErr(w, "saved_views.list", err)
 		return
 	}
 	defer rows.Close()
-	var out []SavedViewRow
+	out := make([]SavedViewRow, 0, min(total, pp.PageSize))
 	for rows.Next() {
 		var (
 			v       SavedViewRow
@@ -122,11 +115,10 @@ func (s *Server) ListSavedViews(w http.ResponseWriter, r *http.Request) {
 		s.serverErr(w, "saved_views.iterate", err)
 		return
 	}
-	if out == nil {
-		out = []SavedViewRow{}
-	}
 	s.writeJSON(w, http.StatusOK, BuildEnvelope(r, total, pp, out))
 }
+
+var errSavedViewLimit = errors.New("a user can hold at most 50 saved views")
 
 // CreateSavedView — POST /api/saved_views/.
 func (s *Server) CreateSavedView(w http.ResponseWriter, r *http.Request) {
@@ -168,20 +160,6 @@ func (s *Server) CreateSavedView(w http.ResponseWriter, r *http.Request) {
 		filterJSON = normalized
 	}
 
-	// Cap views per user. A saved-views tab that renders 500 entries
-	// is a UX smell — a filter set that big means the client should
-	// switch to search, not persist state.
-	var count int
-	if err := s.DB.Read.QueryRowContext(r.Context(),
-		"SELECT COUNT(*) FROM saved_views WHERE system_id = ? AND owner_id = ?", systemID, p.UserID).Scan(&count); err != nil {
-		s.serverErr(w, "saved_views.count", err)
-		return
-	}
-	if count >= maxSavedViewsPerUser {
-		s.writeError(w, http.StatusConflict, "limit_reached",
-			"a user can hold at most 50 saved views")
-		return
-	}
 	display := "table"
 	if in.Display != nil {
 		display = strings.TrimSpace(*in.Display)
@@ -214,6 +192,15 @@ func (s *Server) CreateSavedView(w http.ResponseWriter, r *http.Request) {
 				return errSystemUnavailable
 			}
 		}
+		// Concurrent creates must not both claim the last slot.
+		var count int
+		if err := tx.QueryRowContext(r.Context(),
+			"SELECT COUNT(*) FROM saved_views WHERE system_id = ? AND owner_id = ?", systemID, p.UserID).Scan(&count); err != nil {
+			return err
+		}
+		if count >= maxSavedViewsPerUser {
+			return errSavedViewLimit
+		}
 		res, err := tx.ExecContext(r.Context(), `
 			INSERT INTO saved_views(system_id, owner_id, name, filter_json, display, position, shared, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -225,6 +212,10 @@ func (s *Server) CreateSavedView(w http.ResponseWriter, r *http.Request) {
 		return err
 	})
 	if err != nil {
+		if errors.Is(err, errSavedViewLimit) {
+			s.writeError(w, http.StatusConflict, "limit_reached", errSavedViewLimit.Error())
+			return
+		}
 		if isUniqueViolation(err) {
 			s.writeError(w, http.StatusConflict, "conflict",
 				"a saved view with that name already exists")

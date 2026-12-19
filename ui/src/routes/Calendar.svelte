@@ -4,8 +4,8 @@
   import { formatDate, formatNumber, plural } from '../lib/format.js'
   import { scopedHash as filingHref } from '../lib/systems.svelte.js'
   import { onDestroy, tick } from 'svelte'
-  import { listIntelligence, listSavedViews } from '../lib/api.js'
-  import { DATE_ROLES, intelligenceRoleLabel, intelligenceDateValue, formatArchiveDate, formatIntelligenceDate, groupCalendarEvents } from '../lib/intelligence.js'
+  import { listAllSavedViews, listIntelligence } from '../lib/api.js'
+  import { DATE_ROLES, intelligenceRoleLabel, intelligenceDateValue, formatArchiveDate, formatIntelligenceDate, groupCalendarEvents, localISODate } from '../lib/intelligence.js'
   import { canExportCalendarDate } from '../lib/calendarExport.js'
   import CalendarExport from '../lib/CalendarExport.svelte'
   import { go } from '../lib/router.svelte.js'
@@ -14,8 +14,10 @@
   import { REVEAL_DELAY_MS, revealLinked } from '../lib/revealLinked.js'
 
   let { query = new URLSearchParams(), demo = false } = $props()
-  let events = $state([])
-  let views = $state([])
+  let events = $state.raw([])
+  let views = $state.raw(null)
+  let viewsError = $state('')
+  let viewsController
   let loading = $state(true)
   let error = $state('')
   let eventTotal = $state(0)
@@ -38,7 +40,7 @@
   const agendaOnly = $derived(allDates || Boolean(selectedDay))
   const selectedViewID = $derived(allDates ? '' : query.get('view_id') || '')
   const role = $derived(query.get('role') || '')
-  const todayISO = isoDate(new Date())
+  const todayISO = localISODate()
   const today = parseISODate(todayISO)
   const currentMonth = new Date(today.getFullYear(), today.getMonth(), 1)
   const rollingDays = $derived(query.get('days') === '14' ? 14 : query.get('days') === '30' ? 30 : 0)
@@ -80,21 +82,14 @@
     return formatArchiveDate(group.date, { weekday: 'short', day: 'numeric', month: 'short' })
   }
 
-  function isoDate(date) {
-    const year = date.getFullYear()
-    const monthNumber = String(date.getMonth() + 1).padStart(2, '0')
-    const day = String(date.getDate()).padStart(2, '0')
-    return `${year}-${monthNumber}-${day}`
-  }
-
   function parseISODate(value) {
     if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(value || '')) return null
     const parsed = new Date(`${value}T00:00:00`)
-    return isoDate(parsed) === value ? parsed : null
+    return localISODate(parsed) === value ? parsed : null
   }
 
   function monthToken(date) {
-    return isoDate(date).slice(0, 7)
+    return localISODate(date).slice(0, 7)
   }
 
   function parseMonth(value) {
@@ -113,13 +108,6 @@
 
   function addDays(value, amount) {
     return new Date(value.getFullYear(), value.getMonth(), value.getDate() + amount)
-  }
-
-  function rangeBounds(value, days) {
-    return {
-      sort_from: isoDate(value),
-      sort_to: isoDate(addDays(value, days - 1)),
-    }
   }
 
   function formatRangeLabel(start, end) {
@@ -144,7 +132,7 @@
       if (date) {
         params.set('date', date)
       } else if (rollingValue) {
-        params.set('start', isoDate(startValue))
+        params.set('start', localISODate(startValue))
         params.set('days', String(days))
       } else if (demo || !sameMonth(monthValue, currentMonth)) {
         params.set('month', monthToken(monthValue))
@@ -170,7 +158,7 @@
     return Array.from({ length: cellCount }, (_, index) => {
       const offset = index - leadingDays
       const date = addDays(value, offset)
-      return { date, iso: isoDate(date), inRange: offset >= 0 && offset < days }
+      return { date, iso: localISODate(date), inRange: offset >= 0 && offset < days }
     })
   }
 
@@ -203,7 +191,9 @@
         page_size: calendarPageSize, page: pageNumber,
         ...(allDates ? { document_ids: documentIDs } : {
           view_id: selectedViewID,
-          ...(selectedDay ? { sort_from: selectedDay, sort_to: selectedDay, precision: 'day' } : rangeBounds(rangeStart, rangeDays)),
+          ...(selectedDay
+            ? { sort_from: selectedDay, sort_to: selectedDay, precision: 'day' }
+            : { sort_from: localISODate(rangeStart), sort_to: localISODate(rangeEnd) }),
         }),
       }, controller.signal)
       if (version !== loadVersion) return
@@ -220,10 +210,13 @@
 
   async function loadViews() {
     if (allDates) return
+    viewsError = ''
+    viewsController = new AbortController()
     try {
-      const response = await listSavedViews({ include: 'shared' })
-      views = response?.results || []
-    } catch {}
+      views = await listAllSavedViews(viewsController.signal)
+    } catch (ex) {
+      if (!viewsController.signal.aborted) viewsError = ex.message || translate('views.couldNotLoadSavedViews2')
+    }
   }
 
   function moveRange(offset) {
@@ -236,12 +229,12 @@
     go(calendarHref({ date: '', rollingValue: false, monthValue }))
   }
 
-
-  const linkKey = event => `${intelligenceDateValue(event)}:${event.document_id}`
-
   function linkHover(side, event, source, immediate = false) {
+    // Partial dates can share a sorting placeholder with an exact day on the
+    // same document. Only the exact day has a grid partner.
+    if (agendaOnly || (event.value?.precision || 'day') !== 'day') return
     clearTimeout(revealTimer)
-    linked = { side, key: linkKey(event) }
+    linked = { side, date: intelligenceDateValue(event), documentID: event.document_id }
     // Only the agenda scrolls on its own; the grid stays beside it.
     if (side !== 'grid') return
     const reveal = () => revealLinked(agendaList, '.agenda-event.linked', source)
@@ -256,7 +249,8 @@
 
   function selectCalendarDay(day) {
     if (!day.inRange) return
-    focusedDay = day.iso
+    if (focusedDay === day.iso) scrollToFocusedDay(day.iso)
+    else focusedDay = day.iso
   }
 
   function scrollToFocusedDay(date) {
@@ -277,6 +271,7 @@
   onDestroy(() => {
     loadVersion++
     activeController?.abort()
+    viewsController?.abort()
     clearTimeout(revealTimer)
   })
   $effect(() => {
@@ -327,9 +322,12 @@
         <div class="calendar-filters">
           {#if !allDates}
             <label>
-              <select class="input" aria-label={translate("calendar.documentView")} onchange={event => go(calendarHref({ viewID: event.currentTarget.value }))} autocomplete="off">
-                <option value="" selected={!selectedViewID}>{translate("calendar.allDocuments")}</option>
-                {#each views as view (view.id)}<option value={view.id} selected={String(view.id) === selectedViewID}>{view.name}</option>{/each}
+              <select class="input" aria-label={translate("calendar.documentView")} value={selectedViewID} onchange={event => go(calendarHref({ viewID: event.currentTarget.value }))} autocomplete="off">
+                <option value="">{translate("calendar.allDocuments")}</option>
+                {#if selectedViewID && !views?.some(view => String(view.id) === selectedViewID)}
+                  <option value={selectedViewID} disabled>{translate(viewsError ? 'calendar.unavailable' : views ? 'views.missingView' : 'common.loading')}</option>
+                {/if}
+                {#each views ?? [] as view (view.id)}<option value={String(view.id)}>{view.name}</option>{/each}
               </select>
             </label>
           {/if}
@@ -342,6 +340,9 @@
         </div>
       </div>
 
+      {#if viewsError}
+        <div class="err calendar-error" role="alert"><span>{viewsError}</span><button class="btn sm" onclick={loadViews}>{translate("common.retry")}</button></div>
+      {/if}
       {#if error}
         <div class="err calendar-error"><span>{error}</span><button class="btn sm" onclick={load}>{translate("common.retry")}</button></div>
       {/if}
@@ -355,14 +356,15 @@
       <div class="day-grid" class:loading>
         {#each calendarDays as day (day.iso)}
           {@const dayEvents = day.inRange ? eventMap.get(day.iso) || [] : []}
+          {@const chips = dayEvents.length > 3 ? dayEvents.slice(0, 3) : dayEvents}
           <!-- A linked date hidden behind "more" tints its whole day. -->
           <div class="day" class:outside={!day.inRange} class:today={day.iso === todayISO} class:selected={day.iso === focusedDay} class:has-events={dayEvents.length > 0}
-               class:linked={linked?.side === 'agenda' && dayEvents.slice(3).some(event => linkKey(event) === linked.key)}>
+               class:linked={linked?.side === 'agenda' && linked.date === day.iso && dayEvents.length > 3 && !chips.some(event => event.document_id === linked.documentID)}>
             {#if day.inRange}
               <button class="day-number" onclick={() => selectCalendarDay(day)} aria-pressed={day.iso === focusedDay} aria-label={translate("calendar.showDatesForValue", { "iso": formatArchiveDate(day.iso) })}>{formatDate(day.date, { day: 'numeric' })}</button>
               <div class="day-events">
-                {#each dayEvents.slice(0, 3) as event (event.id)}
-                  <a class:prev={prevAccepted(event)} class:rev={reviewedDate(event)} class:linked={linked?.side === 'agenda' && linked.key === linkKey(event)}
+                {#each chips as event (event.id)}
+                  <a class:prev={prevAccepted(event)} class:rev={reviewedDate(event)} class:linked={linked?.side === 'agenda' && linked.date === day.iso && linked.documentID === event.document_id}
                      onmouseenter={(e) => linkHover('grid', event, e.currentTarget)} onmouseleave={clearLinkHover}
                      onfocus={(e) => linkHover('grid', event, e.currentTarget, true)} onblur={clearLinkHover}
                      href={filingHref(`#/doc/${event.document_id}`)} title={translate("calendar.valueValueValue", { "role": intelligenceRoleLabel(event.role), "event": dateOriginLabel(event), "document_title": event.document_title })}>
@@ -403,7 +405,7 @@
             <section class="feed-group" class:focused={group.precision === 'day' && group.date === focusedDay} data-feed-date={group.precision === 'day' ? group.date : undefined}>
               <div class="feed-day"><b>{groupLabel(group)}</b>{#if group.items.length > 1}<span>{plural("calendar.dateCount", group.items.length)}</span>{/if}</div>
               {#each group.items as event (event.id)}
-                <article class="agenda-event" class:linked={linked?.side === 'grid' && linked.key === linkKey(event)}
+                <article class="agenda-event" class:linked={linked?.side === 'grid' && group.precision === 'day' && linked.date === group.date && linked.documentID === event.document_id}
                          onmouseenter={() => linkHover('agenda', event)} onmouseleave={clearLinkHover}
                          onfocusin={() => linkHover('agenda', event)} onfocusout={clearLinkHover}>
                   <span class="feed-thumb" aria-hidden="true"></span>
@@ -531,7 +533,8 @@
     .calendar-layout:not(.agenda-only) { position: relative; }
     .calendar-layout:not(.agenda-only) .agenda {
       position: absolute;
-      inset: 0 0 0 auto;
+      inset-block: 0;
+      inset-inline-end: 0;
       width: 340px;
     }
   }
