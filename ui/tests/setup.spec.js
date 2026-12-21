@@ -2410,6 +2410,112 @@ test('lists every automation in run order', async ({ page }) => {
   await expect(page.locator('.automation-list .rule-title')).toHaveText(['Route tax records', 'File utility bills'])
 })
 
+test('automation review links open the requested draft, test its edits and keep the filing system', async ({ page }) => {
+  const { requests } = await mockFilingSystems(page, {
+    automations: [
+      { id: 7, name: 'Other rule', enabled: true, triggers: [{ type: 2 }], actions: [] },
+      { id: 9, name: 'Bank statements', enabled: false, triggers: [{ type: 2, filter_title_matching: 'bank' }], actions: [] },
+    ],
+  })
+  const tests = []
+  await page.route('**/api/automations/test?system=S02', route => {
+    tests.push({ method: route.request().method(), body: route.request().postDataJSON() })
+    return route.fulfill({ json: { checked: 12, matches: [{ id: 148, title: 'June statement' }], untestable: 0 } })
+  })
+  await page.goto('/#/automations?edit=9&system=S02')
+  const name = page.getByLabel('Automation name')
+  await expect(name).toHaveValue('Bank statements')
+  await expect(page.getByText(/Disabled\. You can enable this rule/)).toBeVisible()
+  await page.getByLabel('Title filter 1').fill('statement')
+  await page.getByRole('button', { name: 'Test rule' }).click()
+  await expect(page.getByText('Matched 1 of 12 documents checked.')).toBeVisible()
+  expect(tests).toEqual([{ method: 'POST', body: { triggers: [{ type: 2, filter_title_matching: 'statement' }] } }])
+  const link = page.getByRole('link', { name: /June statement/ })
+  await expect(link).toHaveAttribute('href', '#/doc/148?system=S02')
+  await expect(link).toHaveAttribute('target', '_blank')
+  await page.getByLabel('Title filter 1').fill('tax')
+  await expect(link).toHaveCount(0)
+  await page.evaluate(() => { location.hash = '#/automations?edit=7&system=S02' })
+  await expect(name).toHaveValue('Other rule')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page).toHaveURL(/#\/automations\?system=S02$/)
+  await expect(page.getByRole('switch', { name: 'Bank statements enabled' })).toHaveAttribute('aria-checked', 'false')
+  expect(requests.filter(r => r.path.startsWith('/api/automations') && r.method !== 'GET')).toEqual([])
+})
+
+test('automation review links never open a new editor for missing rules or read-only users', async ({ page }) => {
+  const apiRequests = []
+  const options = { apiRequests, userRole: 'admin' }
+  await mockAPI(page, options)
+  await page.goto('/#/automations?edit=99')
+  await expect(page.getByRole('alert').filter({ hasText: 'unavailable in this filing system' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save automation' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Back to automations' }).click()
+  await expect(page).toHaveURL(/#\/automations$/)
+  options.userRole = 'member'
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'View JSON' })).toBeVisible()
+  await page.evaluate(() => { location.hash = '#/automations?edit=7' })
+  await expect(page.getByRole('alert').filter({ hasText: 'Only an administrator' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Test rule' })).toHaveCount(0)
+  expect(apiRequests.filter(r => r.path.startsWith('/api/automations') && r.method !== 'GET')).toEqual([])
+})
+
+test('automation rule tests use unsaved JSON filters only and distinguish untestable triggers', async ({ page }) => {
+  const tests = []
+  const writes = []
+  await mockAPI(page, { automations: [], automationRequests: writes })
+  await page.route('**/api/automations/test', route => {
+    const body = route.request().postDataJSON()
+    tests.push(body)
+    const checked = body.triggers.some(t => t.type === 3) ? 10 : 0
+    return route.fulfill({ json: { matches: [], checked, untestable: 1 } })
+  })
+  await page.goto('/#/automations')
+  await page.getByRole('button', { name: 'New automation' }).click()
+  await page.getByRole('button', { name: 'Edit as JSON' }).click()
+  const json = page.getByLabel('Automation JSON')
+  const run = page.getByRole('button', { name: 'Test rule' })
+  await json.fill('{}')
+  await run.click()
+  await expect(page.getByText('Add at least one trigger.')).toBeVisible()
+  const draft = { triggers: [{ type: '1' }], ask: { question: 'Classify?' }, actions: [{ type: 'assign_tags' }] }
+  await json.fill(JSON.stringify(draft))
+  await run.click()
+  await expect(page.getByText(/Triggers skipped: 1/)).toBeVisible()
+  await expect(page.getByText(/Matched 0/)).toHaveCount(0)
+  draft.triggers.push({ type: '3', filter_has_tag: '5', filter_has_correspondent: '4' })
+  await json.fill(JSON.stringify(draft))
+  await expect(page.getByText(/Triggers skipped/)).toHaveCount(0)
+  await run.click()
+  await expect(page.getByText('Matched 0 of 10 documents checked.')).toBeVisible()
+  await expect(page.getByText(/Triggers skipped: 1/)).toBeVisible()
+  expect(tests).toEqual([
+    { triggers: [{ type: 1 }] },
+    { triggers: [{ type: 1 }, { type: 3, filter_has_tag: 5, filter_has_correspondent: 4 }] },
+  ])
+  expect(writes).toEqual([])
+})
+
+test('automation rule tests discard late matches after a builder change', async ({ page }) => {
+  await mockAPI(page)
+  let release
+  const held = new Promise(resolve => { release = resolve })
+  await page.route('**/api/automations/test', async route => {
+    await held
+    await route.fulfill({ json: { checked: 2, matches: [{ id: 9, title: 'Stale match' }], untestable: 0 } })
+  })
+  await page.goto('/#/automations?edit=7')
+  const pending = page.waitForRequest('**/api/automations/test')
+  await page.getByRole('button', { name: 'Test rule' }).click()
+  await pending
+  await page.getByRole('button', { name: 'Add another trigger' }).click()
+  release()
+  await expect(page.getByRole('button', { name: 'Test rule' })).toBeEnabled()
+  await paintSettled(page)
+  await expect(page.getByRole('link', { name: /Stale match/ })).toHaveCount(0)
+})
+
 test('opens the sentence builder from a starter pattern', async ({ page }) => {
   await mockAPI(page, {
     automations: [],
@@ -6289,6 +6395,21 @@ test('admin automation drafts do not grant document access', async ({ page }) =>
     request.method() === 'POST' && new URL(request.url()).pathname === '/api/tokens/')
   await page.getByRole('button', { name: 'Create token' }).click()
   expect((await created).postDataJSON()).toEqual({ name: 'Rule assistant', scopes: 'automations:draft' })
+})
+
+test('testing automation drafts requires separate document read consent', async ({ page }) => {
+  await mockAPI(page, { userRole: 'admin' })
+  await page.goto('/#/settings')
+  await page.getByLabel('Token name').fill('Rule tester')
+  await page.getByRole('button', { name: 'Automation drafts' }).click()
+  const access = page.getByRole('checkbox', { name: /Allow reading documents/ })
+  await expect(access).not.toBeChecked()
+  await access.check()
+  const created = page.waitForRequest(request =>
+    request.method() === 'POST' && new URL(request.url()).pathname === '/api/tokens/')
+  await page.getByRole('button', { name: 'Create token' }).click()
+  expect((await created).postDataJSON()).toEqual({ name: 'Rule tester', scopes: 'automations:draft,documents:read' })
+  await expect(access).not.toBeChecked()
 })
 
 test('members cannot delegate automation drafts', async ({ page }) => {

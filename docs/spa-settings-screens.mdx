@@ -165,15 +165,15 @@ codes, keeps selection order, and posts only changed, unmanaged fields. See
 [Additional OCR languages](/formats#additional-ocr-languages). Verify both
 browser layouts with `cd ui && bun run e2e --grep 'OCR settings'`.
 
-`Automations.svelte` retains action parameter schemas, reuses the existing
-metadata, user-directory, and filing-system-membership APIs, and presents a
-list-first workspace with a mutually exclusive local editor state. Compact rows
-derive one-line trigger/action summaries from the loaded schema and facets;
-custom rules PATCH their numeric order after drag or keyboard movement, while
-filing-tree rules remain read-only in a collapsed section. Empty state patterns
-seed ordinary drafts rather than introducing a separate persistence contract.
-The sentence builder reveals only filters explicitly added to each trigger and
-keeps JSON editing as the complete fallback.
+`Automations.svelte` lists rules in run order. Drag and keyboard moves PATCH
+the numeric order. Starter patterns seed ordinary drafts. An administrator's
+`#/automations?edit=ID` link opens a rule only from the selected system's list.
+Closing the editor clears `edit` without dropping `system`.
+
+The builder and JSON editor send only unsaved triggers to
+`POST /api/automations/test`. Editing or leaving the draft discards pending
+and displayed results. Matches open in a new tab in the same system.
+Verify with `cd ui && bun run e2e --grep 'automation review links|automation rule tests'`.
 
 Named/type-aware controls cover folder layouts, eligible owners, and custom
 fields. The builder also consumes the server's bounded ask capabilities to edit
@@ -289,9 +289,9 @@ available, unused and late-created codes are cancelled against their captured
 system. Generation and clipboard writes check the original account and system;
 late responses never display in another cabinet's prompt.
 
-The token form defaults to document reads. For administrators, **Automation
-drafts** sends only `automations:draft`, not the document scopes. The server
-rechecks the administrator role at issuance and use.
+The token form defaults to document reads. **Automation drafts** sends
+`automations:draft` alone unless the administrator explicitly checks the
+option to add `documents:read`. The server rechecks the role at issuance and use.
 
 `AccountSettings.svelte` owns one active-token list and renders the current
 account's `mobile_pairing` credentials in Mobile app through a shared row snippet;

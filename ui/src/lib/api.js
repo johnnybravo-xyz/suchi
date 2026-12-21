@@ -73,6 +73,7 @@ export const retryDeadJob = (id) => api.post(`/api/tasks/${id}/retry`)
 export const dismissDeadJob = (id) => api.post(`/api/tasks/${id}/dismiss`)
 
 export const listAutomations = (params) => api.get(`/api/automations/${qs(params)}`)
+export const testAutomation = (triggers, signal) => req('POST', '/api/automations/test', { triggers }, { signal })
 export const createAutomation = (b) => api.post('/api/automations/', b)
 export const patchAutomation = (id, b) => api.patch(`/api/automations/${id}`, b)
 export const deleteAutomation = (id) => api.del(`/api/automations/${id}`)

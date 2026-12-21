@@ -1,11 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script>
+  import { untrack } from 'svelte'
+  import { go, route } from '../lib/router.svelte.js'
   import { t as translate } from "../lib/i18n.svelte.js";
   import { customFieldLabel, formatList } from '../lib/format.js'
-  import { listAutomations, createAutomation, patchAutomation, deleteAutomation,
+  import { listAutomations, testAutomation, createAutomation, patchAutomation, deleteAutomation,
            listTags, listCorrespondents, listCustomFields, listRenderedLayouts,
            adminListUsers, systemMembers, automationsSchema } from '../lib/api.js'
-  import { systems } from '../lib/systems.svelte.js'
+  import { systems, scopedHash } from '../lib/systems.svelte.js'
   import Icon from '../lib/Icon.svelte'
   import RuleWorkspace from '../lib/RuleWorkspace.svelte'
   import RuleRow from '../lib/RuleRow.svelte'
@@ -21,6 +23,8 @@
   let mode = $state('builder')      // 'builder' | 'json'
   let jsonDraft = $state('')
   let draftErr = $state('')
+  let ruleTest = $state(null)
+  const editID = $derived(route.query.get('edit'))
   let facets = $state({ tags: [], correspondents: [], customFields: [], renderedLayouts: [], owners: [] })
   let facetsPromise
   let facetsError = $state('')
@@ -192,11 +196,27 @@
     openEditor(draft, filters)
   }
 
+  // The router reuses this screen for hash changes within the same system.
+  $effect(() => {
+    if (loading) return
+    const id = editID
+    if (id !== null && !readOnly) {
+      const target = items.find(item => item.id > 0 && String(item.id) === id)
+      if (target) untrack(() => openEditor(target))
+    }
+    return () => {
+      clearTest()
+      editing = null
+      deleteRequest = null
+    }
+  })
+
   function closeEditor() {
-    if (saving) return
+    clearTest()
     editing = null
     draftErr = ''
     duplicate = null
+    if (editID !== null) go('#/automations', { replace: true })
   }
 
   function switchMode(m) {
@@ -206,7 +226,9 @@
       catch (ex) { draftErr = ex.message; return }
     } else {
       try {
-        editing = JSON.parse(jsonDraft)
+        const draft = JSON.parse(jsonDraft)
+        draft.id = editing.id
+        editing = draft
         editing.triggers = editing.triggers?.length ? editing.triggers : [newTrigger()]
         editing.actions = editing.actions?.length ? editing.actions : [newAction()]
         visibleFilters = editing.triggers.map(configuredFilters)
@@ -348,16 +370,46 @@
     action.params.tag_ids = (action.params.tag_ids || []).map(Number).filter(tagID => tagID !== Number(id))
   }
 
+  function readDraft() {
+    const body = mode === 'json' ? JSON.parse(jsonDraft) : editing
+    if (!Array.isArray(body?.triggers) || !body.triggers.length) throw new Error(translate("automations.needTrigger"))
+    const triggers = body.triggers.map(trigger => {
+      const normalized = { ...trigger }
+      for (const key of ['type', 'filter_has_tag', 'filter_has_correspondent', 'filter_mailrule']) {
+        const value = normalized[key]
+        if (typeof value === 'string' && Number.isSafeInteger(Number(value))) normalized[key] = Number(value)
+      }
+      return normalized
+    })
+    return { ...body, id: editing.id, triggers }
+  }
+
+  function clearTest() {
+    ruleTest?.controller?.abort()
+    ruleTest = null
+  }
+
+  async function testRule() {
+    ruleTest = { controller: new AbortController() }
+    // A later edit detaches this run, even if the response is already in flight.
+    const run = ruleTest
+    try {
+      run.result = await testAutomation(readDraft().triggers, run.controller.signal)
+    } catch (ex) {
+      run.error = ex.message || translate("automations.testFailed")
+    } finally {
+      run.controller = null
+    }
+  }
+
   async function save() {
     if (saving) return
     draftErr = ''
+    const draft = editing
     let body
-    if (mode === 'json') {
-      try { body = JSON.parse(jsonDraft) }
-      catch (ex) { draftErr = ex.message || translate("automations.notValidJson"); return }
-    } else body = editing
+    try { body = readDraft() }
+    catch (ex) { draftErr = ex.message || translate("automations.notValidJson"); return }
     if (!body.name?.trim()) { draftErr = translate("automations.giveItAName"); return }
-    for (const t of body.triggers || []) for (const k of ['type','filter_has_tag','filter_has_correspondent']) t[k] = Number(t[k]) || 0
     for (const a of body.actions || []) for (const k of Object.keys(a.params || {}))
       if (k.endsWith('_id')) a.params[k] = Number(a.params[k]) || 0
       else if (k === 'tag_ids') a.params[k] = (a.params[k] || []).map(Number)
@@ -365,10 +417,12 @@
     try {
       if (body.id) await patchAutomation(body.id, body)
       else await createAutomation(body)
-      editing = null
+      if (editing !== draft) return
+      closeEditor()
       notify?.(translate("automations.automationSaved"))
       await load()
     } catch (ex) {
+      if (editing !== draft) return
       if (ex.status === 409 && ex.code === 'duplicate_rule' && ex.data?.match) {
         duplicate = ex.data.match
         return
@@ -382,21 +436,21 @@
   let duplicate = $state(null)
   async function enableExistingDuplicate() {
     if (!duplicate) return
+    const draft = editing
+    const openID = duplicate.id
     try {
-      await patchAutomation(duplicate.id, { enabled: true })
-      const openID = duplicate.id
-      duplicate = null
-      editing = null
+      await patchAutomation(openID, { enabled: true })
+      if (editing !== draft) return
+      closeEditor()
       notify?.(translate("automations.enabledExistingAutomation"))
       await load()
       queueMicrotask(() => document.getElementById(`automation-${openID}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
-    } catch (ex) { draftErr = ex.message || translate("automations.couldNotEnableTheExistingAutomation") }
+    } catch (ex) {
+      if (editing === draft) draftErr = ex.message || translate("automations.couldNotEnableTheExistingAutomation")
+    }
   }
-  async function openExistingDuplicate() {
-    if (!duplicate) return
-    const target = items.find(a => a.id === duplicate.id)
-    duplicate = null
-    if (target) openEditor(target)
+  function openExistingDuplicate() {
+    go(`#/automations?edit=${duplicate.id}`, { replace: true })
   }
 
   async function toggle(a) {
@@ -422,7 +476,7 @@
     try {
       await deleteAutomation(automation.id)
       items = items.filter(item => item.id !== automation.id)
-      if (editing?.id === automation.id) editing = null
+      if (editing === automation) closeEditor()
       notify?.(translate("automations.deleted"))
       deleteRequest = null
     } catch (ex) {
@@ -564,7 +618,7 @@
            actionText={readOnly ? (peekID === a.id ? translate("automations.hideJson") : translate("automations.viewJson")) : translate("automations.edit")}
            actionLabel={readOnly ? (peekID === a.id ? translate("automations.hideJson") : translate("automations.viewJson")) : translate("automations.editValue", { id: automationLabel(a) })}
            detailText={readOnly && peekID === a.id ? JSON.stringify(a, null, 2) : ''}
-           onaction={() => readOnly ? (peekID = peekID === a.id ? null : a.id) : openEditor(a)}
+           onaction={() => readOnly ? (peekID = peekID === a.id ? null : a.id) : go(`#/automations?edit=${a.id}`)}
            ondragover={(event) => { if (!readOnly) event.preventDefault() }}
            ondrop={(event) => { if (!readOnly) dropAutomation(event, a.id) }}>
     {#snippet leading()}
@@ -603,7 +657,8 @@
   </RuleRow>
 {/snippet}
 
-<div class="automations-page">
+<div class="automations-page" oninput={clearTest} onchange={clearTest}
+     onclickcapture={event => { if (event.target.closest('button')) clearTest() }}>
   {#if err}<div class="err page-error">{err}</div>{/if}
 
   {#if editing !== null}
@@ -611,7 +666,7 @@
                    title={editing.id ? translate("automations.editAutomation") : translate("automations.newAutomation")}
                    headingId="automation-editor-heading">
       {#snippet actions()}
-        <button class="text-action editor-mode" onclick={() => switchMode(mode === 'builder' ? 'json' : 'builder')}>
+        <button class="text-action editor-mode" disabled={saving} onclick={() => switchMode(mode === 'builder' ? 'json' : 'builder')}>
           {mode === 'builder' ? translate("automations.editAsJson") : translate("automations.backToBuilder")}
         </button>
       {/snippet}
@@ -651,6 +706,9 @@
                  placeholder={translate("automations.nameEGTagUtilityBills")}
                  aria-label={translate("automations.automationName")}
                  bind:value={editing.name} />
+          {#if editing.id && !editing.enabled}
+            <span class="list-order">{translate("automations.disabledReview")}</span>
+          {/if}
         </div>
 
         <RuleSection class="builder-section trigger-section" title={translate("automations.when")} headingId="when-heading">
@@ -940,6 +998,44 @@
         </RuleSection>
       {/if}
 
+      <RuleSection tone="quiet">
+        <div class="test-controls">
+          <button class="btn" type="button" disabled={!!ruleTest?.controller || saving} onclick={testRule}>
+            {ruleTest?.controller ? translate("automations.testing") : translate("automations.testRule")}
+          </button>
+          <span>{translate("automations.testHint")}</span>
+        </div>
+        <div role="status">
+          {#if ruleTest?.error}
+            <div class="err test-summary">{ruleTest.error}</div>
+          {:else if ruleTest?.result}
+            {@const result = ruleTest.result}
+            <div class="test-summary">
+              {#if result.checked}
+                <strong>{translate("automations.testMatches", { matches: result.matches.length, checked: result.checked })}</strong>
+              {:else if !result.untestable}
+                <strong>{translate("automations.testEmpty")}</strong>
+              {/if}
+              {#if result.untestable}
+                <span>{translate("automations.testSkipped", { count: result.untestable })}</span>
+              {/if}
+            </div>
+          {/if}
+        </div>
+        {#if ruleTest?.result?.matches.length}
+          <ul class="test-matches">
+            {#each ruleTest.result.matches as doc (doc.id)}
+              <li>
+                <a href={scopedHash(`#/doc/${doc.id}`)} target="_blank" rel="noopener"
+                   title={translate("automations.opensNewTab")}>
+                  <span>#{doc.id}</span> <bdi>{doc.title}</bdi>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </RuleSection>
+
       {#snippet footer()}
         <div class="footer-note">
           {#if editing.id}
@@ -962,8 +1058,10 @@
                    description={translate("automations.rulesThatTagTitleAndRouteDocuments")}
                    headingId="automations-heading">
       {#snippet actions()}
-        {#if !loading && items.length > 1}<span class="list-order">{translate("automations.runTopToBottom")}</span>{/if}
-        {#if !readOnly}
+        {#if editID !== null}
+          <button class="btn" type="button" onclick={closeEditor}>{translate("automations.backToList")}</button>
+        {:else if !readOnly && !loading}
+          {#if items.length > 1}<span class="list-order">{translate("automations.runTopToBottom")}</span>{/if}
           <button class="btn primary new-automation" onclick={() => openEditor(null)}>
             <Icon name="plus" size={15} /> {translate("automations.newAutomation")}
           </button>
@@ -975,6 +1073,10 @@
           {#each Array(3) as _}
             <div class="loading-row"><span></span><div class="skel"></div></div>
           {/each}
+        </div>
+      {:else if editID !== null}
+        <div class="review-error" role="alert">
+          {readOnly ? translate("automations.reviewAdminOnly") : translate("automations.reviewUnavailable")}
         </div>
       {:else if items.length}
         <div class="automation-list" role="list">
@@ -1011,6 +1113,42 @@
     margin: 0 auto;
   }
   .page-error { margin-bottom: 12px; }
+  .review-error { padding: 18px 20px; }
+  .test-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    color: var(--muted);
+    font-size: .76rem;
+  }
+  .test-controls span { flex: 1 1 260px; }
+  .test-summary {
+    display: grid;
+    gap: 4px;
+    margin-top: 12px;
+    font-size: .8rem;
+    overflow-wrap: anywhere;
+  }
+  .test-matches {
+    max-height: 15rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .test-matches a {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    padding: 9px 2px;
+    border-top: 1px solid var(--line);
+    color: var(--accent);
+    font-size: .8rem;
+    overflow-wrap: anywhere;
+  }
+  .test-matches span { color: var(--muted); font-variant-numeric: tabular-nums; }
   .footer-actions {
     display: flex;
     align-items: center;
@@ -1084,6 +1222,10 @@
     font-size: .76rem;
   }
   .builder-name {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
     padding: 16px 20px;
     border-bottom: 1px solid var(--line);
   }

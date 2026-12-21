@@ -46,6 +46,23 @@ commits. Rule failures are fail-soft: Suchi logs the failure, keeps the
 committed edit, and continues with later documents. Once the edit has
 committed, its rules run to completion even if the client disconnects.
 
+## Test a rule
+
+Open a rule in **Automations** or start a new one. Choose **Test rule**
+before saving. For example, filter new documents by sender **HDFC Bank**
+and text `statement period`. If the results include reminders, open one in
+a new tab, refine the phrase and test again.
+
+Suchi checks up to 100 of the newest visible documents. It uses their
+current titles, text, primary senders and tags, excluding classifier review
+markers. It counts each match once.
+It skips intake triggers and filters that need an original filename, path
+or email. A skipped trigger doesn't mean there were no matches.
+
+Testing doesn't save, change documents, run actions or ask the classifier.
+It can't tell you which rules ran in the past. You can also
+[test and draft a rule from an MCP client](/guides/mcp-connect#draft-an-automation).
+
 ## Actions
 
 The visual builder exposes title, tag, correspondent, filing category,
@@ -54,9 +71,6 @@ owners, and custom fields use named pickers; the value editor follows the
 selected custom field's declared type. The API continues to persist their IDs.
 A layout that uses the archive serial number fails atomically for a document
 without one.
-
-The screen lists every rule in run order. The JSON view remains available for
-inspecting the complete automation.
 
 The server exposes the current builder vocabulary and parameter schemas at
 `GET /api/automations/schema`. Actions run in order inside one transaction;
@@ -352,10 +366,10 @@ import and export cover the filing tree only; rules move with a
 ## API
 
 Automations use `/api/automations/`; updates replace supplied trigger and
-action arrays wholesale. Writes require administrator access. A token with
-`automations:draft` can list rules and create disabled ones. Review the
-triggers, actions and run order in **Automations** before enabling a rule.
-Tokens cannot edit, enable or delete it. See [API](/api).
+action arrays wholesale. Writes require administrator access. An administrator's
+`automations:draft` token can inspect rules and save disabled ones. Testing
+also requires `documents:read`. Only a signed-in administrator can edit,
+enable or delete rules. See [API](/api#automations-surface-apiautomations).
 
 Every successful metadata mutation is audited. Failures include the document
 and action kind in structured logs without document content.

@@ -29,6 +29,7 @@
   const documentAccess = ['documents:read', 'documents:read,documents:write']
   const accessOptions = $derived(session.user?.role === 'admin' ? [...documentAccess, 'automations:draft'] : documentAccess)
   let tokenAccess = $state(documentAccess[0])
+  let allowDocumentReads = $state(false)
   let minted = $state('')   // freshly created secret, shown once
   let minting = $state(false)
   let mintedInput = $state()
@@ -247,10 +248,13 @@
     }
     minting = true
     try {
-      const res = await createToken({ name, scopes: tokenAccess })
+      const scopes = tokenAccess === 'automations:draft' && allowDocumentReads
+        ? 'automations:draft,documents:read' : tokenAccess
+      const res = await createToken({ name, scopes })
       if (disposed) return
       minted = res.token
       newName = ''
+      allowDocumentReads = false
       notify?.(translate("accountSettings.tokenCreatedCopyItNowItIsShown"))
       load()
     } catch (ex) { notify?.(ex.message || translate("accountSettings.couldNotCreateAToken")) }
@@ -326,6 +330,7 @@
   function tokenAccessLabel(scopes) {
     const values = (scopes || '').split(',').map(value => value.trim()).filter(Boolean).sort()
     if (values.length === 1 && values[0] === 'automations:draft') return translate("accountSettings.automationDrafts")
+    if (values.length === 2 && values[0] === 'automations:draft' && values[1] === 'documents:read') return translate("accountSettings.automationDraftsRead")
     if (values.length === 1 && values[0] === 'documents:read') return translate("accountSettings.readOnly")
     if (values.length === 2 && values[0] === 'documents:read' && values[1] === 'documents:write') return translate("accountSettings.readWrite")
     return translate("accountSettings.custom")
@@ -520,13 +525,19 @@
         <span class="seg token-access" aria-label={translate("accountSettings.tokenAccess")}>
           {#each accessOptions as scopes}
             <button type="button" disabled={minting} class:on={tokenAccess === scopes} aria-pressed={tokenAccess === scopes}
-                    onclick={() => tokenAccess = scopes}>{tokenAccessLabel(scopes)}</button>
+                    onclick={() => { tokenAccess = scopes; allowDocumentReads = false }}>{tokenAccessLabel(scopes)}</button>
           {/each}
         </span>
       </div>
       <button class="btn primary token-create" disabled={minting}><Icon name="plus" size={13} /> {translate("accountSettings.createToken")}</button>
       {#if tokenAccess === 'automations:draft'}
-        <p class="token-hint">{translate("accountSettings.automationDraftsHint")}</p>
+        <div class="token-hint">
+          {translate("accountSettings.automationDraftsHint")}
+          <label>
+            <input type="checkbox" bind:checked={allowDocumentReads} disabled={minting} />
+            {translate("accountSettings.automationDocumentAccess")}
+          </label>
+        </div>
       {/if}
     </form>
     {@render tokenRows(apiTokens, translate("accountSettings.noApiTokens"), false)}
@@ -673,7 +684,8 @@
   .field-label { font-size: .78rem; font-weight: 600; color: var(--muted); }
   .token-access { min-height: 37px; flex-wrap: wrap; }
   .token-access button { flex: 1 0 auto; white-space: nowrap; }
-  .token-hint { grid-column: 1 / -1; margin: 0; font-size: .84rem; color: var(--muted); }
+  .token-hint { grid-column: 1 / -1; font-size: .84rem; color: var(--muted); }
+  .token-hint label { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--fg); }
   .token-create { white-space:nowrap }
   .settings-list { border-top:0 }
   .token-row { display:flex; align-items:center; gap:12px; min-width:0; padding:12px var(--pad); border-bottom:1px solid var(--line) }
