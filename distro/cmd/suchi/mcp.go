@@ -13,19 +13,19 @@
 //
 // Auth (both transports):
 //   SUCHI_URL   base URL of the suchi API (e.g. https://suchi.local:8000)
-//   SUCHI_TOKEN scoped API token (from `POST /api/token/`)
+//   SUCHI_TOKEN scoped API token (from `POST /api/tokens/`)
 //
 // The token is forwarded to suchi as `Authorization: Token <hex>`.
 // Every operation an agent performs runs as whoever owns that token —
-// same permission model as a mobile client. Give the agent its own
-// user account with the scopes it needs; don't hand it your admin
-// token.
+// same permission model as a mobile client. Use a dedicated token with
+// only the scopes needed by that client.
 
 package main
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -144,7 +144,9 @@ type suchiClient struct {
 	token      string
 	http       *http.Client
 	systemCode string
+	canRead    bool
 	canWrite   bool
+	canDraft   bool
 }
 
 const maxMCPResponseBytes = 8 << 20
@@ -233,13 +235,16 @@ func (c *suchiClient) ping(ctx context.Context) error {
 	}
 	var identity struct {
 		SystemCode string   `json:"system_code"`
+		Role       string   `json:"role"`
 		Scopes     []string `json:"scopes"`
 	}
 	if json.Unmarshal(b, &identity) != nil {
 		return errors.New("suchi returned invalid account information")
 	}
 	c.systemCode = identity.SystemCode
+	c.canRead = slices.Contains(identity.Scopes, auth.ScopeDocumentsRead)
 	c.canWrite = slices.Contains(identity.Scopes, auth.ScopeDocumentsWrite)
+	c.canDraft = identity.Role == "admin" && slices.Contains(identity.Scopes, auth.ScopeAutomationsDraft)
 	return nil
 }
 
@@ -277,20 +282,27 @@ func safeErrorCode(code string) bool {
 // input args are declared as a Go struct with `json`/`jsonschema` tags —
 // the SDK derives the JSON schema automatically.
 func registerTools(server *mcp.Server, client *suchiClient) {
-	registerSearch(server, client)
-	registerCompleteQuery(server, client)
-	registerListSavedViews(server, client)
-	registerViewCoverage(server, client)
+	if client.canRead || client.canDraft {
+		registerCompleteQuery(server, client)
+	}
+	if client.canRead {
+		registerSearch(server, client)
+		registerListSavedViews(server, client)
+		registerViewCoverage(server, client)
+		registerGetDocument(server, client)
+		registerListInbox(server, client)
+		registerListCustomFields(server, client)
+	}
 	if client.canWrite {
 		registerCreateSavedView(server, client)
+		registerResolveApprovalTask(server, client)
+		registerCreateShareLink(server, client)
+		registerSetCustomField(server, client)
+		registerClearCustomField(server, client)
 	}
-	registerGetDocument(server, client)
-	registerListInbox(server, client)
-	registerResolveApprovalTask(server, client)
-	registerCreateShareLink(server, client)
-	registerListCustomFields(server, client)
-	registerSetCustomField(server, client)
-	registerClearCustomField(server, client)
+	if client.canDraft {
+		registerAutomations(server, client)
+	}
 }
 
 // --- search_documents ---
@@ -330,7 +342,7 @@ func registerCompleteQuery(server *mcp.Server, client *suchiClient) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "complete_query",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-		Description: "Look up exact filter names without fetching document text. Use the returned query, not a guessed sender or tag. " +
+		Description: "Look up exact filter names and IDs without fetching document text. Use the returned query or ID, not a guessed sender or tag. " +
 			"A suggestion does not imply matching documents exist.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args completeQueryArgs) (*mcp.CallToolResult, any, error) {
 		return textResult(client.do(ctx, "GET", "/api/autocomplete/?q="+url.QueryEscape(args.Query), nil))
@@ -510,6 +522,27 @@ func customFieldValuePath(documentID int64, field string) (string, error) {
 }
 
 // ---------- helpers ----------
+
+// The client, not a tool argument, answers the form. Bind confirmation
+// to the exact proposal so an edited retry cannot reuse the same approval.
+func confirmSave(req *mcp.CallToolRequest, body []byte, message, label string) (*mcp.CallToolResult, error) {
+	caps := req.ClientCapabilities()
+	if caps == nil || caps.Elicitation == nil || (caps.Elicitation.Form == nil && caps.Elicitation.URL != nil) {
+		return nil, errors.New("not saved: this client cannot ask for confirmation; use Suchi instead")
+	}
+	key := fmt.Sprintf("save_%x", sha256.Sum256(body))
+	if len(req.Params.InputResponses) == 0 {
+		schema := fmt.Sprintf(`{"type":"object","properties":{"save":{"type":"boolean","title":%q}},"required":["save"]}`, label)
+		return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{
+			key: &mcp.ElicitParams{Message: message, RequestedSchema: json.RawMessage(schema)},
+		}}, nil
+	}
+	answer, ok := req.Params.InputResponses[key].(*mcp.ElicitResult)
+	if !ok || answer.Action != "accept" || answer.Content["save"] != true {
+		return nil, errors.New("not saved; do not ask again unless requested by the user")
+	}
+	return nil, nil
+}
 
 // textResult wraps a JSON byte-slice response into a CallToolResult
 // with a single text content block. Errors get surfaced verbatim.

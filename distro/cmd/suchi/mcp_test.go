@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/johnnybravo-xyz/suchi/core/automations"
 )
 
 type failingMCPTransport struct{}
@@ -204,7 +206,7 @@ func connectMCPTestSession(t *testing.T, opts *mcp.ClientOptions, handler http.H
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "suchi-test", Version: "test"}, nil)
 	target := newSuchiClient(api.URL, "token")
-	target.canWrite = true
+	target.canRead, target.canWrite, target.canDraft = true, true, true
 	target.systemCode = "S02"
 	registerTools(server, target)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
@@ -366,6 +368,61 @@ func TestMCPViewNeedsConfirmation(t *testing.T) {
 				t.Fatalf("wrong filing system in link: %s", link.URL)
 			}
 		})
+	}
+}
+
+func TestMCPAutomationDraft(t *testing.T) {
+	const rule = `{"id":12,"name":"Bank statements","enabled":false}`
+	var accept bool
+	opts := &mcp.ClientOptions{
+		ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			for _, field := range []string{"disabled", "Bank statements", "filter_has_correspondent", "42", "assign_tags", "tag_ids", "73"} {
+				if !strings.Contains(req.Params.Message, field) {
+					t.Errorf("confirmation omitted %q: %s", field, req.Params.Message)
+				}
+			}
+			if !accept {
+				return &mcp.ElicitResult{Action: "decline"}, nil
+			}
+			return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"save": true}}, nil
+		},
+	}
+	session, requests := connectMCPTestSession(t, opts, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == "GET" {
+			_, _ = io.WriteString(w, `{"count":1,"results":[`+rule+`]}`)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, rule)
+	})
+	params := &mcp.CallToolParams{
+		Name: "create_automation", Arguments: map[string]any{
+			"name":     "Bank statements",
+			"triggers": []any{map[string]any{"type": 2, "filter_has_correspondent": 42}},
+			"actions":  []any{map[string]any{"type": "assign_tags", "params": map[string]any{"tag_ids": []int{73}}}},
+		},
+	}
+	result, err := session.CallTool(t.Context(), params)
+	if err != nil || !result.IsError || len(*requests) != 0 {
+		t.Fatalf("declined draft reached Suchi: %+v, %v", result, err)
+	}
+	accept = true
+	result, err = session.CallTool(t.Context(), params)
+	if err != nil || result.IsError || mcpResultText(t, result) != rule || len(*requests) != 1 {
+		t.Fatalf("save: %+v, %v", result, err)
+	}
+	post := (*requests)[0]
+	saved := automations.Automation{Enabled: true}
+	if post.method != "POST" || post.path != "/api/automations/" || json.Unmarshal([]byte(post.body), &saved) != nil ||
+		saved.Enabled || len(saved.Triggers) != 1 || saved.Triggers[0].FilterCorrID != 42 ||
+		len(saved.Actions) != 1 || saved.Actions[0].Kind != "assign_tags" || !strings.Contains(post.body, "73") {
+		t.Fatalf("unexpected draft: %+v", post)
+	}
+	result, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_automations"})
+	if err != nil || result.IsError || !strings.Contains(mcpResultText(t, result), rule) ||
+		len(*requests) != 2 || (*requests)[1].path != "/api/automations/" || (*requests)[1].method != "GET" {
+		t.Fatalf("list: %+v, %v", result, err)
 	}
 }
 

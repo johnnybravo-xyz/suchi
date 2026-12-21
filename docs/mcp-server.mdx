@@ -29,8 +29,9 @@ Removing membership revokes the credential and re-adding it does not revive it.
 ```
 
 Docker images also provide `suchi-mcp` as a symlink to the same binary. Use a
-dedicated user and the minimum token scopes the client needs, not an
-administrator token.
+dedicated member account for document work. For rule drafting, use a
+separate administrator-issued **Automation drafts** token. Suchi advertises
+tools based on the token's scopes and the owner's role at startup.
 
 `--url` and `--token` override `SUCHI_URL` and `SUCHI_TOKEN`.
 
@@ -85,7 +86,8 @@ applied. Confidential and Restricted results have empty snippets. Requires
 Pass `query` ending in a partial filter such as `sender:HDF` or `tag:Bank`.
 `GET /api/autocomplete/` suggests names and completed queries in the bound
 filing system without fetching document text. A suggestion is not evidence
-that a matching document exists. Requires `documents:read`.
+that a matching document exists. Requires `documents:read` or an
+administrator's `automations:draft` grant.
 
 ### `list_saved_views`
 
@@ -143,6 +145,34 @@ agents or clients you don't trust to ask.
 The View is private to the token owner. Suchi returns its `id` and, for
 monthly Views, a signed-in `url`, not a public share link. Reuse an existing
 View on a name conflict rather than inventing a new name.
+
+### `list_automations`
+
+Lists enabled and disabled rules in run order, including their filters,
+questions and actions. Check for an existing rule before drafting another.
+Rule text is visible to the connected client. Both automation tools require
+`automations:draft` and an administrator account.
+
+### `create_automation`
+
+Save a disabled rule only when the user asks. Use `complete_query` to find
+IDs for `sender:`, `tag:` and `jd:`. For example, if the sender is `42` and
+the statement tag is `73`:
+
+```json
+{
+  "name": "Bank statements",
+  "triggers": [{ "type": 2, "filter_has_correspondent": 42, "filter_content_matching": "statement" }],
+  "actions": [{ "type": "assign_tags", "params": { "tag_ids": [73] } }]
+}
+```
+
+Use the [Automations](/automations) trigger codes and action parameters. Optional
+`order` sets the rule's position; actions run in array order. An optional
+`ask` attaches a classifier question. The client must show the proposal and
+confirm **Save disabled automation**. No confirmation means no save.
+Review and enable the rule in **Automations**. The token cannot activate,
+edit or delete rules, even outside MCP.
 
 ### `get_document`
 

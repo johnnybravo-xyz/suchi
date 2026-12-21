@@ -6,6 +6,10 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- MCP clients can list automations and, after confirmation, save a disabled
+  rule. Administrators can choose **Automation drafts** when creating a token
+  to grant this access without sharing documents. Review and enable the rule
+  in **Automations**.
 - In **Documents**, choose **Small**, **Medium** or **Large** beside **Grid**
   to change the thumbnail size. Your browser remembers the choice.
 - Click a thumbnail or press **Space** in Documents or Inbox to preview a

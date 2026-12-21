@@ -285,8 +285,9 @@ The binary also responds to `suchi-mcp` when invoked via symlink — the
 argv[0] dispatcher rewrites the command so `command: "suchi-mcp"` in a
 Claude Desktop config stays clean.
 
-Uses a scoped API token, not an admin token. Every MCP call is attributed to that
-token's owner and stays within its bound filing system; there is no MCP system flag.
+Use a dedicated scoped token. For automation drafts, an administrator can
+issue `automations:draft` without document access. Every MCP call runs as
+the token's owner in its bound filing system; there is no MCP system flag.
 
 ## `suchi demo [flags]`
 

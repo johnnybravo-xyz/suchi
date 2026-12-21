@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -103,10 +102,6 @@ func registerCreateSavedView(server *mcp.Server, client *suchiClient) {
 		if args.Name == "" || args.Query == "" {
 			return nil, nil, errors.New("a name and a nonempty search query are required")
 		}
-		caps := req.ClientCapabilities()
-		if caps == nil || caps.Elicitation == nil || (caps.Elicitation.Form == nil && caps.Elicitation.URL != nil) {
-			return nil, nil, errors.New("not saved: this client cannot ask for confirmation; use Views in Suchi")
-		}
 		filters := map[string]any{"q": args.Query}
 		if args.Coverage != nil {
 			filters["coverage"] = args.Coverage
@@ -114,24 +109,12 @@ func registerCreateSavedView(server *mcp.Server, client *suchiClient) {
 		filterJSON, _ := json.Marshal(filters)
 		body, _ := json.Marshal(map[string]string{"name": args.Name, "filter_json": string(filterJSON), "display": "list"})
 
-		// The client, not a tool argument, answers the form. Bind its answer to
-		// the exact proposal so an edited retry cannot reuse the same approval.
-		key := fmt.Sprintf("save_%x", sha256.Sum256(body))
-		if len(req.Params.InputResponses) == 0 {
-			message := fmt.Sprintf("Save a private View named %q in Suchi?\nSearch: %q", args.Name, args.Query)
-			if c := args.Coverage; c != nil {
-				message += fmt.Sprintf("\nMonthly coverage: %q through %q (date: %q)", c.From, c.To, c.Basis)
-			}
-			return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{
-				key: &mcp.ElicitParams{
-					Message:         message,
-					RequestedSchema: json.RawMessage(`{"type":"object","properties":{"save":{"type":"boolean","title":"Save this View"}},"required":["save"]}`),
-				},
-			}}, nil, nil
+		message := fmt.Sprintf("Save a private View named %q in Suchi?\nSearch: %q", args.Name, args.Query)
+		if c := args.Coverage; c != nil {
+			message += fmt.Sprintf("\nMonthly coverage: %q through %q (date: %q)", c.From, c.To, c.Basis)
 		}
-		answer, ok := req.Params.InputResponses[key].(*mcp.ElicitResult)
-		if !ok || answer.Action != "accept" || answer.Content["save"] != true {
-			return nil, nil, errors.New("view not saved; do not ask again unless requested by the user")
+		if result, err := confirmSave(req, body, message, "Save this View"); result != nil || err != nil {
+			return result, nil, err
 		}
 		b, err := client.do(ctx, "POST", "/api/saved_views/", bytes.NewReader(body))
 		if err != nil || args.Coverage == nil {

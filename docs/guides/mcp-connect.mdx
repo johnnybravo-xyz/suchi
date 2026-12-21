@@ -20,7 +20,9 @@ apply; a scope alone does not grant access, and membership removal revokes crede
 
 - A running suchi instance you can reach at some URL. Local dev
   (`http://127.0.0.1:8000`) works.
-- A scoped API token. **Do NOT use an admin token.** Generate one via:
+- A scoped API token. Use a dedicated member account for document work.
+  To [draft automations](#draft-an-automation), use a separate token instead.
+  For example, to grant document reads:
 
   ```bash
   # Copy the suchi_session cookie value from an authenticated browser session.
@@ -28,11 +30,11 @@ apply; a scope alone does not grant access, and membership removal revokes crede
   curl -sS -X POST 'http://127.0.0.1:8000/api/tokens/?system=S02' \
     -H "Content-Type: application/json" \
     -H "Cookie: suchi_session=$SUCHI_SESSION" \
-    -d '{"name":"mcp-desktop","scopes":"documents:read,documents:write"}'
+    -d '{"name":"mcp-desktop","scopes":"documents:read"}'
   # → {"token":"...", "name":"mcp-desktop", "scopes":"..."}
   ```
 
-  Or exchange email and password directly:
+  Or, for **read and write** access, exchange email and password directly:
 
   ```bash
   curl -sS -X POST 'http://127.0.0.1:8000/api/token/?system=S02' \
@@ -169,10 +171,24 @@ the filters and dates in the client's confirmation form. Without form support
 or a positive answer, nothing is saved. Use a read-only token if your client
 auto-answers forms. See [View tools](/mcp-server#get_view_coverage).
 
+## Draft an automation
+
+As an administrator, open **Settings → API tokens**, name the connection
+and select **Automation drafts**. Use this token for a separate MCP connection.
+It can look up metadata and read existing rules, but can't read documents.
+
+> Draft an automation to tag new statements from HDFC Bank as Bank statement.
+> Check for an existing rule first.
+
+Check the sender, filters and actions in the confirmation form. Accepting
+saves a disabled rule. Open **Automations** in Suchi to review, edit and
+enable it. If your client can't show the form, create the rule there instead.
+
 ## Verifying the connection
 
-Ask the MCP client to call `list_inbox` or `search_documents` and inspect its returned
-result in the token's bound system. Client startup behavior varies; do not rely on
+Ask the MCP client to call `list_inbox` for a document connection or
+`list_automations` for drafts. Check the results in the token's bound system.
+Client startup behavior varies; do not rely on
 an automatic first tool call. Suchi's access logs (`journalctl -u suchi` or
 `docker logs -f suchi`) can help correlate route, status and request ID. Query text,
 credentials and document evidence are not diagnostic log fields.

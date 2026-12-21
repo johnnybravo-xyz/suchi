@@ -126,10 +126,11 @@ configured destinations, never a mandatory Suchi-operated service. MCP calls
 its configured Suchi origin without redirects, accepts bounded valid JSON and
 excludes queries, response bodies and transport diagnostics from tool errors.
 It uses ordinary scoped HTTP/object authorization.
-The [MCP View tools](/mcp-server) use read-only queries for one-time checks.
-`distro/cmd/suchi/mcp_views.go` requests form confirmation from the MCP
-client before posting a private View. The client mediates user consent;
-the API still enforces write scope. Verify with
+`suchi mcp` selects [tools](/mcp-server) at startup from the role and scopes
+returned by `/api/whoami`. One-time checks use read-only queries. Saving a
+private View or a disabled automation requires client form confirmation
+bound to the proposed request body. The client mediates consent; the API
+enforces scope, role and the ban on token activation independently. Verify with
 `go test ./distro/cmd/suchi -run MCP`.
 
 `core/sandbox` bounds subprocess duration/output, sets explicit environment/temp

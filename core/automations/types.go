@@ -88,7 +88,7 @@ type Automation struct {
 // honest — omitempty on *bool omits the field when nil rather than
 // serialising it as false.
 type Trigger struct {
-	ID                       int64       `json:"id"`
+	ID                       int64       `json:"id,omitempty"`
 	Type                     TriggerType `json:"-"`
 	TypeCode                 int         `json:"type"` // JSON emits integer for wire compat
 	FilterPath               string      `json:"filter_path,omitempty"`
