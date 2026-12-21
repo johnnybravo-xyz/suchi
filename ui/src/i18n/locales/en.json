@@ -6,6 +6,8 @@
   "accountSettings.anythingUsingThisTokenWillLoseAccessImmediately": "Anything using this token will lose access immediately.",
   "accountSettings.apiTokens": "API tokens",
   "accountSettings.authorizationTokenToken": "Authorization: Token <token>",
+  "accountSettings.automationDrafts": "Automation drafts",
+  "accountSettings.automationDraftsHint": "List rules and save disabled ones without access to documents. Review and enable them in Automations.",
   "accountSettings.avatarUpdated": "Avatar updated",
   "accountSettings.changeEmail": "Change email",
   "accountSettings.changePhoto": "Change photo",

@@ -26,7 +26,9 @@
   let watchedErr = $state('')
   let err = $state('')
   let newName = $state('')
-  let tokenAccess = $state('read')
+  const documentAccess = ['documents:read', 'documents:read,documents:write']
+  const accessOptions = $derived(session.user?.role === 'admin' ? [...documentAccess, 'automations:draft'] : documentAccess)
+  let tokenAccess = $state(documentAccess[0])
   let minted = $state('')   // freshly created secret, shown once
   let minting = $state(false)
   let mintedInput = $state()
@@ -245,10 +247,7 @@
     }
     minting = true
     try {
-      const scopes = tokenAccess === 'write'
-        ? 'documents:read,documents:write'
-        : 'documents:read'
-      const res = await createToken({ name, scopes })
+      const res = await createToken({ name, scopes: tokenAccess })
       if (disposed) return
       minted = res.token
       newName = ''
@@ -326,6 +325,7 @@
 
   function tokenAccessLabel(scopes) {
     const values = (scopes || '').split(',').map(value => value.trim()).filter(Boolean).sort()
+    if (values.length === 1 && values[0] === 'automations:draft') return translate("accountSettings.automationDrafts")
     if (values.length === 1 && values[0] === 'documents:read') return translate("accountSettings.readOnly")
     if (values.length === 2 && values[0] === 'documents:read' && values[1] === 'documents:write') return translate("accountSettings.readWrite")
     return translate("accountSettings.custom")
@@ -518,13 +518,16 @@
       <div class="field">
         <span class="field-label">{translate("accountSettings.access")}</span>
         <span class="seg token-access" aria-label={translate("accountSettings.tokenAccess")}>
-          <button type="button" disabled={minting} class:on={tokenAccess === 'read'} aria-pressed={tokenAccess === 'read'}
-                  onclick={() => tokenAccess = 'read'}>{translate("accountSettings.readOnly")}</button>
-          <button type="button" disabled={minting} class:on={tokenAccess === 'write'} aria-pressed={tokenAccess === 'write'}
-                  onclick={() => tokenAccess = 'write'}>{translate("accountSettings.readWrite")}</button>
+          {#each accessOptions as scopes}
+            <button type="button" disabled={minting} class:on={tokenAccess === scopes} aria-pressed={tokenAccess === scopes}
+                    onclick={() => tokenAccess = scopes}>{tokenAccessLabel(scopes)}</button>
+          {/each}
         </span>
       </div>
       <button class="btn primary token-create" disabled={minting}><Icon name="plus" size={13} /> {translate("accountSettings.createToken")}</button>
+      {#if tokenAccess === 'automations:draft'}
+        <p class="token-hint">{translate("accountSettings.automationDraftsHint")}</p>
+      {/if}
     </form>
     {@render tokenRows(apiTokens, translate("accountSettings.noApiTokens"), false)}
   </section>
@@ -668,8 +671,9 @@
   }
   .token-form .field { margin: 0; }
   .field-label { font-size: .78rem; font-weight: 600; color: var(--muted); }
-  .token-access { min-height: 37px; }
-  .token-access button { flex: 1; white-space: nowrap; }
+  .token-access { min-height: 37px; flex-wrap: wrap; }
+  .token-access button { flex: 1 0 auto; white-space: nowrap; }
+  .token-hint { grid-column: 1 / -1; margin: 0; font-size: .84rem; color: var(--muted); }
   .token-create { white-space:nowrap }
   .settings-list { border-top:0 }
   .token-row { display:flex; align-items:center; gap:12px; min-width:0; padding:12px var(--pad); border-bottom:1px solid var(--line) }

@@ -6279,6 +6279,25 @@ for (const demoSession of ['anon', 'scratch']) {
   })
 }
 
+test('admin automation drafts do not grant document access', async ({ page }) => {
+  await mockAPI(page, { userRole: 'admin' })
+  await page.goto('/#/settings')
+  await page.getByLabel('Token name').fill('Rule assistant')
+  await page.getByRole('button', { name: 'Automation drafts' }).click()
+  await expect(page.getByText(/Review and enable them in Automations/)).toBeVisible()
+  const created = page.waitForRequest(request =>
+    request.method() === 'POST' && new URL(request.url()).pathname === '/api/tokens/')
+  await page.getByRole('button', { name: 'Create token' }).click()
+  expect((await created).postDataJSON()).toEqual({ name: 'Rule assistant', scopes: 'automations:draft' })
+})
+
+test('members cannot delegate automation drafts', async ({ page }) => {
+  await mockAPI(page, { userRole: 'member' })
+  await page.goto('/#/settings')
+  await expect(page.getByLabel('Token name')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Automation drafts' })).toHaveCount(0)
+})
+
 test('names scoped tokens and edits account vault labels', async ({ page }) => {
   await mockAPI(page)
   await page.goto('/#/settings')

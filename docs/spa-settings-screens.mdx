@@ -288,6 +288,11 @@ navigation, account change or system switch. When the original session remains
 available, unused and late-created codes are cancelled against their captured
 system. Generation and clipboard writes check the original account and system;
 late responses never display in another cabinet's prompt.
+
+The token form defaults to document reads. For administrators, **Automation
+drafts** sends only `automations:draft`, not the document scopes. The server
+rechecks the administrator role at issuance and use.
+
 `AccountSettings.svelte` owns one active-token list and renders the current
 account's `mobile_pairing` credentials in Mobile app through a shared row snippet;
 manual and legacy credentials remain in API tokens. Token reads refresh every
