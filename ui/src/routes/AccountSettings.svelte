@@ -2,7 +2,7 @@
 <script>
   import { t as translate } from '../lib/i18n.svelte.js'
   import { availableLocales, displayLanguage } from '../lib/locale-options.js'
-  import { scopedHash as filingHref } from '../lib/systems.svelte.js'
+  import { systems, scopedHash as filingHref } from '../lib/systems.svelte.js'
   import { route, go } from '../lib/router.svelte.js'
   import { onDestroy, tick, untrack } from 'svelte'
   import { listTokens, createToken, deleteToken, listWatchedFolders, patchMe, uploadAvatar,
@@ -30,7 +30,16 @@
   const accessOptions = $derived(session.user?.role === 'admin' ? [...documentAccess, 'automations:draft'] : documentAccess)
   let tokenAccess = $state(documentAccess[0])
   let allowDocumentReads = $state(false)
-  let minted = $state('')   // freshly created secret, shown once
+  const requestedScopes = $derived(tokenAccess === 'automations:draft' && allowDocumentReads
+    ? 'automations:draft,documents:read' : tokenAccess)
+  let assistant = $state(false)
+  let assistantButton = $state()
+  let nameInput = $state()
+  let copyButton = $state()
+  let minted = $state.raw(null) // one-time token or client configuration, never both
+  let copyStatus = $state('')
+  const assistantScopes = $derived(minted?.scopes ?? requestedScopes)
+  const filingSystem = $derived(systems.results.find(item => item.code === systems.code))
   let minting = $state(false)
   let mintedInput = $state()
   let pairingOpen = $state(false)
@@ -159,6 +168,7 @@
     const user = session.user
     const available = accountToolsAvailable
     tokens = []
+    resetTokenForm()
     watched = { server: [], devices: [] }
     err = ''
     watchedErr = ''
@@ -180,6 +190,7 @@
 
   onDestroy(() => {
     disposed = true
+    minted = null
     loadGeneration++
     loadController?.abort()
   })
@@ -238,6 +249,33 @@
     destructiveRequest = { kind: 'vault', item: entry, user: session.user }
   }
 
+  function resetTokenForm(connect = false) {
+    assistant = connect
+    minted = null
+    copyStatus = ''
+    tokenAccess = documentAccess[0]
+    allowDocumentReads = false
+    newName = connect ? translate('accountSettings.aiAssistant') : ''
+  }
+
+  async function toggleAssistant() {
+    resetTokenForm(!assistant)
+    await tick()
+    if (assistant) {
+      nameInput.focus()
+      nameInput.select()
+    } else assistantButton.focus()
+  }
+
+  function assistantConfig(token, scopes) {
+    const server = scopes.includes('automations:draft') ? 'suchi-rules' : 'suchi'
+    return JSON.stringify({
+      mcpServers: {
+        [server]: { command: 'suchi', args: ['mcp'], env: { SUCHI_URL: location.origin, SUCHI_TOKEN: token } },
+      },
+    }, null, 2)
+  }
+
   async function mint(e) {
     e.preventDefault()
     if (minting) return
@@ -246,27 +284,37 @@
       notify?.(translate("accountSettings.giveTheTokenAName"))
       return
     }
+    const user = session.user
     minting = true
     try {
-      const scopes = tokenAccess === 'automations:draft' && allowDocumentReads
-        ? 'automations:draft,documents:read' : tokenAccess
-      const res = await createToken({ name, scopes })
-      if (disposed) return
-      minted = res.token
+      const { id, token, scopes } = await createToken({ name, scopes: requestedScopes })
+      if (disposed || session.user !== user) return
+      minted = { id, scopes, value: assistant ? assistantConfig(token, scopes) : token }
       newName = ''
       allowDocumentReads = false
-      notify?.(translate("accountSettings.tokenCreatedCopyItNowItIsShown"))
-      load()
-    } catch (ex) { notify?.(ex.message || translate("accountSettings.couldNotCreateAToken")) }
+      void load()
+      if (assistant) {
+        await tick()
+        copyButton?.focus()
+      } else notify?.(translate("accountSettings.tokenCreatedCopyItNowItIsShown"))
+    } catch (ex) {
+      if (!disposed && session.user === user && ex.name !== 'AbortError') {
+        notify?.(ex.message || translate("accountSettings.couldNotCreateAToken"))
+      }
+    }
     finally { minting = false }
   }
 
   async function copyToken() {
     const token = minted
-    const copied = await copyText(token)
+    const copied = await copyText(token.value)
     if (disposed || minted !== token) return
-    if (!copied) mintedInput.select()
-    notify?.(translate(copied ? 'accountSettings.tokenCopied' : 'twoFactorSettings.couldNotCopy'))
+    if (!copied) {
+      mintedInput.focus()
+      mintedInput.select()
+    }
+    if (assistant) copyStatus = translate(copied ? 'accountSettings.configCopied' : 'accountSettings.configManualCopy')
+    else notify?.(translate(copied ? 'accountSettings.tokenCopied' : 'twoFactorSettings.couldNotCopy'))
   }
 
   function revoke(token) {
@@ -311,6 +359,7 @@
         await deleteToken(request.item.id)
         if (disposed || session.user !== request.user) return
         tokens = tokens.filter(token => token.id !== request.item.id)
+        if (minted?.id === request.item.id) resetTokenForm()
         notify?.(isOwnMobileToken(request.item) ? translate("accountSettings.mobileAppDisconnected") : translate("accountSettings.tokenRevoked"))
         void load()
       }
@@ -363,7 +412,7 @@
           <span class="pill" title={t.scopes}>{tokenAccessLabel(t.scopes)}</span>
           <span class="row-date">
             <span>{connected ? translate("accountSettings.connected") : translate("accountSettings.created")} {t.created_at ? fmtDate(t.created_at) : '—'}</span>
-            {#if connected}<span>{t.last_used_at ? translate("accountSettings.lastUsed") + fmtDate(t.last_used_at) : translate("accountSettings.notUsedYet")}</span>{/if}
+            <span>{t.last_used_at ? translate("accountSettings.lastUsed") + fmtDate(t.last_used_at) : translate("accountSettings.notUsedYet")}</span>
           </span>
           <button class="act-quiet" disabled={revoking.includes(t.id) || destructiveBusy || !!destructiveRequest} onclick={() => revoke(t)}>{translate("accountSettings.revoke")}</button>
         </div>
@@ -499,47 +548,89 @@
         <h2 id="tokens-heading">{translate("accountSettings.apiTokens")}</h2>
         <p>{translate("accountSettings.namedAccessForMobileAppsScriptsAnd")} <code>{translate("accountSettings.suchiMcp")}</code>.</p>
       </div>
-      <div class="auth-syntax">
-        <span>{translate("accountSettings.requestHeader")}</span>
-        <code>{translate("accountSettings.authorizationTokenToken")}</code>
-      </div>
+      {#if !assistant}
+        <div class="auth-syntax">
+          <span>{translate("accountSettings.requestHeader")}</span>
+          <code>{translate("accountSettings.authorizationTokenToken")}</code>
+        </div>
+      {/if}
+      <button class="btn sm" type="button" bind:this={assistantButton} disabled={minting}
+              onclick={toggleAssistant}>
+        {assistant ? translate(minted ? 'common.done' : 'common.cancel') : translate('accountSettings.connectAssistant')}
+      </button>
     </div>
     {#if err}<div class="err">{err}</div>{/if}
-    {#if minted}
+    {#if assistant}
+      <div class="assistant-setup">
+        <div class="assistant-summary">
+          <strong>{translate('accountSettings.connectAssistant')}</strong>
+          <a href="https://docs.suchi.page/guides/mcp-connect" target="_blank" rel="noopener noreferrer">{translate('accountSettings.assistantGuide')}</a>
+        </div>
+        <p id="assistant-system">{translate('app.filingSystem')}: <strong>{filingSystem?.code ? `${filingSystem.code} · ${filingSystem.name}` : filingSystem?.name || translate('configurationSection.originalArchiveDefault')}</strong></p>
+        <div id="assistant-access" aria-live="polite" aria-atomic="true">
+          <strong>{tokenAccessLabel(assistantScopes)}</strong> <code>{assistantScopes}</code>
+          {#if assistantScopes.includes('documents:read')}
+            <p>{translate('accountSettings.assistantRead')}</p>
+          {/if}
+          {#if assistantScopes.includes('documents:write')}
+            <p>{translate('accountSettings.assistantWrite')}</p>
+          {/if}
+          {#if assistantScopes.includes('automations:draft')}
+            <p>{translate('accountSettings.automationDraftsHint')}</p>
+          {/if}
+        </div>
+        {#if minted}
+          <label id="assistant-warning" for="assistant-config">{translate('accountSettings.configOnce')}</label>
+          <textarea id="assistant-config" class="input mono" rows="7" readonly autocomplete="off" spellcheck="false"
+                    bind:this={mintedInput} value={minted.value}></textarea>
+          <div class="assistant-summary">
+            <button type="button" class="btn primary" aria-describedby="assistant-warning" bind:this={copyButton} onclick={copyToken}>{translate('accountSettings.copyConfig')}</button>
+            <span role="status">{copyStatus}</span>
+          </div>
+          <p>{translate('accountSettings.configPaste')}</p>
+          <p>{translate('accountSettings.claudeDesktop')}: <code>claude_desktop_config.json</code><br />{translate('accountSettings.cursor')}: <code>~/.cursor/mcp.json</code></p>
+        {:else}
+          <p>{translate('accountSettings.assistantInstall')}</p>
+        {/if}
+      </div>
+    {:else if minted}
       <div class="minted-token">
         <label for="minted">{translate("accountSettings.newTokenCopyItNowItIs")}</label>
         <div>
-          <input id="minted" class="input mono" bind:this={mintedInput} readonly value={minted} />
+          <input id="minted" class="input mono" bind:this={mintedInput} readonly autocomplete="off" value={minted.value} />
           <button class="btn sm" type="button" onclick={copyToken}>{translate("accountSettings.copy")}</button>
         </div>
       </div>
     {/if}
-    <form class="token-form" onsubmit={mint}>
-      <div class="field">
-        <label for="token-name">{translate("accountSettings.tokenName")}</label>
-        <input id="token-name" class="input" placeholder={translate("accountSettings.eGPhoneOrArchiveScript")}
-               maxlength="64" required disabled={minting} bind:value={newName} />
-      </div>
-      <div class="field">
-        <span class="field-label">{translate("accountSettings.access")}</span>
-        <span class="seg token-access" aria-label={translate("accountSettings.tokenAccess")}>
-          {#each accessOptions as scopes}
-            <button type="button" disabled={minting} class:on={tokenAccess === scopes} aria-pressed={tokenAccess === scopes}
-                    onclick={() => { tokenAccess = scopes; allowDocumentReads = false }}>{tokenAccessLabel(scopes)}</button>
-          {/each}
-        </span>
-      </div>
-      <button class="btn primary token-create" disabled={minting}><Icon name="plus" size={13} /> {translate("accountSettings.createToken")}</button>
-      {#if tokenAccess === 'automations:draft'}
-        <div class="token-hint">
-          {translate("accountSettings.automationDraftsHint")}
-          <label>
-            <input type="checkbox" bind:checked={allowDocumentReads} disabled={minting} />
-            {translate("accountSettings.automationDocumentAccess")}
-          </label>
+    {#if !assistant || !minted}
+      <form class="token-form" onsubmit={mint}>
+        <div class="field">
+          <label for="token-name">{translate("accountSettings.tokenName")}</label>
+          <input id="token-name" class="input" placeholder={translate("accountSettings.eGPhoneOrArchiveScript")}
+                 aria-describedby={assistant ? 'assistant-system assistant-access' : undefined}
+                 maxlength="64" required disabled={minting} bind:this={nameInput} bind:value={newName} />
         </div>
-      {/if}
-    </form>
+        <div class="field">
+          <span class="field-label">{translate("accountSettings.access")}</span>
+          <span class="seg token-access" role="group" aria-label={translate("accountSettings.tokenAccess")}>
+            {#each accessOptions as scopes}
+              <button type="button" disabled={minting} class:on={tokenAccess === scopes} aria-pressed={tokenAccess === scopes}
+                      onclick={() => { tokenAccess = scopes; allowDocumentReads = false }}>{tokenAccessLabel(scopes)}</button>
+            {/each}
+          </span>
+        </div>
+        {#if tokenAccess === 'automations:draft'}
+          <div class="token-hint">
+            {#if !assistant}{translate("accountSettings.automationDraftsHint")}{/if}
+            <label>
+              <input type="checkbox" bind:checked={allowDocumentReads} disabled={minting} />
+              {translate("accountSettings.automationDocumentAccess")}
+            </label>
+          </div>
+        {/if}
+        <button class="btn primary token-create" disabled={minting}><Icon name="plus" size={13} /> {translate("accountSettings.createToken")}</button>
+      </form>
+    {/if}
     {@render tokenRows(apiTokens, translate("accountSettings.noApiTokens"), false)}
   </section>
 
@@ -667,6 +758,13 @@
   .section-heading > .auth-syntax { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:4px 8px; min-width:0; flex:0 1 auto; margin-left:auto }
   .auth-syntax span { color:var(--muted); font-size:.72rem; font-weight:600 }
   .auth-syntax code { max-width:100%; padding:5px 8px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--surface-2); font-size:.74rem; overflow-wrap:anywhere }
+  .assistant-setup { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding:14px var(--pad); background:var(--surface-2); border-bottom:1px solid var(--line); font-size:.84rem; line-height:1.45; overflow-wrap:anywhere }
+  .assistant-setup p { margin:0 }
+  .assistant-summary { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px }
+  .assistant-setup textarea { width:100%; resize:vertical; font-size:.8rem; white-space:pre-wrap; overflow-wrap:anywhere }
+  @media (pointer:coarse) {
+    .assistant-setup textarea, .token-form input { font-size:16px }
+  }
   .minted-token { margin:14px var(--pad) 0 }
   .minted-token > label { display:block; color:var(--muted); font-size:.78rem; font-weight:600; margin-bottom:5px }
   .minted-token > div { display:flex; gap:8px }
@@ -683,10 +781,10 @@
   .token-form .field { margin: 0; }
   .field-label { font-size: .78rem; font-weight: 600; color: var(--muted); }
   .token-access { min-height: 37px; flex-wrap: wrap; }
-  .token-access button { flex: 1 0 auto; white-space: nowrap; }
+  .token-access button { flex: 1 1 auto; white-space: normal; }
   .token-hint { grid-column: 1 / -1; font-size: .84rem; color: var(--muted); }
   .token-hint label { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--fg); }
-  .token-create { white-space:nowrap }
+  .token-create { grid-column:3; grid-row:1; white-space:nowrap }
   .settings-list { border-top:0 }
   .token-row { display:flex; align-items:center; gap:12px; min-width:0; padding:12px var(--pad); border-bottom:1px solid var(--line) }
   .token-row:last-child, .vault-row:last-child { border-bottom:0 }
@@ -717,7 +815,7 @@
     .settings-section { --pad:16px }
     .profile-fields { grid-template-columns:minmax(0,1fr) }
     .token-form { grid-template-columns: minmax(0, 1fr); }
-    .token-create { width:100%; justify-content:center }
+    .token-create { grid-area:auto; width:100%; justify-content:center }
     .vault-columns { display:none }
     .vault-row { grid-template-columns:auto minmax(0,1fr) auto; grid-template-rows:auto auto auto; gap:5px 10px; align-items:center }
     .vault-row .row-ico { grid-column:1; grid-row:1 }

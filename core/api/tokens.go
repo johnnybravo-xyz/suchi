@@ -108,6 +108,7 @@ func (s *Server) CreateToken(w http.ResponseWriter, r *http.Request) {
 	scopes := strings.Join(scopeList, ",")
 
 	var token string
+	var tokenID int64
 	err := s.DB.WriteTx(r.Context(), func(tx *sql.Tx) error {
 		if err := requireLiveSession(r.Context(), tx, p); err != nil {
 			return err
@@ -119,7 +120,7 @@ func (s *Server) CreateToken(w http.ResponseWriter, r *http.Request) {
 		if seen[auth.ScopeAutomationsDraft] && current.Role != "admin" {
 			return errForbidden
 		}
-		token, err = s.TokenIssuer(r.Context(), tx, p.UserID, systemID, name, scopes, "")
+		token, tokenID, err = s.TokenIssuer(r.Context(), tx, p.UserID, systemID, name, scopes, "")
 		return err
 	})
 	if errors.Is(err, errSessionRevoked) {
@@ -137,12 +138,13 @@ func (s *Server) CreateToken(w http.ResponseWriter, r *http.Request) {
 	audit.Log(r.Context(), s.DB, s.Log, audit.Event{
 		SystemID: systemID,
 		Actor:    p, Action: "api_token.create",
-		ObjectKind: "api_token", ObjectID: 0,
+		ObjectKind: "api_token", ObjectID: tokenID,
 		After:     map[string]any{"name": name, "scopes": scopes},
 		RequestID: logx.RequestID(r.Context()),
 	})
-	// Same wire shape as /api/token/ so API clients can share parsing.
-	s.writeJSON(w, http.StatusCreated, map[string]string{
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, http.StatusCreated, map[string]any{
+		"id":     tokenID,
 		"token":  token,
 		"name":   name,
 		"scopes": scopes,

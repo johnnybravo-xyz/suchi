@@ -44,7 +44,7 @@ curl -sS -X POST http://127.0.0.1:8000/api/tokens/ \
     "name":   "backup-cron",
     "scopes": "documents:read"
   }'
-# → {"token":"aa11bb22…","name":"backup-cron","scopes":"documents:read"}
+# → {"id":42,"token":"aa11bb22…","name":"backup-cron","scopes":"documents:read"}
 ```
 
 **Copy the `token` value now.** It is returned exactly once and

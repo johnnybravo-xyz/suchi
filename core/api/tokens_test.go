@@ -32,6 +32,7 @@ func TestCreateTokenHonorsChunkedScopes(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	var issued struct {
+		ID     int64  `json:"id"`
 		Token  string `json:"token"`
 		Name   string `json:"name"`
 		Scopes string `json:"scopes"`
@@ -47,6 +48,9 @@ func TestCreateTokenHonorsChunkedScopes(t *testing.T) {
 	principal, err := local.Authenticate(req)
 	if err != nil || principal == nil {
 		t.Fatalf("authenticate issued token: %v", err)
+	}
+	if issued.ID == 0 || principal.TokenID != issued.ID || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected a non-cacheable response identifying token %d, got ID %d", principal.TokenID, issued.ID)
 	}
 	if !auth.HasScope(principal, auth.ScopeDocumentsRead) || auth.HasScope(principal, auth.ScopeDocumentsWrite) {
 		t.Fatalf("issued token exceeds requested scope: %v", principal.Scopes)

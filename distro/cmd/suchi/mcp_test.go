@@ -204,21 +204,11 @@ func connectMCPTestSession(t *testing.T, opts *mcp.ClientOptions, handler http.H
 	}))
 	t.Cleanup(api.Close)
 
-	server := mcp.NewServer(&mcp.Implementation{Name: "suchi-test", Version: "test"}, nil)
 	target := newSuchiClient(api.URL, "token")
 	target.canRead, target.canWrite, target.canDraft = true, true, true
 	target.canDates, target.canShare = true, true
 	target.systemCode = "S02"
-	registerTools(server, target)
-	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	ctx := context.Background()
-	serverSession, err := server.Connect(ctx, serverTransport, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = serverSession.Close() })
-	client := mcp.NewClient(&mcp.Implementation{Name: "client", Version: "test"}, opts)
-	session, err := client.Connect(ctx, clientTransport, nil)
+	session, err := localMCPSession(t.Context(), target.mcpServer(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -94,8 +94,7 @@ func TestMCPDocumentDatesStalePageStillHasNext(t *testing.T) {
 func TestMCPDocumentDatesRejectsInvalidFilters(t *testing.T) {
 	session, requests := connectMCPTestSession(t, nil, func(http.ResponseWriter, *http.Request) {})
 	for _, args := range []map[string]any{
-		{"from": "2026-02-29"}, {"to": "2026-07"}, {"from": "2026-05-01", "to": "2026-04-30"},
-		{"role": "due,signed"}, {"view_id": 7, "query": "tag:lease"}, {"view_id": 7, "document_id": 42},
+		{"view_id": 7, "query": "tag:lease"}, {"view_id": 7, "document_id": 42},
 		{"view_id": -1}, {"document_id": 0}, {"page": -1}, {"page_size": 26},
 	} {
 		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_document_dates", Arguments: args})

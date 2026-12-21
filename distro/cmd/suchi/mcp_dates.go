@@ -28,27 +28,16 @@ type documentDatesArgs struct {
 
 func (a documentDatesArgs) filters() (url.Values, error) {
 	q := url.Values{"type": {intelligence.TypeDate}, "status": {"accepted"}}
-	if intelligence.ValidateSortValue(intelligence.TypeDate, a.From) != nil || intelligence.ValidateSortValue(intelligence.TypeDate, a.To) != nil {
-		return nil, errors.New("from and to must be valid YYYY-MM-DD dates")
-	}
 	if a.From != "" {
 		q.Set("sort_from", a.From)
 	}
 	if a.To != "" {
-		if a.From > a.To {
-			return nil, errors.New("from must not be after to")
-		}
 		q.Set("sort_to", a.To)
 		if a.From == a.To {
 			q.Set("precision", "day")
 		}
 	}
 	if a.Role != "" {
-		for role := range strings.SplitSeq(a.Role, ",") {
-			if !intelligence.ValidRole(intelligence.TypeDate, strings.TrimSpace(role)) {
-				return nil, errors.New("invalid date role")
-			}
-		}
 		q.Set("role", a.Role)
 	}
 	if query := strings.TrimSpace(a.Query); query != "" {

@@ -197,11 +197,11 @@ func TestSystemsPairingRollsBackInsertedTokenAndConsumesOnlyOnSuccessfulRetry(t 
 	}
 	// Unlike a failure before issuance, this catches an issuer that independently
 	// commits its INSERT before the pairing owner's transaction rolls back.
-	s.TokenIssuer = func(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, error) {
-		if _, err := local.IssueAPIToken(ctx, tx, userID, systemID, name, scopes, source); err != nil {
-			return "", err
+	s.TokenIssuer = func(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, int64, error) {
+		if _, _, err := local.IssueAPIToken(ctx, tx, userID, systemID, name, scopes, source); err != nil {
+			return "", 0, err
 		}
-		return "", errors.New("failure after native token insertion")
+		return "", 0, errors.New("failure after native token insertion")
 	}
 	w = systemsBoundaryRequest(mux, "POST", "/api/mobile/pairing/exchange", `{"code":"`+pairing.Code+`"}`, nil)
 	if w.Code != 500 {

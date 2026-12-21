@@ -95,6 +95,23 @@ See [Suchi Companion](/companion) for scanning, folder imports and offline acces
 
 ## API tokens
 
+For Claude Desktop or Cursor, select the filing system first, then choose
+**Connect an AI assistant**. Name the connection and check the access shown.
+**Read only** is selected by default. Even with read-only access, the assistant
+and its model can see the contents of every document you can read in that system.
+
+Select **Create token**, then **Copy configuration**. Paste it into
+`claude_desktop_config.json` for Claude Desktop or `~/.cursor/mcp.json` for
+Cursor, not into a chat. If you already have an `mcpServers` section, add just
+the new entry. Choose **Done** to hide the configuration, then restart the
+client. See [Connect an MCP client](/guides/mcp-connect) for installation
+and file locations.
+
+Keep automation drafts on a separate connection. Its configuration uses
+`suchi-rules` so it can sit alongside `suchi` in the same file.
+
+### Other apps and scripts
+
 Choose **Read only** or **Read & write** for document access. Administrators
 can instead choose **Automation drafts** to let an app inspect rules and
 save disabled ones without reading documents.
@@ -106,9 +123,11 @@ every document you can see in this filing system.
 Select **Create token** and copy it now: it won't be shown again. If clipboard
 access is blocked, copy the selected text manually.
 
-Manual connections appear here. Administrators also see other users' tokens
-and paired devices for the current filing system. **Revoke** ends access for
-that token immediately.
+### Review or revoke access
+
+The list shows when each token was last used, including assistant connections.
+Administrators also see other users' tokens and paired devices for the current
+filing system. **Revoke** ends access for that token immediately.
 
 ## Saved decryption passwords
 

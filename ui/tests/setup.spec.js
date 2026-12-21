@@ -1194,7 +1194,7 @@ async function mockAPI(page, options = {}) {
       ],
     }
     else if (path === '/api/tokens/') body = request.method() === 'POST'
-      ? { token: 'new-token-secret', name: 'Readonly tablet', scopes: 'documents:read' }
+      ? { id: 2, token: 'new-token-secret', ...request.postDataJSON() }
       : { results: [{ id: 1, name: 'Archive search', scopes: 'documents:read', created_at: 1780100000 }] }
     else if (path === '/api/tasks/') {
       const taskQuery = new URL(request.url()).searchParams
@@ -6385,6 +6385,117 @@ for (const demoSession of ['anon', 'scratch']) {
   })
 }
 
+test('AI assistant starts read-only and copies a private configuration for the selected system', async ({ page }) => {
+  await mockAPI(page, {
+    userRole: 'member',
+    systems: { introduced: true, default_system_code: 'S01', results: filingCabinets },
+  })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { async writeText(text) { window.copiedConfig = text } },
+    })
+  })
+  await page.goto('/#/settings?system=S02')
+  const tokens = page.getByRole('region', { name: 'API tokens', exact: true })
+  const connect = tokens.getByRole('button', { name: 'Connect an AI assistant' })
+  await tokens.getByRole('button', { name: 'Read & write' }).click()
+  await connect.click()
+  await expect(tokens.getByRole('button', { name: 'Read only' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(tokens.getByRole('button', { name: 'Automation drafts' })).toHaveCount(0)
+  await expect(tokens).toContainText('S02 · Second cabinet')
+  await expect(tokens).toContainText('full contents of every document')
+  await expect(tokens.getByRole('link', { name: 'MCP setup guide' })).toHaveAttribute('href', 'https://docs.suchi.page/guides/mcp-connect')
+  await tokens.getByLabel('Token name').fill('Claude on laptop')
+  const created = page.waitForRequest(request =>
+    request.method() === 'POST' && new URL(request.url()).pathname === '/api/tokens/')
+  await tokens.getByRole('button', { name: 'Create token' }).click()
+  const request = await created
+  expect(new URL(request.url()).searchParams.get('system')).toBe('S02')
+  expect(request.postDataJSON()).toEqual({ name: 'Claude on laptop', scopes: 'documents:read' })
+  const config = tokens.getByLabel(/Copy this configuration now/)
+  await expect(config).toBeVisible()
+  await expect(tokens).toContainText('claude_desktop_config.json')
+  await expect(tokens).toContainText('~/.cursor/mcp.json')
+  expect(await page.evaluate(() => window.copiedConfig)).toBeUndefined()
+  await tokens.getByRole('button', { name: 'Copy configuration' }).click()
+  await expect(tokens.getByRole('status')).toHaveText('Configuration copied')
+  const copied = await page.evaluate(() => window.copiedConfig)
+  expect(copied).toBe(await config.inputValue())
+  expect(JSON.parse(copied)).toEqual({
+    mcpServers: { suchi: { command: 'suchi', args: ['mcp'],
+      env: { SUCHI_URL: new URL(page.url()).origin, SUCHI_TOKEN: 'new-token-secret' } } },
+  })
+  expect(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage]))).not.toContain('new-token-secret')
+  await expect(page.locator('.notice').filter({ hasText: 'new-token-secret' })).toHaveCount(0)
+  await tokens.getByRole('button', { name: 'Done' }).click()
+  await expect(connect).toBeFocused()
+  await connect.click()
+  await expect(config).toHaveCount(0)
+  await expect(tokens.getByRole('button', { name: 'Create token' })).toBeVisible()
+})
+
+test('revoking an older AI assistant with the same name keeps the new configuration available', async ({ page }) => {
+  await mockAPI(page)
+  const rows = [{ id: 1, user_id: 1, name: 'Repeat', scopes: 'documents:read', created_at: 1780100000 }]
+  await page.route('**/api/tokens/*', route => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      rows.unshift({ ...rows[0], ...request.postDataJSON(), id: 2 })
+      return route.fulfill({ status: 201, json: { ...rows[0], token: 'second-secret' } })
+    }
+    if (request.method() === 'DELETE') {
+      const id = Number(new URL(request.url()).pathname.split('/').pop())
+      rows.splice(rows.findIndex(row => row.id === id), 1)
+      return route.fulfill({ status: 204 })
+    }
+    return route.fulfill({ json: { results: rows } })
+  })
+  await page.goto('/#/settings')
+  const tokens = page.getByRole('region', { name: 'API tokens', exact: true })
+  await tokens.getByRole('button', { name: 'Connect an AI assistant' }).click()
+  await tokens.getByLabel('Token name').fill('Repeat')
+  await tokens.getByRole('button', { name: 'Create token' }).click()
+  const revoke = tokens.getByRole('button', { name: 'Revoke', exact: true })
+  await expect(revoke).toHaveCount(2)
+  await revoke.last().click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke token' }).click()
+  await expect(revoke).toHaveCount(1)
+  await expect(tokens.getByLabel(/Copy this configuration now/)).toHaveValue(/second-secret/)
+  await revoke.click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke token' }).click()
+  await expect(tokens.getByLabel(/Copy this configuration now/)).toHaveCount(0)
+})
+
+test('AI assistant keeps automation drafts separate and selects the configuration if copying fails', async ({ page }) => {
+  await mockAPI(page, { userRole: 'admin' })
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+  })
+  await page.goto('/#/settings')
+  const tokens = page.getByRole('region', { name: 'API tokens', exact: true })
+  await tokens.getByRole('button', { name: 'Connect an AI assistant' }).click()
+  await tokens.getByRole('button', { name: 'Automation drafts' }).click()
+  const reads = tokens.getByRole('checkbox', { name: /Allow reading documents/ })
+  await expect(reads).not.toBeChecked()
+  await expect(tokens).toContainText('full contents of every document')
+  await reads.check()
+  await expect(tokens.getByText('automations:draft,documents:read', { exact: true })).toBeVisible()
+  await tokens.getByRole('button', { name: 'Read & write' }).click()
+  await expect(tokens).toContainText('create share links')
+  await tokens.getByRole('button', { name: 'Automation drafts' }).click()
+  await expect(reads).not.toBeChecked()
+  const created = page.waitForRequest(request =>
+    request.method() === 'POST' && new URL(request.url()).pathname === '/api/tokens/')
+  await tokens.getByRole('button', { name: 'Create token' }).click()
+  expect((await created).postDataJSON().scopes).toBe('automations:draft')
+  const config = tokens.getByLabel(/Copy this configuration now/)
+  expect(Object.keys(JSON.parse(await config.inputValue()).mcpServers)).toEqual(['suchi-rules'])
+  await tokens.getByRole('button', { name: 'Copy configuration' }).click()
+  await expect(tokens.getByRole('status')).toContainText('Copy the selected configuration manually')
+  await expect(config).toBeFocused()
+  expect(await config.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(await config.inputValue())
+})
+
 test('admin automation drafts do not grant document access', async ({ page }) => {
   await mockAPI(page, { userRole: 'admin' })
   await page.goto('/#/settings')
@@ -6504,7 +6615,7 @@ test('connected mobile apps show only owned pairing entries and support retry an
   let rows = [
     { id: 2, user_id: 1, source: 'mobile_pairing', name: phoneName, scopes: 'documents:read,documents:write', created_at: 1780100000, last_used_at: 1780200000 },
     { id: 3, user_id: 2, source: 'mobile_pairing', name: 'Other account phone', scopes: 'documents:read,documents:write', created_at: 1780100000 },
-    { id: 4, user_id: 1, name: 'Suchi mobile', scopes: 'documents:read', created_at: 1780100000 },
+    { id: 4, user_id: 1, name: 'Suchi mobile', scopes: 'documents:read', created_at: 1780100000, last_used_at: 1780200000 },
   ]
   let reads = 0
   let revokes = 0
@@ -6529,6 +6640,8 @@ test('connected mobile apps show only owned pairing entries and support retry an
   await expect(mobile.getByText('Suchi mobile', { exact: true })).toHaveCount(0)
   await expect(tokens.getByText('Other account phone', { exact: true })).toBeVisible()
   await expect(tokens.getByText('Suchi mobile', { exact: true })).toBeVisible()
+  await expect(tokens.getByText(/Last used/)).toBeVisible()
+  await expect(tokens.getByText('Not used yet', { exact: true })).toBeVisible()
   await page.addStyleTag({ content: 'html { font-size: 24px !important; }' })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await mobile.getByRole('button', { name: 'Revoke', exact: true }).click()

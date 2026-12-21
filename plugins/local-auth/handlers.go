@@ -270,7 +270,8 @@ func (p *Plugin) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		if err := credentials.factor.consume(r.Context(), tx, credentials.userID); err != nil {
 			return err
 		}
-		return prepared.insert(r.Context(), tx, credentials.userID, systemID)
+		_, err := prepared.insert(r.Context(), tx, credentials.userID, systemID)
+		return err
 	})
 	if errors.Is(err, errTokenSystemUnavailable) {
 		http.Error(w, "system unavailable", http.StatusNotFound)
@@ -728,35 +729,39 @@ func prepareAPIToken(name, scopes, source string) (*preparedAPIToken, error) {
 	}, nil
 }
 
-func (token *preparedAPIToken) insert(ctx context.Context, tx *sql.Tx, userID, systemID int64) error {
+func (token *preparedAPIToken) insert(ctx context.Context, tx *sql.Tx, userID, systemID int64) (int64, error) {
 	allowed, err := systems.CanEnter(ctx, tx, userID, systemID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !allowed {
-		return errTokenSystemUnavailable
+		return 0, errTokenSystemUnavailable
 	}
-	_, err = tx.ExecContext(ctx, `
+	res, err := tx.ExecContext(ctx, `
 		INSERT INTO api_tokens(system_id, user_id, name, token_hash, scopes, created_at, source)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 	`, systemID, userID, token.name, token.hashHex, token.scopes, token.createdAt, token.source)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 // IssueAPIToken inserts one system-bound credential into the caller's writer
 // transaction. Only the digest reaches disk; plaintext is returned once.
-func (p *Plugin) IssueAPIToken(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, error) {
+func (p *Plugin) IssueAPIToken(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, int64, error) {
 	if tx == nil {
-		return "", errors.New("token issuance requires a caller-owned transaction")
+		return "", 0, errors.New("token issuance requires a caller-owned transaction")
 	}
 	prepared, err := prepareAPIToken(name, scopes, source)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	if err := prepared.insert(ctx, tx, userID, systemID); err != nil {
-		return "", err
+	id, err := prepared.insert(ctx, tx, userID, systemID)
+	if err != nil {
+		return "", 0, err
 	}
-	return prepared.token, nil
+	return prepared.token, id, nil
 }
 
 func constantTimeEq(a, b string) bool {

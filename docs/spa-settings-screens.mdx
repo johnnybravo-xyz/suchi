@@ -293,6 +293,15 @@ The token form defaults to document reads. **Automation drafts** sends
 `automations:draft` alone unless the administrator explicitly checks the
 option to add `documents:read`. The server rechecks the role at issuance and use.
 
+**Connect an AI assistant** resets the same form to read-only and shows the
+current filing system and requested scopes. After creation it shows the issued
+scopes and builds a one-time `suchi mcp` configuration from the browser origin
+and returned token. Draft connections use `suchi-rules` instead of `suchi`.
+Copy requires a user action; if the clipboard is blocked the text stays
+selected for manual copying. Done, account changes and navigation discard
+the configuration. The token list shows last use for both API and mobile
+credentials. Verify with `cd ui && bun run e2e --grep 'AI assistant|connected mobile apps'`.
+
 `AccountSettings.svelte` owns one active-token list and renders the current
 account's `mobile_pairing` credentials in Mobile app through a shared row snippet;
 manual and legacy credentials remain in API tokens. Token reads refresh every

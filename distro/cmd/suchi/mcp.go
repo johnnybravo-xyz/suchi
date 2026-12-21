@@ -46,6 +46,7 @@ import (
 
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 	"github.com/johnnybravo-xyz/suchi/core/authz"
+	"github.com/johnnybravo-xyz/suchi/core/searchquery"
 )
 
 // debugReadBuildInfo aliases the stdlib call so the main package's
@@ -58,12 +59,18 @@ func runMCP(args []string) int {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	var (
+		check    = fs.Bool("check", false, "show the filing system, access and available MCP tools, then exit")
 		httpAddr = fs.String("http", "", "Streamable HTTP address (default: stdio); requires SUCHI_MCP_LISTEN_TOKEN off loopback")
 		baseURL  = fs.String("url", "", "suchi API base URL; overrides SUCHI_URL/PUBLIC_URL env")
 		token    = fs.String("token", "", "suchi API token; overrides SUCHI_TOKEN env")
 	)
 	if err := fs.Parse(args); err != nil {
 		return flagParseExit(err)
+	}
+
+	if fs.NArg() != 0 || (*check && *httpAddr != "") {
+		fmt.Fprintln(os.Stderr, "usage: suchi mcp [--check | --http addr] [--url origin] [--token token]")
+		return 2
 	}
 
 	// Auth + endpoint discovery. flags → env → error out cleanly.
@@ -80,14 +87,10 @@ func runMCP(args []string) int {
 		return 2
 	}
 	target, err := url.ParseRequestURI(base)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "mcp: bad --url %q: %v\n", base, err)
-		return 2
-	}
-	if target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") ||
+	if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") ||
 		target.User != nil || target.RawQuery != "" || target.Fragment != "" ||
 		(target.EscapedPath() != "" && target.EscapedPath() != "/") {
-		fmt.Fprintf(os.Stderr, "mcp: bad --url %q: want an http(s) origin without credentials, path, query, or fragment\n", base)
+		fmt.Fprintln(os.Stderr, "mcp: bad --url: use an http(s) origin without credentials, path, query or fragment")
 		return 2
 	}
 	base = strings.TrimRight(base, "/")
@@ -96,19 +99,21 @@ func runMCP(args []string) int {
 
 	// Check the token and advertise only tools it can use.
 	if err := client.ping(context.Background()); err != nil {
-		fmt.Fprintf(os.Stderr, "mcp: cannot reach %s (%v)\n", base, err)
+		fmt.Fprintf(os.Stderr, "mcp: connection check failed: %v\n", err)
 		return 1
 	}
 
-	info, _ := debugReadBuildInfo()
-	server := mcp.NewServer(&mcp.Implementation{
-		Name:    "suchi",
-		Version: buildVersion(info),
-	}, &mcp.ServerOptions{Instructions: client.instructions()})
-	registerTools(server, client)
+	server := client.mcpServer()
 
 	// Transport dispatch.
 	ctx := context.Background()
+	if *check {
+		if err := client.checkMCP(ctx, server, os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
+			return 1
+		}
+		return 0
+	}
 	if *httpAddr != "" {
 		httpServer, err := mcpHTTPServer(*httpAddr, os.Getenv("SUCHI_MCP_LISTEN_TOKEN"), tok, server)
 		if err != nil {
@@ -140,6 +145,8 @@ type suchiClient struct {
 	http       *http.Client
 	systemCode string
 	systemName string
+	version    string
+	scopes     []string
 	canRead    bool
 	canWrite   bool
 	canDraft   bool
@@ -241,6 +248,7 @@ func (c *suchiClient) ping(ctx context.Context) error {
 	var identity struct {
 		SystemCode   string             `json:"system_code"`
 		SystemName   string             `json:"system_name"`
+		Version      string             `json:"build_version"`
 		Role         string             `json:"role"`
 		Scopes       []string           `json:"scopes"`
 		Capabilities []authz.Capability `json:"capabilities"`
@@ -250,6 +258,8 @@ func (c *suchiClient) ping(ctx context.Context) error {
 	}
 	c.systemCode = identity.SystemCode
 	c.systemName = identity.SystemName
+	c.version = identity.Version
+	c.scopes = identity.Scopes
 	c.canRead = slices.Contains(identity.Scopes, auth.ScopeDocumentsRead)
 	c.canWrite = slices.Contains(identity.Scopes, auth.ScopeDocumentsWrite)
 	c.canDraft = identity.Role == "admin" && slices.Contains(identity.Scopes, auth.ScopeAutomationsDraft)
@@ -266,12 +276,49 @@ func safeAPIResponseError(method, requestPath string, status int, body []byte) e
 		pathOnly = before
 	}
 	var envelope struct {
-		Code string `json:"code"`
+		Code     string `json:"code"`
+		Filter   string `json:"filter"`
+		Position *int   `json:"position"`
 	}
+	message := fmt.Sprintf("suchi %s %s: %d", method, pathOnly, status)
 	if json.Unmarshal(body, &envelope) == nil && safeErrorCode(envelope.Code) {
-		return fmt.Errorf("suchi %s %s: %d (%s)", method, pathOnly, status, envelope.Code)
+		message += " (" + envelope.Code + ")"
 	}
-	return fmt.Errorf("suchi %s %s: %d", method, pathOnly, status)
+	// Never echo server messages, query values or suggested archive names.
+	switch envelope.Code {
+	case "bad_query":
+		if searchquery.IsFilterName(envelope.Filter) {
+			message += " in " + envelope.Filter
+		}
+		if pos := envelope.Position; pos != nil && *pos >= 0 {
+			message += fmt.Sprintf(" at byte %d", *pos)
+		}
+		message += "; use complete_query to check filter names and values"
+	case "bad_range", "bad_sort_from", "bad_sort_to":
+		message += "; use YYYY-MM-DD dates with from no later than to"
+	case "bad_value":
+		message += "; check the type and allowed values with list_custom_fields"
+	case "stale_proposal":
+		message += "; do not retry this decision; ask the user to request a fresh suggestion"
+	case "already_resolved", "no_task", "bad_choice":
+		message += "; refresh list_approvals before deciding"
+	case "public_sharing_unavailable":
+		message += "; ask the archive administrator whether public sharing is available"
+	case "conflict":
+		if pathOnly == "/api/saved_views/" {
+			message += "; check list_saved_views for an existing View instead of renaming and retrying"
+		}
+	case "insufficient_scope":
+		message += "; check the token's scopes with suchi mcp --check"
+	default:
+		switch status {
+		case http.StatusUnauthorized:
+			message += "; check the API token in Settings and reconnect"
+		case http.StatusForbidden:
+			message += "; check the token owner's permissions and filing system"
+		}
+	}
+	return errors.New(message)
 }
 
 func safeErrorCode(code string) bool {
@@ -329,12 +376,11 @@ func (c *suchiClient) instructions() string {
 	return strings.TrimSpace(guide)
 }
 
-// ---------- tool registration ----------
-
-// registerTools wires every MCP tool to a suchi REST call. Each tool's
-// input args are declared as a Go struct with `json`/`jsonschema` tags —
-// the SDK derives the JSON schema automatically.
-func registerTools(server *mcp.Server, client *suchiClient) {
+func (client *suchiClient) mcpServer() *mcp.Server {
+	info, _ := debugReadBuildInfo()
+	server := mcp.NewServer(&mcp.Implementation{
+		Name: "suchi", Version: buildVersion(info),
+	}, &mcp.ServerOptions{Instructions: client.instructions()})
 	if client.canRead || client.canDraft {
 		registerCompleteQuery(server, client)
 	}
@@ -367,6 +413,7 @@ func registerTools(server *mcp.Server, client *suchiClient) {
 	if client.canDraft {
 		registerAutomations(server, client)
 	}
+	return server
 }
 
 type completeQueryArgs struct {

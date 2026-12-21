@@ -16,6 +16,12 @@ Notable user-visible changes to Suchi are recorded here.
   Stop the server and use `--repair-rendered` to repair verified links.
   Links without a proven owner are left for review.
 
+- **Connect an AI assistant** in **Settings → API tokens** creates a
+  ready-to-copy MCP configuration. It starts with read-only access and
+  shows which filing system the assistant can use.
+- `suchi mcp --check` shows the filing system and available tools without
+  reading documents. Query errors point to the filter and byte position
+  when known, without repeating search terms.
 - MCP clients can page through search results, open signed-in links to
   documents and Views, and check accepted Calendar dates with `list_document_dates`.
   The assistant reports how many dates it skipped because their source changed.

@@ -283,7 +283,7 @@ func TestOIDCAndLocalTokenDispatch(t *testing.T) {
 	var token string
 	err := p.db.WriteTx(t.Context(), func(tx *sql.Tx) error {
 		var err error
-		token, err = local.IssueAPIToken(t.Context(), tx, 1, 1, "integration", auth.ScopeDocumentsRead, "")
+		token, _, err = local.IssueAPIToken(t.Context(), tx, 1, 1, "integration", auth.ScopeDocumentsRead, "")
 		return err
 	})
 	if err != nil {
@@ -633,7 +633,7 @@ func TestOIDCEmailSyncChangesEmailAtomicallyAndRotatesBrowserSessions(t *testing
 	var apiToken string
 	if err := p.db.WriteTx(t.Context(), func(tx *sql.Tx) error {
 		var err error
-		apiToken, err = local.IssueAPIToken(t.Context(), tx, 1, 1, "mobile", auth.ScopeDocumentsRead, "")
+		apiToken, _, err = local.IssueAPIToken(t.Context(), tx, 1, 1, "mobile", auth.ScopeDocumentsRead, "")
 		return err
 	}); err != nil {
 		t.Fatal(err)

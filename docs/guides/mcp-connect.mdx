@@ -5,9 +5,10 @@ description: "Connect Claude Desktop, Cursor or a remote MCP client. Check for m
 
 ## Prerequisites
 
-Run Suchi and install the `suchi` binary on the computer running your MCP
-client. In **Settings → API tokens**, name the connection and choose the
-least access it needs:
+Install the `suchi` binary on the computer running your MCP client. In
+Suchi, select the filing system, then open **Settings → API tokens →
+Connect an AI assistant**. Name the connection and choose the least access
+it needs:
 
 | Access | What the client can do |
 | --- | --- |
@@ -21,9 +22,13 @@ also grants access to **all documents and their contents visible to that
 administrator** in the selected filing system. Leave it off to test in Suchi
 yourself.
 
-Each connection acts as the token owner in one filing system. Select that
-system when creating the token. A different user or system needs a separate
-connection. Copy the token now and keep the client config private.
+Each connection acts as the token owner in one filing system. A different
+user or system needs a separate connection.
+
+Choose **Create token** and then **Copy configuration**. Paste
+the JSON into the client's configuration file, not a chat. If you already
+have other servers, add just the new entry under `mcpServers`. The token is
+shown once. Keep this file private.
 
 ## Claude Desktop
 
@@ -182,10 +187,18 @@ the save and [ask about the months](#check-for-missing-statements).
 
 ## Verifying the connection
 
-Ask for `list_approvals` on a document connection or `list_automations` on a
-draft connection. If a tool is missing, check the token's scopes and restart
-the adapter. A `401` means authentication failed, a `403` means access was
-denied and a `404` can mean the object or filing system isn't available.
+With `SUCHI_URL` and `SUCHI_TOKEN` set in the same environment, run:
+
+```sh
+suchi mcp --check
+```
+
+Check the server version, filing system, scopes and available tools. This
+doesn't open a document or start a listener. In the client, try asking
+for pending approvals or, with a draft connection, existing automations.
+Restart the adapter after changing access. A `401` means authentication
+failed, `403` means access was denied and `404` can mean the item or
+filing system isn't available.
 
 ## Revoking access
 

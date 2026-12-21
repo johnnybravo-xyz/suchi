@@ -540,7 +540,7 @@ func TestPreparedSessionRotationCommitsOrRollsBackAtomically(t *testing.T) {
 			var token string
 			if err := p.db.WriteTx(t.Context(), func(tx *sql.Tx) error {
 				var err error
-				token, err = p.IssueAPIToken(t.Context(), tx, 1, 1, "rotation-test", auth.ScopeDocumentsRead, "")
+				token, _, err = p.IssueAPIToken(t.Context(), tx, 1, 1, "rotation-test", auth.ScopeDocumentsRead, "")
 				return err
 			}); err != nil {
 				t.Fatal(err)

@@ -464,6 +464,13 @@ successful issuance commits but the response is lost, create a new pairing: cons
 codes are not replayed. Successful issuance stores `source: "mobile_pairing"` in
 that transaction; generating or failing to exchange a code does not register an app.
 
+### `POST /api/tokens/`
+
+From a signed-in session, send a `name` and comma-separated `scopes` for
+the selected filing system. The **201** response returns `id`, `name`,
+`scopes` and the one-time `token`. Use the ID, not the name, to revoke the
+credential. Names can repeat. The response uses `Cache-Control: no-store`.
+
 ### `GET /api/tokens/`
 
 Session-only `GET /api/tokens/?system=S01` returns active credentials in the selected

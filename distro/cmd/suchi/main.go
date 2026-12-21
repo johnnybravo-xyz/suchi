@@ -142,7 +142,7 @@ Usage:
   suchi auth reset-two-factor   disable local 2FA for one account while the server is stopped
   suchi taxonomy <command>        validate, import, export, or merge taxonomy
   suchi doctor [flags]            diagnostics, CAS scrub and rendered link checks or repair
-  suchi mcp [--http :port]        start an MCP server (stdio by default, Streamable HTTP with --http)
+  suchi mcp [--check | --http addr]  check access or serve MCP (stdio by default)
   suchi demo --corpus-file FILE   seed DATA_DIR from an explicit demo corpus
   suchi refile [flags]            re-run automations + enqueue re-render on every live doc after filing changes
   suchi rescan [flags]            re-run content extraction on selected docs (--stale/--jd/--tag/…; --dry-run + --estimate first)

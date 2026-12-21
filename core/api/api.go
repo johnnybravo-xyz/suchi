@@ -191,10 +191,10 @@ type Server struct {
 	ScanSettingsReloader       func(context.Context) error
 	FSWatchSettingsReader      func(context.Context) (FSWatchSettingsStatus, error)
 	FSWatchReloader            func(context.Context) error
-	// TokenIssuer inserts a system-bound token in the caller's write transaction.
+	// TokenIssuer inserts a system-bound token and returns its plaintext and row ID.
 	// Pairing consumption and issuance therefore commit or roll back together.
 	// Nil disables issuance; source is server-selected provenance.
-	TokenIssuer func(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, error)
+	TokenIssuer func(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, int64, error)
 	// Authz is the permission decision layer. New wires ACLAuthorizer;
 	// focused tests may substitute another implementation.
 	Authz authz.Authorizer

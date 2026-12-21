@@ -192,7 +192,7 @@ func (s *Server) ExchangeMobilePairing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sum := sha256.Sum256([]byte(body.Code))
-	var userID, systemID int64
+	var userID, systemID, tokenID int64
 	var name, token string
 	err := s.DB.WriteTx(r.Context(), func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(r.Context(), `
@@ -214,7 +214,7 @@ func (s *Server) ExchangeMobilePairing(w http.ResponseWriter, r *http.Request) {
 		if deviceName != "" {
 			name = deviceName
 		}
-		token, err = s.TokenIssuer(r.Context(), tx, userID, systemID, name, mobilePairingScopes, auth.TokenSourceMobilePairing)
+		token, tokenID, err = s.TokenIssuer(r.Context(), tx, userID, systemID, name, mobilePairingScopes, auth.TokenSourceMobilePairing)
 		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -230,7 +230,8 @@ func (s *Server) ExchangeMobilePairing(w http.ResponseWriter, r *http.Request) {
 	audit.Log(r.Context(), s.DB, s.Log, audit.Event{
 		SystemID: systemID,
 		Actor:    &pluginapi.Principal{Kind: "user", UserID: userID}, Action: "api_token.create",
-		ObjectKind: "api_token", After: map[string]any{"name": name, "scopes": mobilePairingScopes, "method": "mobile_pairing"},
+		ObjectKind: "api_token", ObjectID: tokenID,
+		After:     map[string]any{"name": name, "scopes": mobilePairingScopes, "method": "mobile_pairing"},
 		RequestID: logx.RequestID(r.Context()),
 	})
 	s.writeJSON(w, http.StatusOK, map[string]string{"token": token, "name": name, "scopes": mobilePairingScopes})

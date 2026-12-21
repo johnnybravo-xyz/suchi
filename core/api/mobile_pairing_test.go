@@ -37,12 +37,16 @@ func newMobilePairingServer(t *testing.T) (*Server, *bytes.Buffer) {
 	var logs bytes.Buffer
 	s := &Server{DB: d, Log: slog.New(slog.NewTextHandler(&logs, nil)), PublicURL: "https://Archive.Example:443/"}
 	var nextToken atomic.Int64
-	s.TokenIssuer = func(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, error) {
+	s.TokenIssuer = func(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, int64, error) {
 		token := fmt.Sprintf("%064x", nextToken.Add(1))
 		sum := sha256.Sum256([]byte(token))
-		_, err := tx.ExecContext(ctx, `INSERT INTO api_tokens(system_id, user_id, name, token_hash, scopes, created_at, source) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		res, err := tx.ExecContext(ctx, `INSERT INTO api_tokens(system_id, user_id, name, token_hash, scopes, created_at, source) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 			systemID, userID, name, hex.EncodeToString(sum[:]), scopes, time.Now().Unix(), source)
-		return token, err
+		if err != nil {
+			return "", 0, err
+		}
+		id, err := res.LastInsertId()
+		return token, id, err
 	}
 	return s, &logs
 }
@@ -213,7 +217,7 @@ func TestMobilePairingConcurrentExchangeIssuesExactlyOneToken(t *testing.T) {
 	pairing := createMobilePairing(t, s)
 	var issued atomic.Int32
 	issuer := s.TokenIssuer
-	s.TokenIssuer = func(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, error) {
+	s.TokenIssuer = func(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, int64, error) {
 		issued.Add(1)
 		return issuer(ctx, tx, userID, systemID, name, scopes, source)
 	}
@@ -244,8 +248,8 @@ func TestMobilePairingIssuanceFailureRollsBackAndDoesNotLogSecrets(t *testing.T)
 	s, logs := newMobilePairingServer(t)
 	pairing := createMobilePairing(t, s)
 	issuer := s.TokenIssuer
-	s.TokenIssuer = func(context.Context, *sql.Tx, int64, int64, string, string, string) (string, error) {
-		return "", errors.New("credential failure " + pairing.Code)
+	s.TokenIssuer = func(context.Context, *sql.Tx, int64, int64, string, string, string) (string, int64, error) {
+		return "", 0, errors.New("credential failure " + pairing.Code)
 	}
 	w := mobilePairingRequest(s, "POST", "/api/mobile/pairing/exchange", `{"code":"`+pairing.Code+`"}`, nil)
 	if w.Code != 500 || strings.Contains(logs.String(), pairing.Code) || strings.Contains(w.Body.String(), pairing.Code) {

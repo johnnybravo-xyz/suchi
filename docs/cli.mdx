@@ -306,6 +306,7 @@ setup + tool reference.
 
 | Flag            | Purpose                                                                                                                                               |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--check` | Check the API connection, print the filing system, scopes and available tools, then exit. Does not read documents or start a listener. |
 | `--http <addr>` | Streamable HTTP address (for example `127.0.0.1:7000`). Off loopback, set `SUCHI_MCP_LISTEN_TOKEN` to a separate random secret of at least 32 bytes and use TLS. Omit for stdio. |
 | `--url <url>` | Suchi API origin. If omitted, use `SUCHI_URL`, then `PUBLIC_URL`. |
 | `--token <hex>` | Scoped API token. Overrides `SUCHI_TOKEN` env.                                                                                                        |
