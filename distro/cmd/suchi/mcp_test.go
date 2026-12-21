@@ -376,7 +376,7 @@ func TestMCPAutomationDraft(t *testing.T) {
 	var accept bool
 	opts := &mcp.ClientOptions{
 		ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
-			for _, field := range []string{"disabled", "Bank statements", "filter_has_correspondent", "42", "assign_tags", "tag_ids", "73"} {
+			for _, field := range []string{"disabled", "Bank statements", "HDFC Bank", "Add tags", "Monthly statement"} {
 				if !strings.Contains(req.Params.Message, field) {
 					t.Errorf("confirmation omitted %q: %s", field, req.Params.Message)
 				}
@@ -389,12 +389,15 @@ func TestMCPAutomationDraft(t *testing.T) {
 	}
 	session, requests := connectMCPTestSession(t, opts, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.Method == "GET" {
+		switch {
+		case r.Method == "GET":
 			_, _ = io.WriteString(w, `{"count":1,"results":[`+rule+`]}`)
-			return
+		case r.URL.Path == "/api/automations/describe":
+			_, _ = io.WriteString(w, `{"description":"When the sender is HDFC Bank\n1. Add tags Monthly statement"}`)
+		default:
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, rule)
 		}
-		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, rule)
 	})
 	params := &mcp.CallToolParams{
 		Name: "create_automation", Arguments: map[string]any{
@@ -404,15 +407,20 @@ func TestMCPAutomationDraft(t *testing.T) {
 		},
 	}
 	result, err := session.CallTool(t.Context(), params)
-	if err != nil || !result.IsError || len(*requests) != 0 {
-		t.Fatalf("declined draft reached Suchi: %+v, %v", result, err)
+	if err != nil || !result.IsError || len(*requests) != 1 || (*requests)[0].path != "/api/automations/describe" {
+		t.Fatalf("declined draft should only be described: %+v, %v", *requests, err)
 	}
 	accept = true
 	result, err = session.CallTool(t.Context(), params)
-	if err != nil || result.IsError || mcpResultText(t, result) != rule || len(*requests) != 1 {
+	var savedRule automationResult
+	if err != nil || result.IsError || json.Unmarshal([]byte(mcpResultText(t, result)), &savedRule) != nil ||
+		savedRule.Duplicate || savedRule.Enabled || savedRule.ID != 12 || !strings.HasSuffix(savedRule.URL, "/app/#/automations?edit=12&system=S02") {
 		t.Fatalf("save: %+v, %v", result, err)
 	}
-	post := (*requests)[0]
+	if len(*requests) != 3 || (*requests)[1].path != "/api/automations/describe" || (*requests)[1].body != (*requests)[2].body {
+		t.Fatalf("expected one write of the exact proposal: %+v", *requests)
+	}
+	post := (*requests)[2]
 	saved := automations.Automation{Enabled: true}
 	if post.method != "POST" || post.path != "/api/automations/" || json.Unmarshal([]byte(post.body), &saved) != nil ||
 		saved.Enabled || len(saved.Triggers) != 1 || saved.Triggers[0].FilterCorrID != 42 ||
@@ -421,8 +429,63 @@ func TestMCPAutomationDraft(t *testing.T) {
 	}
 	result, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_automations"})
 	if err != nil || result.IsError || !strings.Contains(mcpResultText(t, result), rule) ||
-		len(*requests) != 2 || (*requests)[1].path != "/api/automations/" || (*requests)[1].method != "GET" {
+		len(*requests) != 4 || (*requests)[3].path != "/api/automations/" || (*requests)[3].method != "GET" {
 		t.Fatalf("list: %+v, %v", result, err)
+	}
+}
+
+func TestMCPAutomationDuplicateOpensExistingRule(t *testing.T) {
+	opts := &mcp.ClientOptions{
+		ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"save": true}}, nil
+		},
+	}
+	session, requests := connectMCPTestSession(t, opts, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/automations/describe" {
+			_, _ = io.WriteString(w, `{"description":"When a new document has been read\n1. Add tags Statements"}`)
+			return
+		}
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `{"code":"duplicate_rule","error":"private message","match":{"id":55,"name":"Already filed","enabled":true,"url":"https://untrusted.test","notes":"private"}}`)
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "create_automation", Arguments: map[string]any{
+		"name": "Statements", "triggers": []any{map[string]int{"type": 2}},
+		"actions": []any{map[string]any{"type": "assign_tags", "params": map[string]any{"tag_ids": []int{13}}}},
+	}})
+	if err != nil || result.IsError || len(*requests) != 2 {
+		t.Fatalf("duplicate: %+v, %v; calls=%+v", result, err, *requests)
+	}
+	text := mcpResultText(t, result)
+	var match automationResult
+	if json.Unmarshal([]byte(text), &match) != nil || !match.Duplicate || !match.Enabled || match.Name != "Already filed" ||
+		!strings.HasSuffix(match.URL, "/app/#/automations?edit=55&system=S02") || strings.Contains(text, "untrusted") || strings.Contains(text, "private") {
+		t.Fatalf("wrong existing rule or leaked error: %s", text)
+	}
+}
+
+func TestMCPAutomationDiscoveryAndTestAreReadOnly(t *testing.T) {
+	session, calls := connectMCPTestSession(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/automations/schema":
+			_, _ = io.WriteString(w, `{"triggers":[{"type":"document_added","code":2}],"actions":[{"kind":"assign_title"}]}`)
+		case "POST /api/automations/test":
+			_, _ = io.WriteString(w, `{"checked":5,"matches":[{"id":42,"title":"Rent receipt"}],"untestable":1}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		}
+	})
+	got, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_automation_schema"})
+	if err != nil || got.IsError || !strings.Contains(mcpResultText(t, got), "assign_title") {
+		t.Fatalf("schema: %+v, %v", got, err)
+	}
+	got, err = session.CallTool(t.Context(), &mcp.CallToolParams{Name: "test_automation", Arguments: map[string]any{
+		"triggers": []any{map[string]any{"type": 2, "filter_title_matching": "receipt"}, map[string]int{"type": 1}},
+	}})
+	if err != nil || got.IsError || !strings.Contains(mcpResultText(t, got), `"untestable":1`) ||
+		!strings.Contains(mcpResultText(t, got), "Rent receipt") || len(*calls) != 2 || !strings.Contains((*calls)[1].body, "receipt") {
+		t.Fatalf("preview: %+v, %v; calls=%+v", got, err, *calls)
 	}
 }
 

@@ -127,11 +127,13 @@ its configured Suchi origin without redirects, accepts bounded valid JSON and
 excludes queries, response bodies and transport diagnostics from tool errors.
 It uses ordinary scoped HTTP/object authorization.
 `suchi mcp` selects [tools](/mcp-server) at startup from the role and scopes
-returned by `/api/whoami`. One-time checks use read-only queries. Saving a
-private View or a disabled automation requires client form confirmation
-bound to the proposed request body. The client mediates consent; the API
-enforces scope, role and the ban on token activation independently. Verify with
-`go test ./distro/cmd/suchi -run MCP`.
+returned by `/api/whoami`. Rule tests use the editor's read-only endpoint.
+Saving a private View or disabled rule requires separate client form approval
+bound to the exact request body. Suchi resolves metadata names for rule review.
+On `409 duplicate_rule` the adapter returns the existing rule's ID, name,
+enabled state and a local editor link, never the error body. The client
+mediates consent; the API enforces scope, role and disabled-only creation.
+Verify with `go test ./distro/cmd/suchi -run MCP`.
 
 `core/sandbox` bounds subprocess duration/output, sets explicit environment/temp
 directories and kills Unix process groups on cancellation. It is **not OS-level

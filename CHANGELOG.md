@@ -6,10 +6,12 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
-- MCP clients can list automations and, after confirmation, save a disabled
-  rule. Administrators can choose **Automation drafts** when creating a token
-  to grant this access without sharing documents. Review and enable the rule
-  in **Automations**.
+- In **Automations**, use **Test rule** to see which recent documents match
+  before saving. No actions run and no documents change.
+- MCP clients can inspect rules and, after confirmation, save a disabled
+  automation. The review link opens the new rule or its existing equivalent.
+  **Automation drafts** tokens don't grant document access unless you opt
+  into document reads to test rules.
 - In **Documents**, choose **Small**, **Medium** or **Large** beside **Grid**
   to change the thumbnail size. Your browser remembers the choice.
 - Click a thumbnail or press **Space** in Documents or Inbox to preview a

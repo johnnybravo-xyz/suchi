@@ -150,29 +150,63 @@ View on a name conflict rather than inventing a new name.
 
 Lists enabled and disabled rules in run order, including their filters,
 questions and actions. Check for an existing rule before drafting another.
-Rule text is visible to the connected client. Both automation tools require
-`automations:draft` and an administrator account.
+Rule text is visible to the connected client. All automation tools require an
+administrator with `automations:draft`. See [example prompts](/guides/mcp-connect#draft-an-automation)
+for comparing rules, testing a proposal and saving a separate recurring View.
+
+### `get_automation_schema`
+
+Call with `{}` to discover the server's trigger codes, builder actions,
+parameter names and classifier question limits. For example, `document_added`
+has code `2` and `assign_tags` takes `tag_ids`. Use `complete_query` with
+`sender:HDF` and `tag:Bank` to resolve IDs in the current filing system.
+
+### `test_automation`
+
+Requires **both** `automations:draft` and `documents:read`. Pass only the
+triggers, not the actions or classifier question. For sender ID `42`:
+
+```json
+{"triggers":[{"type":2,"filter_has_correspondent":42,"filter_content_matching":"statement period"}]}
+```
+
+Example result:
+
+```json
+{"checked":37,"matches":[{"id":41,"title":"March statement"}],"untestable":0}
+```
+
+Suchi checks up to 100 recent visible documents. `untestable` counts
+**triggers** that need intake context, not documents. If all triggers are
+skipped, `checked` is zero. No actions, saves or model calls. See
+[Test a rule](/automations#test-a-rule) for what a match means.
 
 ### `create_automation`
 
-Save a disabled rule only when the user asks. Use `complete_query` to find
-IDs for `sender:`, `tag:` and `jd:`. For example, if the sender is `42` and
-the statement tag is `73`:
+Save a disabled rule only on explicit request. For the same sender and tag `73`:
 
 ```json
 {
   "name": "Bank statements",
-  "triggers": [{ "type": 2, "filter_has_correspondent": 42, "filter_content_matching": "statement" }],
+  "triggers": [{ "type": 2, "filter_has_correspondent": 42, "filter_content_matching": "statement period" }],
   "actions": [{ "type": "assign_tags", "params": { "tag_ids": [73] } }]
 }
 ```
 
-Use the [Automations](/automations) trigger codes and action parameters. Optional
-`order` sets the rule's position; actions run in array order. An optional
-`ask` attaches a classifier question. The client must show the proposal and
-confirm **Save disabled automation**. No confirmation means no save.
-Review and enable the rule in **Automations**. The token cannot activate,
-edit or delete rules, even outside MCP.
+`order` sets run order (lower first). Actions run in array order. Optional
+[`ask`](/automations#ask-the-classifier) adds a classifier question.
+The confirmation form shows the resolved names, filters and actions.
+Without form support or an affirmative **Save disabled automation**, nothing
+is saved. The returned `url` opens the editor after sign-in.
+
+A new rule returns `duplicate: false` and `enabled: false`. If a rule already
+does the same thing, the result describes the existing rule instead:
+
+```json
+{"duplicate":true,"id":12,"name":"Bank statements","enabled":true,"url":"https://archive.example/app/#/automations?edit=12&system=S02"}
+```
+
+Don't rename and retry. Tokens cannot edit, enable or delete rules.
 
 ### `get_document`
 

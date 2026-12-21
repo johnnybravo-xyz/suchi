@@ -1,61 +1,29 @@
 ---
 title: "Connect an MCP client"
-description: "Wire Claude Desktop, Cursor, or a remote MCP runtime to a running suchi instance via `suchi mcp` or `suchi-mcp`."
+description: "Connect Claude Desktop, Cursor or a remote MCP client. Check for missing statements, test a filing rule and save it for review."
 ---
-
-Suchi's MCP (Model Context Protocol) adapter lets an agent search documents,
-check monthly coverage, work with Views, and handle approvals and custom
-fields. See the [MCP reference](/mcp-server) for tools and required scopes.
-
-This guide wires the adapter into three common runtimes. The pattern
-is the same everywhere: a subprocess spoken over stdio (or a Streamable HTTP
-endpoint) with `SUCHI_URL` + `SUCHI_TOKEN` in the environment.
-
-One adapter uses one token bound to one filing system. Select that system when
-minting the token; ordinary unqualified MCP requests then use its binding. There is
-no all-systems token or adapter routing option. Membership and document ACLs still
-apply; a scope alone does not grant access, and membership removal revokes credentials.
 
 ## Prerequisites
 
-- A running suchi instance you can reach at some URL. Local dev
-  (`http://127.0.0.1:8000`) works.
-- A scoped API token. Use a dedicated member account for document work.
-  To [draft automations](#draft-an-automation), use a separate token instead.
-  For example, to grant document reads:
+Run Suchi and install the `suchi` binary on the computer running your MCP
+client. In **Settings → API tokens**, name the connection and choose the
+least access it needs:
 
-  ```bash
-  # Copy the suchi_session cookie value from an authenticated browser session.
-  export SUCHI_SESSION='...'
-  curl -sS -X POST 'http://127.0.0.1:8000/api/tokens/?system=S02' \
-    -H "Content-Type: application/json" \
-    -H "Cookie: suchi_session=$SUCHI_SESSION" \
-    -d '{"name":"mcp-desktop","scopes":"documents:read"}'
-  # → {"token":"...", "name":"mcp-desktop", "scopes":"..."}
-  ```
+| Access | What the client can do |
+| --- | --- |
+| **Read only** | Search, read documents, list Views and check for missing months. |
+| **Read & write** | Also save Views, resolve approvals, create share links and edit custom fields. |
+| **Automation drafts** (admin) | Look up names and IDs, inspect rules and save disabled rules. No document access by default. |
 
-  Or, for **read and write** access, exchange email and password directly:
+Use a member account for document work. Keep automation drafts on a separate
+connection. The optional document-read checkbox lets an agent test rules, but
+also grants access to **all documents and their contents visible to that
+administrator** in the selected filing system. Leave it off to test in Suchi
+yourself.
 
-  ```bash
-  curl -sS -X POST 'http://127.0.0.1:8000/api/token/?system=S02' \
-    -H "Accept: application/json" \
-    -H "Content-Type: application/json" \
-    -d '{"email":"you@example.com","password":"..."}'
-  ```
-
-  These examples assume S02 has already been introduced and the account can enter
-  it. Omit `?system=S02` to target the original archive, including before introduction;
-  omission never selects whichever system the browser last displayed.
-
-  Every MCP action is attributed to the token's owner in the audit log.
-  A Read-only token supports search, document reads, inbox inspection,
-  listing Views and checking monthly coverage. Choose Read & write only
-  when the client must save Views, resolve approvals, create share links,
-  or set and clear custom-field values.
-
-- The `suchi` binary somewhere on PATH, or the shipped `suchi-mcp`
-  symlink (the binary responds to argv[0] rewrite so
-  `command: "suchi-mcp"` in a config stays clean).
+Each connection acts as the token owner in one filing system. Select that
+system when creating the token. A different user or system needs a separate
+connection. Copy the token now and keep the client config private.
 
 ## Claude Desktop
 
@@ -71,90 +39,36 @@ Add a `mcpServers` entry:
 {
   "mcpServers": {
     "suchi": {
-      "command": "suchi-mcp",
+      "command": "suchi",
+      "args": ["mcp"],
       "env": {
         "SUCHI_URL": "http://127.0.0.1:8000",
-        "SUCHI_TOKEN": "0123abcd…"
+        "SUCHI_TOKEN": "<your token>"
       }
     }
   }
 }
 ```
 
-Restart Claude Desktop. In a new chat, the "🔌" indicator should
-show `suchi` connected. Ask it "search my documents for
-'insurance'" — it will call `search_documents` under the hood.
-
-Rich metadata clauses use the same query language as browser search. For
-example, a client locating the owner's Indian driving licence can call
-`search_documents` with:
-
-```text
-field:Person=Ritesh field:Country=India tag:"type:driving-licence"
-```
-
-Those clauses are evaluated only inside the token's bound filing system and
-normal ACL visibility. Use `list_custom_fields` when an agent does not know the
-exact controlled field name or choice.
-
-`search_documents` suppresses snippets for Confidential and Restricted
-documents. Treat the resulting title, ID, and local Suchi route as a safe
-locator boundary. Calling `get_document` returns extracted document content to
-the MCP client—and therefore to any model or remote runtime behind that
-client—even when the search snippet was empty. Do not fetch content merely to
-locate a sensitive document.
-
-If `suchi-mcp` isn't on PATH, use the absolute path:
-
-```json
-"command": "/usr/local/bin/suchi",
-"args": ["mcp"]
-```
+Replace the URL and token, then restart Claude Desktop. If the app cannot
+find `suchi`, use its full path. For a second connection, add a sibling
+entry named `suchi-rules` with its own token.
 
 ## Cursor
 
-Cursor's MCP config lives in Settings → Features → MCP or in
-`~/.cursor/mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "suchi": {
-      "command": "suchi-mcp",
-      "env": {
-        "SUCHI_URL": "http://127.0.0.1:8000",
-        "SUCHI_TOKEN": "0123abcd…"
-      }
-    }
-  }
-}
-```
-
-Same shape as Claude Desktop. Restart Cursor; the tools appear in
-the Composer.
+Use the same `mcpServers` entry in `~/.cursor/mcp.json` and restart Cursor.
 
 ## Remote MCP runtimes (Streamable HTTP)
 
-For runtimes that connect over HTTP instead of stdio — an
-agent-framework running on a different host, a shared team-wide
-tool broker — launch the adapter with `--http`:
+With `SUCHI_URL` and `SUCHI_TOKEN` in the environment, run:
 
 ```sh
-suchi mcp --http 127.0.0.1:7000 \
-  --url   http://127.0.0.1:8000 \
-  --token 0123abcd…
+suchi mcp --http 127.0.0.1:7000
 ```
 
-Point the runtime at `http://<host>:7000`. Two things to know:
-
-- The `--token` flag is baked into the process's memory for the
-  lifetime of the run — every tool call is attributed to that
-  token's owner and bound filing system. To use different credentials or systems,
-  run a separate adapter per caller/system.
-- The MCP HTTP listener has no separate auth of its own. Restrict access to
-  port 7000 with your usual mechanism (VPN, firewall rule,
-  Tailscale, reverse-proxy with basic auth). Suchi's MCP surface
-  is agent-facing, not internet-facing.
+The listener has **no authentication of its own**. Anyone who can reach it
+can use the token. Keep it on loopback and use a private tunnel or an
+authenticated TLS reverse proxy for remote access.
 
 ## Check for missing statements
 
@@ -173,64 +87,71 @@ auto-answers forms. See [View tools](/mcp-server#get_view_coverage).
 
 ## Draft an automation
 
-As an administrator, open **Settings → API tokens**, name the connection
-and select **Automation drafts**. Use this token for a separate MCP connection.
-It can look up metadata and read existing rules, but can't read documents.
+Suppose HDFC Bank sends you both statements and payment reminders. You want
+to tag only the statements. Start with the **Automation drafts** connection.
 
-> Draft an automation to tag new statements from HDFC Bank as Bank statement.
-> Check for an existing rule first.
+**Check existing rules.**
 
-Check the sender, filters and actions in the confirmation form. Accepting
-saves a disabled rule. Open **Automations** in Suchi to review, edit and
-enable it. If your client can't show the form, create the rule there instead.
+> Which enabled rules could match HDFC Bank statements? Explain them in
+> run order. Could two of them put the same document in different folders?
+
+The agent can compare triggers and actions and check what your server supports.
+An overlap is a possibility, not a record of what ran.
+
+**Find a distinguishing phrase.** If you opted into document reads, pick two
+statements and a reminder. Use your own document IDs:
+
+> Read only documents 41, 57 and 62. The first two are statements, the last
+> is a reminder. Suggest a filter that separates them. Don't save anything.
+
+Reading a document sends its extracted text to the client and any model
+behind it. Even if search hides a sensitive snippet, `get_document` can
+return the text. To avoid sharing it, supply the phrase yourself.
+
+**Test the idea.**
+
+> Test new documents from HDFC Bank whose text contains “statement period”.
+> Show me the matching titles and flag anything that looks like a reminder.
+> Don't save a rule.
+
+With document reads, the agent can check up to 100 recent documents. You can
+also use [Test rule](/automations#test-a-rule) in Suchi. Neither test runs
+actions or asks a model to classify the documents. Intake-only triggers are
+skipped, not counted as misses.
+
+**Save when ready.**
+
+> Save a disabled automation called Bank statements. When a new document
+> from HDFC Bank contains “statement period”, add the Bank statement tag.
+
+Review the sender, phrase, tag and run order in the confirmation form. The
+link opens the disabled rule in **Automations**. Test it, then return to the
+list to enable it. If an equivalent rule exists, the link opens that rule
+instead and its enabled state stays unchanged.
+
+**Track the same statements.** The rule handles new arrivals, not past gaps.
+To keep a monthly check too, use your **Read & write** connection in the
+same filing system and ask separately:
+
+> Save a recurring View for HDFC Bank documents tagged Bank statement, from
+> January through June 2026. Count by statement start date.
+
+Confirm the View separately. It belongs to that connection's account.
+Older statements without the tag won't count. For a one-time check, skip
+the save and [ask about the months](#check-for-missing-statements).
 
 ## Verifying the connection
 
-Ask the MCP client to call `list_inbox` for a document connection or
-`list_automations` for drafts. Check the results in the token's bound system.
-Client startup behavior varies; do not rely on
-an automatic first tool call. Suchi's access logs (`journalctl -u suchi` or
-`docker logs -f suchi`) can help correlate route, status and request ID. Query text,
-credentials and document evidence are not diagnostic log fields.
-
-If you see `401 unauthorized`, check the token and environment; revocation or
-account disablement also prevents authentication. A `403` can mean a missing
-scope or capability: grant only what the requested operation needs. An unavailable
-object/system is a 404, not an invitation to retry in another archive. Create a
-new token after an administrator restores membership; old credentials do not revive.
+Ask for `list_inbox` on a document connection or `list_automations` on a
+draft connection. If a tool is missing, check the token's scopes and restart
+the adapter. A `401` means authentication failed, a `403` means access was
+denied and a `404` can mean the object or filing system isn't available.
 
 ## Revoking access
 
-Token management is session-only. Use Settings in the web app or an
-authenticated browser/OIDC session; the MCP token cannot list or revoke
-tokens itself. The commands below assume `SUCHI_SESSION` contains the signed-in
-browser's `suchi_session` cookie value.
+Choose **Revoke** in **Settings → API tokens**. Access ends immediately.
+Removing system membership also revokes credentials. Restoring membership
+doesn't restore the old token.
 
-```bash
-# List your tokens with the session cookie.
-curl -sS 'http://127.0.0.1:8000/api/tokens/?system=S02' \
-  -H "Cookie: suchi_session=$SUCHI_SESSION" | jq
-
-# Revoke by id.
-curl -sS -X DELETE 'http://127.0.0.1:8000/api/tokens/7?system=S02' \
-  -H "Cookie: suchi_session=$SUCHI_SESSION"
-```
-
-Revocation is immediate. Subsequent requests carrying the revoked token fail
-authentication.
-
-## Not covered here
-
-- **OAuth-scoped agent flows** — suchi's tokens are bearer tokens,
-  not OAuth. If you need OAuth resource-server semantics, front
-  suchi with an OAuth gateway.
-- **Multi-tenant MCP brokers** — one adapter, one token. For
-  per-user tokens on a shared runtime, run N adapters or wire the
-  runtime to pass the token per-request (a shape not yet supported
-  on the adapter side).
-
-Related:
-
-- [MCP reference](/mcp-server) — full tool schemas.
-- [External app via API token](/guides/external-app) — same token
-  flow, non-MCP consumer.
+See the [MCP reference](/mcp-server) for tool arguments and the
+[API token guide](/guides/external-app) for non-MCP clients.

@@ -109,11 +109,14 @@ func registerCreateSavedView(server *mcp.Server, client *suchiClient) {
 		filterJSON, _ := json.Marshal(filters)
 		body, _ := json.Marshal(map[string]string{"name": args.Name, "filter_json": string(filterJSON), "display": "list"})
 
-		message := fmt.Sprintf("Save a private View named %q in Suchi?\nSearch: %q", args.Name, args.Query)
-		if c := args.Coverage; c != nil {
-			message += fmt.Sprintf("\nMonthly coverage: %q through %q (date: %q)", c.From, c.To, c.Basis)
-		}
-		if result, err := confirmSave(req, body, message, "Save this View"); result != nil || err != nil {
+		result, err := confirmSave(req, body, "Save this View", func() (string, error) {
+			message := fmt.Sprintf("Save a private View named %q in Suchi?\nSearch: %q", args.Name, args.Query)
+			if c := args.Coverage; c != nil {
+				message += fmt.Sprintf("\nMonthly coverage: %q through %q (date: %q)", c.From, c.To, c.Basis)
+			}
+			return message, nil
+		})
+		if result != nil || err != nil {
 			return result, nil, err
 		}
 		b, err := client.do(ctx, "POST", "/api/saved_views/", bytes.NewReader(body))

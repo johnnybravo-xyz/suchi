@@ -371,6 +371,13 @@ action arrays wholesale. Writes require administrator access. An administrator's
 also requires `documents:read`. Only a signed-in administrator can edit,
 enable or delete rules. See [API](/api#automations-surface-apiautomations).
 
+`POST /api/automations/describe` numbers actions in execution order. Lower
+`order` values run first. An omitted or zero `order` uses the action's
+zero-based position in the submitted array. Ties keep array order.
+
+`assign_tags` and `remove_tags` need at least one ID in `tag_ids`. For
+`remove_correspondents`, an empty list removes all correspondents.
+
 Every successful metadata mutation is audited. Failures include the document
 and action kind in structured logs without document content.
 
