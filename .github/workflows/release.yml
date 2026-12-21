@@ -529,7 +529,7 @@ jobs:
 #   cosign verify \
 #     --certificate-identity-regexp 'https://github.com/johnnybravo-xyz/suchi/' \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-#     ghcr.io/johnnybravo-xyz/suchi:v0.7.0
+#     ghcr.io/johnnybravo-xyz/suchi:v0.8.0
 #
 # Verify a downloaded binary:
 #   sha256sum -c SHA256SUMS

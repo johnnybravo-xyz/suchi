@@ -58,8 +58,8 @@ v0.1.0 embeds frozen compatibility SQL in
 `0001_baseline.sql`, `user_version = 1`, lineage `stable-v1`. v0.2.0 added
 active migrations 0002–0003 and targets schema 3; v0.3.0 added 0004 and targets
 schema 4; v0.4.0 added 0005 and targets schema 5; v0.5.0 added 0006 and targets
-schema 6. v0.6.0 added no core migration. v0.7.0 adds 0007 and targets
-schema 7.
+schema 6. v0.6.0 added no core migration. v0.7.0 added 0007. v0.8.0 keeps
+schema 7 and its fingerprint unchanged.
 
 | Schema | First release | Exact fingerprint |
 | ---: | --- | --- |
@@ -229,7 +229,7 @@ do not duplicate them here.
    the exact commit and tag to GitHub:
 
    ```sh
-   export VERSION=v0.7.0
+   export VERSION=v0.8.0
    git tag -s "$VERSION" -m "suchi ${VERSION#v}"
    ./hack/verify-release-tag.sh "$VERSION"
    git push --atomic gh main "refs/tags/$VERSION"

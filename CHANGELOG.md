@@ -4,10 +4,15 @@ Notable user-visible changes to Suchi are recorded here.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
+**Before upgrading:** [Back up the whole archive and test a restore](https://docs.suchi.page/backup-restore#upgrade-and-rollback).
+No database migration is needed from v0.7.0. Both releases use schema 7.
+If you use MCP, script `suchi rescan` or have bookmarked recurring Views,
+review the **Breaking** changes below.
+
 ### Added
 
-- Build Suchi without Bun using the release's `suchi-<tag>-ui.tar.gz` and
-  `make build-prebuilt`. The archive is included in the signed `SHA256SUMS`.
 - Create and verify full offline backups with `suchi backup`. Restore into a
   new directory, resume interrupted transfers, or run a private clone drill.
   `suchi doctor --verify-restore` checks the result before startup. Preview
@@ -17,7 +22,6 @@ Notable user-visible changes to Suchi are recorded here.
 - `suchi doctor --check-rendered` reports dangling filing links.
   Stop the server and use `--repair-rendered` to repair verified links.
   Links without a proven owner are left for review.
-
 - **Connect an AI assistant** in **Settings → API tokens** creates a
   ready-to-copy MCP configuration. It starts with read-only access and
   shows which filing system the assistant can use.
@@ -43,6 +47,8 @@ Notable user-visible changes to Suchi are recorded here.
   In Quick Look and document details, a bar above the thumbnail fills when
   the full preview opens. Confidential and restricted documents stay hidden
   until revealed.
+- Build Suchi without Bun using `suchi-v0.8.0-ui.tar.gz` and
+  `make build-prebuilt`. The archive is included in the signed `SHA256SUMS`.
 
 ### Changed
 
@@ -71,15 +77,12 @@ Notable user-visible changes to Suchi are recorded here.
   longer disappear behind unrelated decisions in a busy Approvals queue.
 - You can review suggestions while dates and processing issues load. Quick Look
   opens immediately, and adding a file no longer rechecks every earlier upload.
-
 - Paired apps can show the name of the filing tree for their system, such as
   Household, separately from the archive name.
-
 - **Views** shows recurring documents above saved searches. Each strip marks
   matches in blue and finished months to check in amber. Choose **Show all**
   to see every tracker or **Compare all** to compare monthly counts. The
   calendar beside a saved search checks it without changing the view.
-
 - Open the stacked layers beside **Upload** to see the document queue, even
   when it's idle. The button shows **Processing** in blue and **Paused** or
   **Mail error** in amber. Mailbox failures are highlighted inside the queue.
@@ -1250,7 +1253,8 @@ version. Installations keep using the v0.2.0 artifacts.
   and saved document passwords are sealed at rest.
 - Setup, demo isolation, error responses, and capability removal fail closed.
 
-[Unreleased]: https://github.com/johnnybravo-xyz/suchi/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/johnnybravo-xyz/suchi/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/johnnybravo-xyz/suchi/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/johnnybravo-xyz/suchi/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/johnnybravo-xyz/suchi/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/johnnybravo-xyz/suchi/compare/v0.4.1...v0.5.0

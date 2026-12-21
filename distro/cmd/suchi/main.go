@@ -26,7 +26,7 @@ import (
 
 var loadedConfigFile string
 
-const developmentVersion = "v0.7.0-dev"
+const developmentVersion = "v0.8.0-dev"
 
 // Release builds inject these with -X; Docker builds have no .git metadata.
 var version string

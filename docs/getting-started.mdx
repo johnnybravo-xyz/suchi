@@ -16,7 +16,7 @@ docker run -d --name suchi --restart unless-stopped \
   -p 127.0.0.1:8000:8000 \
   -e PUBLIC_URL=http://127.0.0.1:8000 \
   -v suchi-data:/data \
-  ghcr.io/johnnybravo-xyz/suchi:v0.7.0
+  ghcr.io/johnnybravo-xyz/suchi:v0.8.0
 docker logs suchi 2>&1 | grep token_minted | tail -1
 ```
 
@@ -58,7 +58,7 @@ importing entity-specific templates; shared admins/host/backups remain trusted.
 
 The repository's `compose.yaml` defaults to the moving `latest` tag. For
 the same release as the Docker example, set
-`SUCHI_IMAGE=ghcr.io/johnnybravo-xyz/suchi:v0.7.0` in `.env` before starting.
+`SUCHI_IMAGE=ghcr.io/johnnybravo-xyz/suchi:v0.8.0` in `.env` before starting.
 For production, use the published digest instead.
 
 ```sh
@@ -92,7 +92,7 @@ brew install qpdf poppler tesseract                     # macOS
 Install the downloaded file (Linux amd64 shown) and start a local server:
 
 ```sh
-sudo install -m 0755 suchi-v0.7.0-linux-amd64 /usr/local/bin/suchi
+sudo install -m 0755 suchi-v0.8.0-linux-amd64 /usr/local/bin/suchi
 export DATA_DIR="$HOME/.local/share/suchi"
 export PUBLIC_URL=http://127.0.0.1:8000 LISTEN_ADDR=127.0.0.1:8000
 mkdir -p -m 0700 "$DATA_DIR"
@@ -117,7 +117,7 @@ optional mbsync helper live under
 
 If there's no binary for your platform, use the prebuilt UI from
 [GitHub Releases](https://github.com/johnnybravo-xyz/suchi/releases).
-Choose a release with a `suchi-<tag>-ui.tar.gz` asset. Verify the archive
+Download `suchi-v0.8.0-ui.tar.gz` for v0.8.0. Verify the archive
 against the [signed checksums](/release-process#sign-and-publish) before
 extracting it.
 
@@ -138,10 +138,10 @@ above. If you change the frontend, use `make build` with Bun instead.
 
 ## Image choice
 
-- `v0.7.0` / `latest` is the standard Alpine image. It indexes scanned PDFs
+- `v0.8.0` / `latest` is the standard Alpine image. It indexes scanned PDFs
   with Tesseract and includes the supported office, email, image, and archive
   extractors.
-- `v0.7.0-full` / `latest-full` is the full image. It adds OCRmyPDF so scanned
+- `v0.8.0-full` / `latest-full` is the full image. It adds OCRmyPDF so scanned
   PDF downloads can retain a searchable text layer.
 
 The Suchi application is otherwise the same. Use the published digest for the

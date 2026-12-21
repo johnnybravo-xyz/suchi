@@ -14,10 +14,12 @@ maintained separately in
 
 ## Seed data
 
+From a checkout of `suchi-demo`, with Suchi v0.8.0 on your path:
+
 ```bash
 export DATA_DIR="$(mktemp -d)" SUCHI_DEMO_MODE=1
 export LISTEN_ADDR=127.0.0.1:8000 PUBLIC_URL=http://127.0.0.1:8000
-suchi demo --corpus-file ./corpus-v0.7.0.tar.gz && suchi serve
+suchi demo --corpus-dir ./corpus && suchi serve
 ```
 
 Useful flags:
@@ -69,9 +71,9 @@ Evidence must come from the fixture. Reseeding preserves existing documents;
 updated fixtures take effect on a fresh demo volume at the next reset.
 
 The first three saved Views cover a hospital reimbursement, tax records and a
-passport renewal. The fourth checks a monthly sequence: payslips in the
-v0.7.0 tarball, rent receipts in the newer demo source. In **Rent receipts ·
-Flat 3A**, May has two receipts and April has none.
+passport renewal. Open `/app/#/views?recurring=4` for **Rent receipts · Flat 3A**.
+Six receipts cover only five months: May has two and April has none.
+The older v0.7.0 corpus uses payslips for the same example.
 
 **Recently added** starts with a Japanese electricity bill, a Korean mobile
 bill and a car loan repayment schedule. The seeder preserves manifest order;

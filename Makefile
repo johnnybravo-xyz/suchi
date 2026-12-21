@@ -175,11 +175,11 @@ clean:
 
 # Manually trigger release validation. Requires `gh` and an existing signed
 # annotated tag on the GitHub remote (create with
-# `git tag -s v0.7.0 && git push gh v0.7.0`).
+# `git tag -s v0.8.0 -m "suchi 0.8.0" && git push --atomic gh main refs/tags/v0.8.0`).
 # Validation-only is the default; `PUBLISH=true` explicitly enables the legacy
 # Actions publication graph instead of building on a separate runner.
 release:
-	@test -n "$(VERSION)" || (echo "usage: make release VERSION=v0.7.0 [PUBLISH=true]"; exit 1)
+	@test -n "$(VERSION)" || (echo "usage: make release VERSION=v0.8.0 [PUBLISH=true]"; exit 1)
 	@command -v gh >/dev/null || (echo "gh CLI is required (https://cli.github.com)"; exit 1)
 	@./hack/verify-release-tag.sh "$(VERSION)"
 	@bash hack/release-notes.sh "$(VERSION)" >/dev/null
