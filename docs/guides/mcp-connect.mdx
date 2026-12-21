@@ -74,6 +74,26 @@ Non-loopback binds require it. Never reuse `SUCHI_TOKEN`. The listener speaks
 plain HTTP: use TLS at a reverse proxy or keep traffic inside the tunnel.
 When proxying to loopback, use the loopback Host header upstream.
 
+## Find documents without sending their text
+
+> List every rent receipt from 2025. Include a link to each one.
+> Don't read the receipts themselves.
+
+Search skips excerpts by default and can page through the results. Links
+open Suchi after sign-in. A document read starts with metadata. Request a
+preview or the full text only if you want to send it to the assistant.
+
+> What needs filing, what needs my approval, and did any jobs fail?
+
+These are three different lists: `search_documents` with `is:inbox`,
+`list_approvals`, and `list_jobs` with `state: "dead"`.
+
+> Which insurance policies expire in the next 90 days? Link to each policy.
+
+With Calendar access, the assistant can use `list_document_dates` with the
+`expiry` role and a date range. It reports accepted dates, not predictions.
+A policy without a recorded expiry won't appear.
+
 ## Check for missing statements
 
 > Which HDFC Bank statements am I missing from January through June 2026?
@@ -108,9 +128,8 @@ statements and a reminder. Use your own document IDs:
 > Read only documents 41, 57 and 62. The first two are statements, the last
 > is a reminder. Suggest a filter that separates them. Don't save anything.
 
-Reading a document sends its extracted text to the client and any model
-behind it. Even if search hides a sensitive snippet, `get_document` can
-return the text. To avoid sharing it, supply the phrase yourself.
+A preview or full read sends text to the client and any model behind it.
+To avoid sharing text, supply the phrase yourself.
 
 **Test the idea.**
 
@@ -146,7 +165,7 @@ the save and [ask about the months](#check-for-missing-statements).
 
 ## Verifying the connection
 
-Ask for `list_inbox` on a document connection or `list_automations` on a
+Ask for `list_approvals` on a document connection or `list_automations` on a
 draft connection. If a tool is missing, check the token's scopes and restart
 the adapter. A `401` means authentication failed, a `403` means access was
 denied and a `404` can mean the object or filing system isn't available.

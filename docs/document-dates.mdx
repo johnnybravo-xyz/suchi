@@ -136,6 +136,20 @@ across all years. The banner counts documents, not dates. You can filter
 by **Date role** and page through 500 dates at a time. **Open full calendar**
 clears the document and role filters and returns to the current month.
 
+### Ask an MCP client about dates
+
+The [Suchi MCP server](/mcp-server) offers `list_document_dates` with
+`documents:read` and **Manage document dates**. It returns accepted dates
+whose source text is still current, with private document links but no
+quoted text. Calendar and recurring Views keep accepted dates after a
+rescan, even if the source changed. The assistant leaves those dates out
+and reports how many it skipped on each page (`skipped_stale`). Follow
+`next_page` even when the current page is empty.
+
+Set `from` and `to` to the same day to exclude month-only and year-only
+dates. Wider ranges use the same first-day sorting as Calendar, but results
+show only the known parts of each date, such as `2026-08` or `2026`.
+
 ### Add a reviewed date to another calendar
 
 Only reviewed, accepted dates with an exact day offer export. In Calendar or

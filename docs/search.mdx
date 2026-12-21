@@ -378,8 +378,16 @@ one-time query or checks an existing View without saving. `create_saved_view`
 sends a confirmed search through the same View validation as the web app.
 The API owns query parsing, scoring, pagination and visibility.
 
-`get_document` retrieves one authorized result after selection. MCP never
-bypasses object authorization.
+For Inbox documents, call `search_documents` with `query: "is:inbox"`.
+`list_approvals` is for human decisions and `list_jobs` is for background
+work. Search starts at `page: 1` with 10 results per page (maximum 25).
+Keep `query` and `page_size` the same as you advance through `total_pages`.
+Results include signed-in document links. Excerpts are off unless you set
+`include_snippets: true`.
+
+`get_document` returns metadata by default. Set `content: "preview"` for
+up to 4,096 characters of extracted text or `content: "full"` for the
+entire text. Neither mode bypasses document permissions.
 
 ## Performance and safety bounds
 

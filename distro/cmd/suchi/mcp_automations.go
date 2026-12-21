@@ -125,10 +125,7 @@ func registerAutomations(server *mcp.Server, client *suchiClient) {
 			return nil, nil, errors.New("missing rule ID; check list_automations before trying again")
 		}
 		q := url.Values{"edit": {strconv.FormatInt(result.ID, 10)}}
-		if client.systemCode != "" {
-			q.Set("system", client.systemCode)
-		}
-		result.URL = client.base + "/app/#/automations?" + q.Encode()
+		result.URL = client.appURL("automations", q)
 		return textResult(json.Marshal(result))
 	})
 }

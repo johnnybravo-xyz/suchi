@@ -34,8 +34,61 @@ func registerListSavedViews(server *mcp.Server, client *suchiClient) {
 		if args.Page > 0 {
 			q.Set("page", strconv.Itoa(args.Page))
 		}
-		return textResult(client.do(ctx, "GET", "/api/saved_views/?"+q.Encode(), nil))
+		out, err := readMCPObject(client.do(ctx, "GET", "/api/saved_views/?"+q.Encode(), nil))
+		if err != nil {
+			return nil, nil, err
+		}
+		rows, ok := out["results"].([]any)
+		if !ok {
+			return nil, nil, errors.New("suchi returned invalid View results")
+		}
+		for _, item := range rows {
+			row, _ := item.(map[string]any)
+			id := mcpInteger(row["id"])
+			raw, _ := row["filter_json"].(string)
+			filters, err := readMCPObject([]byte(raw), nil)
+			if err != nil || id < 1 {
+				return nil, nil, errors.New("suchi returned an invalid View")
+			}
+			row["url"] = client.savedViewURL(id, filters)
+		}
+		return textResult(json.Marshal(out))
 	})
+}
+
+// Match savedViewHash in ui/src/lib/documentFilters.js. Ordinary Views
+// open the Documents list with their filters, not a View detail route.
+func (c *suchiClient) savedViewURL(id int64, filters map[string]any) string {
+	if filters["coverage"] != nil {
+		return c.appURL("views", url.Values{"recurring": {strconv.FormatInt(id, 10)}})
+	}
+	q := url.Values{}
+	for key, value := range filters {
+		if value == nil || value == "" || key == "system" {
+			continue
+		}
+		if key == "jd_category_id" {
+			key = "jd"
+		}
+		if items, ok := value.([]any); ok {
+			var csv strings.Builder
+			for i, item := range items {
+				if i > 0 {
+					csv.WriteByte(',')
+				}
+				fmt.Fprint(&csv, item)
+			}
+			q.Set(key, csv.String())
+		} else {
+			q.Set(key, fmt.Sprint(value))
+		}
+	}
+	// Documents understands version through the rich query, not a route parameter.
+	if mode := q.Get("version"); mode != "" {
+		q.Set("q", strings.TrimSpace(q.Get("q")+" version:"+mode))
+		q.Del("version")
+	}
+	return c.appURL("documents", q)
 }
 
 type viewCoverageArgs struct {
@@ -76,7 +129,24 @@ func registerViewCoverage(server *mcp.Server, client *suchiClient) {
 			}
 			q.Set("page", strconv.Itoa(args.Page))
 		}
-		return textResult(client.do(ctx, "GET", path+"?"+q.Encode(), nil))
+		out, err := readMCPObject(client.do(ctx, "GET", path+"?"+q.Encode(), nil))
+		if err != nil {
+			return nil, nil, err
+		}
+		if args.Month != "" {
+			if err := client.linkDocumentResults(out, false); err != nil {
+				return nil, nil, err
+			}
+		}
+		if args.ViewID > 0 {
+			q.Set("recurring", strconv.FormatInt(args.ViewID, 10))
+			q.Del("page")
+			if args.Month == "unknown" {
+				q.Del("month") // The checklist only opens numbered months via URL.
+			}
+			out["url"] = client.appURL("views", q)
+		}
+		return textResult(json.Marshal(out))
 	})
 }
 
@@ -119,22 +189,15 @@ func registerCreateSavedView(server *mcp.Server, client *suchiClient) {
 		if result != nil || err != nil {
 			return result, nil, err
 		}
-		b, err := client.do(ctx, "POST", "/api/saved_views/", bytes.NewReader(body))
-		if err != nil || args.Coverage == nil {
-			return textResult(b, err)
+		created, err := readMCPObject(client.do(ctx, "POST", "/api/saved_views/", bytes.NewReader(body)))
+		if err != nil {
+			return nil, nil, err
 		}
-		var created struct {
-			ID  int64  `json:"id"`
-			URL string `json:"url"`
-		}
-		if json.Unmarshal(b, &created) != nil || created.ID <= 0 {
+		id := mcpInteger(created["id"])
+		if id <= 0 {
 			return nil, nil, errors.New("missing View ID; check list_saved_views before trying again")
 		}
-		q := url.Values{"recurring": {strconv.FormatInt(created.ID, 10)}}
-		if client.systemCode != "" {
-			q.Set("system", client.systemCode)
-		}
-		created.URL = client.base + "/app/#/views?" + q.Encode()
+		created["url"] = client.savedViewURL(id, filters)
 		return textResult(json.Marshal(created))
 	})
 }

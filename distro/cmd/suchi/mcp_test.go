@@ -207,6 +207,7 @@ func connectMCPTestSession(t *testing.T, opts *mcp.ClientOptions, handler http.H
 	server := mcp.NewServer(&mcp.Implementation{Name: "suchi-test", Version: "test"}, nil)
 	target := newSuchiClient(api.URL, "token")
 	target.canRead, target.canWrite, target.canDraft = true, true, true
+	target.canDates, target.canShare = true, true
 	target.systemCode = "S02"
 	registerTools(server, target)
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()

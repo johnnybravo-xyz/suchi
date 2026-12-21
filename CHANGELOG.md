@@ -14,6 +14,9 @@ Notable user-visible changes to Suchi are recorded here.
   Stop the server and use `--repair-rendered` to repair verified links.
   Links without a proven owner are left for review.
 
+- MCP clients can page through search results, open signed-in links to
+  documents and Views, and check accepted Calendar dates with `list_document_dates`.
+  The assistant reports how many dates it skipped because their source changed.
 - In **Automations**, use **Test rule** to see which recent documents match
   before saving. No actions run and no documents change.
 - MCP clients can inspect rules and, after confirmation, save a disabled
@@ -33,6 +36,10 @@ Notable user-visible changes to Suchi are recorded here.
 - `suchi mcp --http` now requires a separate `SUCHI_MCP_LISTEN_TOKEN`
   outside loopback. Configure the client to send it as a bearer token.
   Local stdio clients need no change.
+- MCP search now omits excerpts unless `include_snippets` is true.
+  `get_document` returns metadata by default; request `preview` or `full`
+  for text. Replace `list_inbox` with `list_approvals` or `list_jobs`.
+  For the document Inbox, search for `is:inbox`.
 - Recurring document links now use `?recurring=` instead of `?coverage=`.
   Update existing bookmarks to open the same checklist or comparison.
 - **CLI:** `suchi rescan` now requires a filter or `--all`. The preview and

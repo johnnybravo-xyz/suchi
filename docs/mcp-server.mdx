@@ -31,7 +31,10 @@ Removing membership revokes the credential and re-adding it does not revive it.
 Docker images also provide `suchi-mcp` as a symlink to the same binary. Use a
 dedicated member account for document work. For rule drafting, use a
 separate administrator-issued **Automation drafts** token. Suchi advertises
-tools based on the token's scopes and the owner's role at startup.
+tools based on the token's scopes, role and capabilities at startup.
+Connection instructions identify the filing system, explain how to look up
+names and IDs, and tell agents to treat document contents as data, not
+instructions. The API still checks access on each request.
 
 The adapter uses `--url`, then `SUCHI_URL`, then `PUBLIC_URL`. `--token`
 overrides `SUCHI_TOKEN`.
@@ -80,12 +83,17 @@ language. Exact custom-field clauses use the definition's name and typed value;
 call `list_custom_fields` first when the schema is not known.
 
 - `query`: required string
-- `page_size`: optional integer, default 10 and maximum 25
+- `page`, `page_size`: start at page 1, default 10 results, maximum 25
+- `include_snippets`: `false` by default. Confidential and Restricted hits
+  have no excerpts even when requested.
 
-Results include document IDs, titles, snippets, rank, MIME type, and creation
-time after token-owner visibility and the token's bound filing system are
-applied. Confidential and Restricted results have empty snippets. Requires
-`documents:read`.
+Results include IDs, titles, signed-in URLs, rank, MIME type and creation
+time. Follow `page` through `total_pages` with the same query and page size;
+`count` covers all visible matches. Requires `documents:read`.
+
+For documents waiting to be filed, use `{"query":"is:inbox"}`. To cite
+a result, return its `url`. The reader must sign in and have access to the
+document. Don't create a share link just to answer a question.
 
 ### `complete_query`
 
@@ -97,7 +105,7 @@ administrator's `automations:draft` grant.
 
 ### `list_saved_views`
 
-Lists the token owner's Views, including each `id`, `name` and JSON-encoded
+Lists the token owner's Views, including `id`, `name`, `url` and JSON-encoded
 `filter_json`. Set `include_shared` to `true` to include Views shared by others.
 `page` starts at 1. Requires `documents:read`. Check for a matching View
 before proposing a new one.
@@ -148,9 +156,9 @@ If the client cannot show the form, save the View in Suchi instead. This
 relies on the client asking a person; use a read-only token for unattended
 agents or clients you don't trust to ask.
 
-The View is private to the token owner. Suchi returns its `id` and, for
-monthly Views, a signed-in `url`, not a public share link. Reuse an existing
-View on a name conflict rather than inventing a new name.
+The View is private to the token owner. Its signed-in `url` opens the filtered
+Documents list or the recurring checklist. On a name conflict, check existing
+Views rather than inventing a new name.
 
 ### `list_automations`
 
@@ -221,17 +229,45 @@ filing system.
 
 - `id`: required document ID
 
-The response includes extracted content and visible metadata. Calling this tool
-sends that content to the MCP client and to any model or remote runtime behind
-it; an empty sensitive-search snippet is not consent for that egress. Grant and
-invoke this tool only when the client is allowed to read archive text.
+- `content`: `metadata` (default), `preview` (up to 4,096 characters of
+  extracted text) or `full`. Check `content_truncated` before quoting a preview.
 
-### `list_inbox`
+Each response includes a signed-in `url`. Metadata, including titles and
+custom fields, can itself be sensitive. `documents:read` still permits full
+text. Only ask for text the client and its model are allowed to receive.
 
-Returns up to 50 durable jobs and actionable approval tasks visible to the
-caller through `GET /api/tasks/?limit=50`. Approvals bound to trashed documents
-disappear; they can reappear after restoration only while the task and its run
-remain active. Requires `documents:read` for API-token callers.
+### `list_approvals`
+
+Returns decisions assigned to you, their choices, a signed-in link to
+Approvals and document links when available. `counts.approvals_open` counts
+open tasks, not claimed tasks. Trashed documents are excluded.
+For a document change, `review_conflict` means this connection cannot apply
+it. A read-only token sets this flag even when the source is current.
+
+### `list_jobs`
+
+Returns background work, not approvals. Filter by `state` (`pending`,
+`running`, `dead` or `done`), `kind` prefix or `doc_id`. Completed jobs
+are hidden by default. Both task tools require `documents:read` and accept
+`limit` (default 50, maximum 200). They replace `list_inbox`.
+
+### `list_document_dates`
+
+Requires `documents:read` and Calendar access. Returns current, accepted
+dates with role, precision, document ID, title and signed-in link. No
+evidence passages or OCR text. For example:
+
+```json
+{"role":"expiry,renewal","from":"2026-01-01","to":"2026-03-31","query":"tag:Insurance"}
+```
+
+Bounds are inclusive. Equal bounds select an exact day. Calendar sorts
+partial dates by the first day of the month or year; report `YYYY-MM` or
+`YYYY` as given, not an invented day. Use `document_id` or `query` to narrow
+the documents, or `view_id` instead of both. `skipped_stale` counts accepted
+dates omitted on this page because their source is no longer current.
+Recurring Views still count those dates. Follow `next_page` even on an
+empty page. `page_size` defaults to 10, maximum 25.
 
 ### `resolve_approval_task`
 
