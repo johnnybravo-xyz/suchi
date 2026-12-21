@@ -39,6 +39,8 @@ for ref in "$image:$tag" "$image:$tag-full"; do
   fi
 done
 
+# Public downloads must also work when unpacked by a different user.
+umask 022
 out=dist/release
 mkdir -p dist
 mkdir "$out"

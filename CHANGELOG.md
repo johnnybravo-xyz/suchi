@@ -92,6 +92,8 @@ review the **Breaking** changes below.
 - **Settings** keeps profile edits when you upload a photo and model drafts
   when saving fails. Language changes work without a display name. Names
   in any script have the same 120-character limit.
+- The standard image can read Outlook MSG files even when built from a
+  checkout with owner-only permissions.
 - Watched folders now skip other filesystems on illumos and the BSDs.
   On Unix, a sidecar on another device also keeps its document out of intake.
 - **Watched folders** follows the selected filing system. Saving a model

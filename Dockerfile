@@ -126,14 +126,14 @@ RUN apt-get update && \
 # stays with Poppler.
 RUN sed -i 's|<policy domain="coder" rights="none" pattern="PDF" />|<policy domain="coder" rights="write" pattern="{PDF,PDFA,AI,EPDF,POCKETMOD}" />|; /<\/policymap>/i\  <policy domain="coder" rights="none" pattern="{PS,PS2,PS3,EPS,EPS2,EPS3,EPSF,EPSI,EPI,XPS}" />' /etc/ImageMagick-6/policy.xml
 RUN useradd -u 65532 -m -s /usr/sbin/nologin suchi && \
+    mkdir -p /usr/local/share/licenses/anydoc /usr/local/share/licenses/suchi && \
     mkdir -p /data && chown 65532:65532 /data && chmod 0750 /data
 
 COPY --from=build /out/suchi /usr/local/bin/suchi
 ARG TARGETARCH
 COPY --from=anydoc --chmod=0755 /${TARGETARCH}/anydoc /usr/local/bin/anydoc
-COPY --from=anydoc /${TARGETARCH}/LICENSE /usr/local/share/licenses/anydoc/LICENSE
-COPY LICENSE /usr/local/share/licenses/suchi/LICENSE
-COPY NOTICE /usr/local/share/licenses/suchi/NOTICE
+COPY --from=anydoc --chmod=0644 /${TARGETARCH}/LICENSE /usr/local/share/licenses/anydoc/LICENSE
+COPY --chmod=0644 LICENSE NOTICE /usr/local/share/licenses/suchi/
 
 RUN ln -s suchi /usr/local/bin/suchi-mcp
 
@@ -168,17 +168,17 @@ RUN apk add --no-cache \
 RUN sed -i '/<\/policymap>/i\  <policy domain="coder" rights="write" pattern="{PDF,PDFA,AI,EPDF,POCKETMOD}" />\n  <policy domain="coder" rights="none" pattern="{PS,PS2,PS3,EPS,EPS2,EPS3,EPSF,EPSI,EPI,XPS}" />' /etc/ImageMagick-7/policy.xml
 
 RUN adduser -D -u 65532 -s /sbin/nologin suchi && \
+    mkdir -p /usr/local/share/licenses/anydoc /usr/local/share/licenses/suchi /usr/local/share/doc/suchi-msgconvert && \
     mkdir -p /data && chown 65532:65532 /data && chmod 0750 /data
 
 COPY --from=build /out/suchi /usr/local/bin/suchi
 ARG TARGETARCH
 COPY --from=anydoc --chmod=0755 /${TARGETARCH}/anydoc /usr/local/bin/anydoc
-COPY --from=anydoc /${TARGETARCH}/LICENSE /usr/local/share/licenses/anydoc/LICENSE
-COPY LICENSE /usr/local/share/licenses/suchi/LICENSE
-COPY NOTICE /usr/local/share/licenses/suchi/NOTICE
+COPY --from=anydoc --chmod=0644 /${TARGETARCH}/LICENSE /usr/local/share/licenses/anydoc/LICENSE
+COPY --chmod=0644 LICENSE NOTICE /usr/local/share/licenses/suchi/
 COPY --from=msgconvert-build /out/Outlook /usr/local/share/perl5/site_perl/Email/Outlook
-COPY packaging/msgconvert/msgconvert /usr/local/bin/msgconvert
-COPY packaging/msgconvert/NOTICE /usr/local/share/doc/suchi-msgconvert/NOTICE
+COPY --chmod=0755 packaging/msgconvert/msgconvert /usr/local/bin/msgconvert
+COPY --chmod=0644 packaging/msgconvert/NOTICE /usr/local/share/doc/suchi-msgconvert/NOTICE
 
 RUN ln -s suchi /usr/local/bin/suchi-mcp
 

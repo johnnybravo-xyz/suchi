@@ -100,8 +100,17 @@ jobs:
 
       - name: Assert shared format tools
         run: |
-          docker exec "suchi-smoke-$LANE" sh -c \
-            'command -v anydoc && command -v djvutxt && command -v msgconvert'
+          docker exec "suchi-smoke-$LANE" sh -ec '
+            command -v anydoc
+            command -v djvutxt
+            test -x "$(command -v msgconvert)"
+            test -r /usr/local/share/licenses/anydoc/LICENSE
+            test -r /usr/local/share/licenses/suchi/LICENSE
+            test -r /usr/local/share/licenses/suchi/NOTICE
+            if [ "$OCR_ENGINE" = tesseract ]; then
+              test -r /usr/local/share/doc/suchi-msgconvert/NOTICE
+            fi
+          '
           arch=$(docker image inspect "suchi:smoke-$LANE" --format '{{.Architecture}}')
           docker cp "suchi-smoke-$LANE:/usr/local/bin/anydoc" "$RUNNER_TEMP/image-anydoc"
           docker cp "suchi-smoke-$LANE:/usr/local/share/licenses/anydoc/LICENSE" "$RUNNER_TEMP/image-anydoc-license"
