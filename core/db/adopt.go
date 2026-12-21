@@ -14,10 +14,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/johnnybravo-xyz/suchi/core/internal/fsync"
 )
 
 const (
@@ -254,6 +257,17 @@ func adoptBeta(ctx context.Context, d *DB, compatibility, stableMigrations []Mig
 	})
 }
 
+// VerifyArchive checks a recovery point without migrating or adopting it.
+func VerifyArchive(ctx context.Context, d *DB) error {
+	if err := verifyStableSchema(ctx, d.Read); err != nil {
+		return err
+	}
+	if err := checkIntegrity(ctx, d.Read); err != nil {
+		return err
+	}
+	return checkForeignKeys(ctx, d.Read)
+}
+
 func verifyStableSchema(ctx context.Context, q schemaQueryer) error {
 	state, err := inspectSchema(ctx, q)
 	if err != nil {
@@ -349,7 +363,7 @@ func createAdoptionSnapshot(ctx context.Context, d *DB) (string, error) {
 	if err := os.Chmod(temporary, 0o600); err != nil {
 		return "", err
 	}
-	file, err := os.Open(temporary)
+	file, err := os.OpenFile(temporary, os.O_RDWR, 0)
 	if err != nil {
 		return "", err
 	}
@@ -359,7 +373,7 @@ func createAdoptionSnapshot(ctx context.Context, d *DB) (string, error) {
 	if err := errors.Join(statErr, syncErr, closeErr); err != nil {
 		return "", err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		return "", fmt.Errorf("snapshot mode is %s, want regular 0600", info.Mode())
 	}
 
@@ -377,20 +391,11 @@ func createAdoptionSnapshot(ctx context.Context, d *DB) (string, error) {
 			}
 			return "", err
 		}
-		if err := syncDirectory(parent); err != nil {
+		if err := fsync.Dir(parent); err != nil {
 			_ = os.Remove(finalPath)
 			return "", err
 		}
 		return finalPath, nil
 	}
 	return "", errors.New("could not allocate a unique snapshot name")
-}
-
-func syncDirectory(path string) error {
-	directory, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer directory.Close()
-	return directory.Sync()
 }

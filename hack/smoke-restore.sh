@@ -64,13 +64,41 @@ test "$(sqlite3 "$SNAPSHOT" "SELECT count(*) FROM settings WHERE key='llm.api_ke
     AND length(json_extract(value_json, '$.ciphertext')) > 0 AND instr(value_json, 'restore-drill-only') = 0")" = 1
 
 SOURCE_DIR="$DATA_DIR"
-DATA_DIR="$(mktemp -d "$BENCH_TMPDIR/suchi-restore.XXXXXX")"
-cp -a "$SOURCE_DIR/." "$DATA_DIR/"
+export PUBLIC_URL="$BASE"
+# Exercise both recovery paths: a stopped-directory copy as the source,
+# then a full dump with an interrupted clone and a normal restore.
+DATA_DIR="$WORK_DIR/suchi-copy"
+cp -a "$SOURCE_DIR" "$DATA_DIR"
+mkdir "$WORK_DIR/dumps"
+DUMP="$WORK_DIR/dumps/full"
+"$SUCHI_BIN" backup create --out "$WORK_DIR/dumps/older"
+"$SUCHI_BIN" backup create --out "$DUMP"
+"$SUCHI_BIN" backup verify --from "$DUMP"
+"$SUCHI_BIN" backup test-restore --from "$DUMP" --scratch "$WORK_DIR"
+"$SUCHI_BIN" backup prune --older-than 7d
+"$SUCHI_BIN" backup prune --dir "$WORK_DIR/dumps" --older-than 1ns
+test -s "$WORK_DIR/dumps/older/manifest.json"
+"$SUCHI_BIN" backup prune --dir "$WORK_DIR/dumps" --older-than 1ns --apply
+test ! -e "$WORK_DIR/dumps/older"
+test -s "$DUMP/manifest.json"
+hash="$(sqlite3 "$SOURCE_DIR/suchi.db" "SELECT original_blob FROM documents WHERE id=$DOC_ID")"
+mv "$DUMP/blobs/$hash" "$WORK_DIR/held"
+if "$SUCHI_BIN" restore --clone --from "$DUMP" --to "$WORK_DIR/clone"; then
+    echo 'restore accepted an incomplete dump' >&2
+    exit 1
+fi
+test ! -e "$WORK_DIR/clone"
+mv "$WORK_DIR/held" "$DUMP/blobs/$hash"
+"$SUCHI_BIN" restore --clone --resume --from "$DUMP" --to "$WORK_DIR/clone"
+DATA_DIR="$WORK_DIR/clone" "$SUCHI_BIN" doctor --verify-restore
+DATA_DIR="$WORK_DIR/suchi-restored"
+"$SUCHI_BIN" restore --from "$DUMP" --to "$DATA_DIR"
+"$SUCHI_BIN" doctor --verify-restore
 cmp "$SOURCE_DIR/.decrypt-key" "$DATA_DIR/.decrypt-key"
 test "$(sqlite3 "$DATA_DIR/suchi.db" 'PRAGMA integrity_check')" = ok
 test -z "$(sqlite3 "$DATA_DIR/suchi.db" 'PRAGMA foreign_key_check')"
 SUCHI_LOG="$DATA_DIR/suchi.log"
-ADMIN_COOKIES="$DATA_DIR/admin.cookies"
+# The client cookie jar lives outside Suchi's managed archive.
 bench_start_suchi
 for ((attempt = 0; attempt < 60; attempt++)); do
     if curl -fsS "$BASE/readyz" >/dev/null 2>&1; then break; fi

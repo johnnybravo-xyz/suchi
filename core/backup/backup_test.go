@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,7 @@ func TestSnapshot(t *testing.T) {
 	}
 	entry := manifest.Backups[0]
 	backup := filepath.Join(dataDir, "backups", entry.ID)
-	digest, size, err := digestFile(backup)
+	digest, size, err := digestFile(t.Context(), backup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestSnapshotNamesAndRestoreAreGuarded(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode().Perm() != 0o600 {
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 			t.Fatalf("backup %s mode=%o, want 600", entry.ID, info.Mode().Perm())
 		}
 	}
@@ -133,7 +134,7 @@ func TestSnapshotNamesAndRestoreAreGuarded(t *testing.T) {
 	if err := Restore(t.Context(), dataDir, id); err != nil {
 		t.Fatal(err)
 	}
-	digest, size, err := digestFile(target)
+	digest, size, err := digestFile(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +161,7 @@ func TestSnapshotNamesAndRestoreAreGuarded(t *testing.T) {
 		t.Fatalf("restored user_version=%d, want %d", version, db.StableSchemaVersion)
 	}
 
-	before, _, err := digestFile(target)
+	before, _, err := digestFile(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +189,7 @@ func TestSnapshotNamesAndRestoreAreGuarded(t *testing.T) {
 	if err := Restore(t.Context(), dataDir, id); err == nil || !strings.Contains(err.Error(), "SHA-256") {
 		t.Fatalf("same-size tampered restore error = %v", err)
 	}
-	after, _, err := digestFile(target)
+	after, _, err := digestFile(t.Context(), target)
 	if err != nil {
 		t.Fatal(err)
 	}

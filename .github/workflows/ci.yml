@@ -96,7 +96,7 @@ jobs:
             echo "::endgroup::"
           done
 
-  windows-dedup:
+  windows-storage:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -108,6 +108,8 @@ jobs:
           go-version-file: go.work
           cache-dependency-path: '**/go.sum'
       - run: go test -count=1 -run '^TestConcurrentDuplicatePuts$' ./core/blob
+      - run: go test -count=1 -run '^(TestSnapshot|TestSnapshotNamesAndRestoreAreGuarded|TestFullModelCredentials)$' ./core/backup
+      - run: go test -count=1 -run '^Test(Open|StableCatalogAndBetaAdoption)' ./core/db
 
   ui:
     runs-on: ubuntu-latest

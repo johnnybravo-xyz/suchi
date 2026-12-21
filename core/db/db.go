@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/johnnybravo-xyz/suchi/core/archivelock"
@@ -37,6 +38,15 @@ type DB struct {
 	Read        *sql.DB
 	Path        string
 	archiveLock *archivelock.Lock
+}
+
+func sqliteFileURI(abs string) string {
+	path := filepath.ToSlash(abs)
+	// Keep a Windows drive letter in the path, not the URI host.
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String()
 }
 
 // Open opens (or creates) the SQLite database at path and returns the
@@ -72,7 +82,7 @@ func Open(ctx context.Context, path string) (*DB, error) {
 	//   the normal page cache path, so lowering this does not affect the
 	//   Write pool's single-writer discipline.
 	// _pragma=temp_store(MEMORY) — temp tables/indexes stay in RAM.
-	dsn := (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}).String() + "?" + url.Values{
+	dsn := sqliteFileURI(abs) + "?" + url.Values{
 		"_pragma": []string{
 			"journal_mode(WAL)",
 			"synchronous(NORMAL)",
@@ -124,7 +134,7 @@ func OpenReadOnly(ctx context.Context, path string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve db path: %w", err)
 	}
-	dsn := (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}).String() + "?" + url.Values{
+	dsn := sqliteFileURI(abs) + "?" + url.Values{
 		"mode": []string{"ro"},
 		"_pragma": []string{
 			"busy_timeout(5000)",

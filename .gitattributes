@@ -1,1 +1,3 @@
 core/ui/spa/dist/** linguist-generated=true -whitespace
+# SQLite retains the embedded SQL in the schema fingerprint.
+core/db/**/*.sql text eol=lf

@@ -75,6 +75,10 @@ func main() {
 		os.Exit(runImport(os.Args[2:]))
 	case "gc":
 		os.Exit(runGC(os.Args[2:]))
+	case "backup":
+		os.Exit(runBackup(os.Args[2:]))
+	case "restore":
+		os.Exit(runRecovery("restore", os.Args[2:]))
 	case "auth":
 		os.Exit(runAuth(os.Args[2:]))
 	case "taxonomy":
@@ -133,9 +137,11 @@ Usage:
   suchi healthcheck               probe /readyz on LISTEN_ADDR (for Docker HEALTHCHECK)
   suchi import [flags]            point --from at your existing DMS's export bundle
   suchi gc [flags]                reclaim unreferenced blobs (dry-run default)
+  suchi backup <command>          create, verify, test-restore or prune backups
+  suchi restore --from DIR --to DIR  restore a full backup to a new directory [--clone] [--resume]
   suchi auth reset-two-factor   disable local 2FA for one account while the server is stopped
   suchi taxonomy <command>        validate, import, export, or merge taxonomy
-  suchi doctor [flags]            diagnostic report; optionally scrub CAS integrity
+  suchi doctor [flags]            diagnostics, CAS scrub and rendered link checks or repair
   suchi mcp [--http :port]        start an MCP server (stdio by default, Streamable HTTP with --http)
   suchi demo --corpus-file FILE   seed DATA_DIR from an explicit demo corpus
   suchi refile [flags]            re-run automations + enqueue re-render on every live doc after filing changes

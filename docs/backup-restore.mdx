@@ -4,9 +4,9 @@ description: "Create a consistent backup of the database, blobs, and credential 
 ---
 
 **Automatic snapshots protect the database only.** For disaster recovery,
-[stop and copy](#stop-and-copy) the whole archive or take an
+[create a full backup](#full-archive-backup) with writers stopped or take an
 [atomic filesystem snapshot](#atomic-filesystem-snapshot). Keep an encrypted
-copy off-host and [test the restore](#restore).
+copy off-host and test the restore.
 
 `DATA_DIR` (`/data` in the images) contains:
 
@@ -82,10 +82,107 @@ disables both snapshots and scheduled audit pruning. Run
 [`suchi doctor`](/cli#suchi-doctor) to see snapshot age, not to verify contents.
 Offline GC consults the live database and can reclaim blobs an older snapshot needs.
 
-There is no `suchi restore` command. The internal database restore routine
-accepts only manifest-listed regular files, checks size and SHA-256, and
-replaces `suchi.db` after removing stale WAL and shared-memory files. It
-does not restore blobs, the credential key or configuration.
+`suchi restore` takes a full backup directory, not an automatic `.db` snapshot.
+
+## Full archive backup
+
+Run as the service user. Stop the server and other writers for creation.
+Use a trusted, private parent directory outside `DATA_DIR`. The output path
+must not exist. Restart the source once creation succeeds.
+
+```sh
+suchi backup create --out /safe/suchi/dec21
+suchi backup verify --from /safe/suchi/dec21
+suchi backup test-restore --from /safe/suchi/dec21 --scratch /scratch
+```
+
+The directory contains a consistent SQLite snapshot, every referenced blob
+(including Trash and prior versions), the configured credential key and a
+manifest with checksums, blob sizes, version, schema, time and document counts.
+It excludes unreferenced bytes, generated filing links, earlier snapshots and
+external configuration. **This backup includes secrets and is not encrypted.**
+Encrypt it for storage and transport. Hashes detect corruption, not malicious
+replacement. Restore only trusted backups.
+
+Verify checks schema, SQLite integrity, foreign keys, credentials, the inventory
+and file hashes. Test-restore goes further: it restores an isolated clone,
+reopens it, checks its links and data, then removes the scratch directory.
+It needs space for another archive. It does not start a listener or test login
+or external integrations.
+
+### Restore a full backup
+
+Use the same Suchi release. Choose a private, trusted parent directory on a
+local filesystem that supports SQLite locking, file permissions, directory
+renames and symbolic links for the rendered tree. Full backups and restores
+do not require hard links, but a filesystem without symlinks (such as FAT)
+is not a suitable archive destination. Use the same kind of storage for
+`--scratch`.
+
+Run in the final filesystem namespace: filing links use absolute paths. For
+containers, mount the **parent** of the new archive so the final path can be
+published by rename. Do not move it afterward.
+
+```sh
+suchi restore --from /safe/suchi/dec21 --to /srv/suchi-restored
+DATA_DIR=/srv/suchi-restored suchi doctor --verify-restore
+```
+
+The target must not exist. Suchi checks the staged data and regenerates
+filing links before publishing the directory. The restored key is always
+`.decrypt-key` there; remove any old `DECRYPT_KEY_FILE` override or point it
+at that file.
+
+After a transfer interruption, stop other transfer jobs and repeat the restore
+with `--resume` and the same paths. Suchi copies completed blobs from the
+sibling `.partial-…` cache into new files, checking the bytes as it goes.
+Missing or damaged blobs come from the backup. The database and key always
+come from the backup. Allow space for both the cache and the restored archive.
+Each retry keeps newly transferred blobs for the next attempt. Protect
+partial files like backups.
+
+Press Ctrl-C once to cancel and let Suchi clean up. SIGTERM does the same.
+If a transfer is stuck, a second Ctrl-C forces an exit. A forced exit,
+crash or power loss can leave staging directories with keys and document
+data behind. Once no command is running, remove abandoned `.suchi-dump-…`,
+`.suchi-restore-…` or `suchi-drill-…` directories from the output or
+scratch parent. Keep the
+`.partial-…` cache if you plan to resume.
+
+Verify before starting the server: `restore.json` records the expected active
+and trashed counts and blob inventory. New uploads, expired Trash or new
+sessions on a clone can change the result after startup. A normal restore
+preserves access and integrations. Check readiness, login, a known download
+and search before switching traffic.
+
+### Create a private clone
+
+Add `--clone` to `suchi restore` to clear browser sessions, tokens, pairings,
+shares, mailbox credentials, saved watch settings and model connections on
+the copy. It disables saved mail and model access. Local accounts, TOTP,
+PDF passwords and document contents remain sensitive. This is not anonymization.
+Use a clean service configuration and environment with a separate URL, no
+production mounts, scripts, OIDC, external OCR or sidecars. Block outbound
+traffic and restrict inbound access to the operator. Saved settings cannot
+override every deployment option.
+
+### Age-based pruning
+
+```sh
+suchi backup prune --dir /safe/suchi --older-than 7d
+suchi backup prune --dir /safe/suchi --older-than 7d --apply
+```
+
+**Use a separate `--dir` for each archive.** Pruning protects the newest
+backup in the directory, not the newest backup of each archive. Mixing
+archives can delete the last backup of one of them.
+
+With `--dir`, only immediate full backup directories are candidates. Omit
+`--dir` for manifest-listed automatic database snapshots with writers stopped.
+Preview first. Both modes retain the newest recovery point, even if it is
+older than the cutoff. A day means 24 hours. Do not run transfers or restores
+during pruning. Separate deployment snapshots and off-host copies need their
+own retention policies.
 
 ## Backup methods
 
@@ -110,7 +207,7 @@ an exclusive lock on `DATA_DIR/.suchi.lock`. A second writer fails with
 `archive_in_use`. Leave the lock file in place: the OS releases the lock
 on exit, even after a crash. Shared network filesystems are not supported.
 `suchi doctor` can read a running server's database read-only, except with
-`--quarantine-corrupt`, which requires exclusive access.
+`--quarantine-corrupt` and `--repair-rendered`, which require exclusive access.
 
 ### Atomic filesystem snapshot
 
@@ -171,8 +268,9 @@ a sealed credential in a controlled environment. Keep the old directory
 until recovery succeeds.
 
 The restore drill in the manually dispatched `checks` workflow verifies a
-built-in database snapshot, then stops and copies a synthetic archive into a
-fresh directory. After restart it checks database integrity, use of a sealed
+built-in database snapshot, then stops and copies a synthetic archive. It
+creates a full backup, resumes an interrupted clone and verifies a normal
+restore. After restart it checks database integrity, use of a sealed
 credential, original document download, and search. Run it locally with `make build` and
 `bash hack/smoke-restore.sh`. It does not validate an operator's off-host backup
 or external credentials; restore those into a scratch instance periodically.

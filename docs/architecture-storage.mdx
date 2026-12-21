@@ -186,10 +186,38 @@ files or deadlocking recovery.
 Pre-upgrade journal hashes may be unknown. Recovery reports and preserves a link
 to an unreferenced historical archive when ownership cannot be established.
 Restored absolute links with a known hash and the pre-v0.1.0 two-shard or
-current three-shard CAS layout may be repaired. Render-only refile changes projections
+current three-shard CAS layout may be repaired. `core/render/view/doctor.go`
+walks the projection without descending through symlinks. Offline repair requires
+a successful CAS scrub and a unique live owner matching an applied journal path
+and blob. It republishes through the renderer before checking claims and removing
+an obsolete link. Verify with `go test ./core/render/view` and
+`suchi doctor --check-rendered`. Render-only refile changes projections
 without OCR/classifier/filing reruns. [Backup and restore](/backup-restore) requires
 all of `DATA_DIR`, including credential keys, with writers stopped or an atomic
 whole-directory snapshot; a database-only copy is incomplete.
+
+## Full recovery points
+
+`distro/cmd/suchi/backup.go` dispatches offline commands and requests cancellation
+on SIGINT or SIGTERM so staged files can be cleaned up. A second signal
+can interrupt blocked I/O without waiting for cleanup. `core/backup/full.go`
+holds the archive lock while snapshotting SQLite and copying the key and the
+same blob reference set used by GC. The full manifest is separate from the
+automatic SQLite snapshot catalog. Backup and restore sync the inventory
+before publication. Except on Windows they also sync the top-level directories
+before renaming the private stage, then sync its parent.
+
+`recovery.go` checks the database and authenticates sealed credentials, including
+subscription tokens and API keys, before optionally stripping access in `clone.go`.
+A normal restore writes directly into the private CAS and saves completed
+blobs on transfer failure. `--resume` checkpoints missing blobs as it goes.
+It verifies bytes copied into fresh CAS files, never adopting cache inodes.
+Restored blobs use the same mode as `CAS.Put` (0640). Active
+projections are rebuilt as symlinks to final CAS paths. No workers run.
+`restore.json` is the pre-start inventory for doctor, not a replacement for the
+backup. `retention.go` prunes by creation time, separately for the two backup
+types. Full backup retention assumes one archive per parent directory.
+Run `go test ./core/backup` and the [recovery drill](/backup-restore#full-archive-backup).
 
 ## Schema migrations
 

@@ -40,15 +40,24 @@ var ErrNotFound = errors.New("blob not found")
 // missing. The blob directory is 0o750 — group readable so a sidecar
 // container can serve /preview/ without needing root.
 func New(dir string) (*CAS, error) {
+	c, err := At(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(c.root, 0o750); err != nil {
+		return nil, fmt.Errorf("mkdir cas root: %w", err)
+	}
+	return c, nil
+}
+
+// At resolves CAS paths without creating directories, including for a restore
+// whose final location must not exist until publication.
+func At(dir string) (*CAS, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	root := filepath.Join(abs, "blobs", "sha256")
-	if err := os.MkdirAll(root, 0o750); err != nil {
-		return nil, fmt.Errorf("mkdir cas root: %w", err)
-	}
-	return &CAS{root: root}, nil
+	return &CAS{root: filepath.Join(abs, "blobs", "sha256")}, nil
 }
 
 // Put streams r into the store, returning the BlobRef. If the content

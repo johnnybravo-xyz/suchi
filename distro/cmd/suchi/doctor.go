@@ -25,6 +25,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,6 +44,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/jd/systems"
 	"github.com/johnnybravo-xyz/suchi/core/netutil"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/tessocr"
+	"github.com/johnnybravo-xyz/suchi/core/render/view"
 	"github.com/johnnybravo-xyz/suchi/core/settings"
 	"github.com/johnnybravo-xyz/suchi/distro/app"
 	"github.com/johnnybravo-xyz/suchi/distro/internal/diagnostics"
@@ -51,6 +53,9 @@ import (
 
 func runDoctor(args []string) int {
 	flags := flag.NewFlagSet("suchi doctor", flag.ContinueOnError)
+	verifyRestore := flags.Bool("verify-restore", false, "compare this archive to its full restore receipt before first startup")
+	checkRendered := flags.Bool("check-rendered", false, "report dangling links under rendered/")
+	repairRendered := flags.Bool("repair-rendered", false, "scrub CAS and repair verified dangling links offline")
 	scrubCAS := flags.Bool("scrub-cas", false, "hash CAS blobs and report missing or corrupt content")
 	quarantineCorrupt := flags.Bool("quarantine-corrupt", false, "move corrupt blobs out of the CAS; requires --scrub-cas")
 	if err := flags.Parse(args); err != nil {
@@ -70,6 +75,26 @@ func runDoctor(args []string) int {
 		fmt.Fprintf(os.Stderr, "config: %v\n", err)
 		return 1
 	}
+	if *verifyRestore {
+		if flags.NFlag() != 1 {
+			fmt.Fprintln(os.Stderr, "run --verify-restore separately from other checks")
+			return 2
+		}
+		ctx := context.Background()
+		d, err := db.OpenReadOnly(ctx, filepath.Join(cfg.DataDir, "suchi.db"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		defer d.Close()
+		m, err := backup.VerifyRestore(ctx, d, cfg.DecryptKeyPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "restore verification failed: %v\n", err)
+			return 1
+		}
+		printInventory(m)
+		return 0
+	}
 	configuredDataDir := cfg.DataDir
 	_, dataDirExplicit := os.LookupEnv("DATA_DIR")
 	resolvedDataDir, usedFallback, err := resolveDoctorDataDir(cfg.DataDir, !dataDirExplicit, os.UserConfigDir)
@@ -88,7 +113,7 @@ func runDoctor(args []string) int {
 	}
 	fmt.Println()
 	ctx := context.Background()
-	d, err := openDoctorDB(ctx, cfg.DataDir+"/suchi.db", *quarantineCorrupt)
+	d, err := openDoctorDB(ctx, cfg.DataDir+"/suchi.db", *quarantineCorrupt || *repairRendered)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "  ✗ open DB: %v\n", err)
 		return 1
@@ -352,7 +377,8 @@ func runDoctor(args []string) int {
 		fmt.Printf("  ✓ upload cap: %s\n", humanBytes(cfg.BodyLimit))
 	}
 
-	if *scrubCAS {
+	var cas *blob.CAS
+	if *scrubCAS || *repairRendered {
 		fmt.Println()
 		fmt.Println("== CAS integrity ==")
 		references, err := gc.CollectReferences(ctx, d)
@@ -364,7 +390,7 @@ func runDoctor(args []string) int {
 		for sum := range references {
 			expected = append(expected, sum)
 		}
-		cas, err := blob.New(cfg.DataDir)
+		cas, err = blob.New(cfg.DataDir)
 		if err != nil {
 			fmt.Printf("  ✗ open CAS: %v\n", err)
 			return 1
@@ -391,6 +417,44 @@ func runDoctor(args []string) int {
 		if len(report.Missing) == 0 && len(report.Corrupt) == 0 && len(report.Failures) == 0 {
 			fmt.Println("  ✓ all referenced blobs are present and all CAS hashes match")
 		} else {
+			return 1
+		}
+	}
+	if *checkRendered || *repairRendered {
+		fmt.Println("\n== rendered links ==")
+		root := filepath.Join(cfg.DataDir, "rendered")
+		links, err := view.DanglingLinks(root)
+		if err != nil {
+			fmt.Printf("  scan failed: %v\n", err)
+			return 1
+		}
+		fmt.Printf("  dangling links: %d\n", len(links))
+		if *repairRendered && len(links) > 0 {
+			if current != target || keyErr != nil {
+				fmt.Println("  repair requires a current schema and valid credential key")
+				return 1
+			}
+			renderer, err := view.New(d, cas, root, slog.Default())
+			if err != nil {
+				fmt.Printf("  open renderer: %v\n", err)
+				return 1
+			}
+			for _, path := range links {
+				if err := renderer.RepairDanglingLink(ctx, path); err != nil {
+					fmt.Printf("  skipped %q: %v\n", path, err)
+				}
+			}
+			links, err = view.DanglingLinks(root)
+			if err != nil {
+				fmt.Printf("  rescan failed: %v\n", err)
+				return 1
+			}
+			fmt.Printf("  remaining dangling links: %d\n", len(links))
+		}
+		for _, path := range links {
+			fmt.Printf("  dangling: %q\n", path)
+		}
+		if len(links) > 0 {
 			return 1
 		}
 	}
@@ -430,14 +494,14 @@ func checkDoctorKey(ctx context.Context, d *db.DB, version int, path string) err
 
 // openDoctorDB takes the archive lock when it is free. When a running server
 // holds it, the report reads the live database read-only instead, except for
-// --quarantine-corrupt, which moves CAS files and needs exclusive ownership.
-func openDoctorDB(ctx context.Context, path string, quarantine bool) (*db.DB, error) {
+// operations that change archive files.
+func openDoctorDB(ctx context.Context, path string, exclusive bool) (*db.DB, error) {
 	d, err := db.Open(ctx, path)
 	if !errors.Is(err, archivelock.ErrArchiveInUse) {
 		return d, err
 	}
-	if quarantine {
-		return nil, fmt.Errorf("%w; stop the server before --quarantine-corrupt", err)
+	if exclusive {
+		return nil, fmt.Errorf("%w; stop the server before --quarantine-corrupt or --repair-rendered", err)
 	}
 	d, err = db.OpenReadOnly(ctx, path)
 	if err != nil {

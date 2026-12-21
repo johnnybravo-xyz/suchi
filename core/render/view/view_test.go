@@ -21,6 +21,66 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/render/view"
 )
 
+func TestDoctorRepairsOnlyProvenDanglingLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("rendered views require Unix symlinks")
+	}
+	r, d, cas, root := openRenderer(t)
+	ctx := t.Context()
+	b, err := cas.Put(strings.NewReader("receipt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecWrite(ctx, `
+		INSERT INTO documents(system_id,id,owner_id,original_blob,original_size,title,
+			mime_type,jd_category_id,created_at,updated_at)
+		VALUES (1,1,1,?,?,'Old','application/pdf',1,0,0)`, b.SHA256, b.Size); err != nil {
+		t.Fatal(err)
+	}
+	old, err := r.Render(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecWrite(ctx, `UPDATE documents SET title='New' WHERE id=1`); err != nil {
+		t.Fatal(err)
+	}
+	current, err := r.Render(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, current)); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(t.TempDir(), "blobs", "sha256", b.SHA256[:2], b.SHA256[2:4], b.SHA256)
+	for _, rel := range []string{old, current, "Untracked__1.pdf"} {
+		if err := os.Symlink(legacy, filepath.Join(root, rel)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	links, err := view.DanglingLinks(root)
+	if err != nil || len(links) != 3 {
+		t.Fatalf("before: %v, %v", links, err)
+	}
+	for _, rel := range []string{current, old} {
+		if err := r.RepairDanglingLink(ctx, rel); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.RepairDanglingLink(ctx, "Untracked__1.pdf"); err == nil {
+		t.Fatal("accepted a filename without journal ownership")
+	}
+	if got, err := os.ReadFile(filepath.Join(root, current)); err != nil || string(got) != "receipt" {
+		t.Fatalf("current content %q: %v", got, err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, old)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("obsolete link still present: %v", err)
+	}
+	links, err = view.DanglingLinks(root)
+	if err != nil || len(links) != 1 || links[0] != "Untracked__1.pdf" {
+		t.Fatalf("after: %v, %v", links, err)
+	}
+}
+
 func TestRenderAndMovePreserveBlobContents(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("rendered views require Unix symlinks")

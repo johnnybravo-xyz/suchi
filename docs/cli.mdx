@@ -213,6 +213,25 @@ suchi taxonomy merge --kind tag \
     --from-name "BESCOM" --into-name "Bescom" --apply
 ```
 
+## `suchi backup` and `suchi restore`
+
+See [Full archive backup](/backup-restore#full-archive-backup) for recovery
+and isolation instructions. These commands cover the entire instance.
+
+```sh
+suchi backup create --out DIR
+suchi backup verify --from DIR
+suchi backup test-restore --from DIR [--scratch PARENT]
+suchi backup prune --older-than 7d [--dir PARENT] [--apply]
+suchi restore --from DIR --to NEW_DIR [--clone] [--resume]
+```
+
+Stop writers for creation and automatic snapshot pruning. Pruning defaults
+to a dry run. Use a separate `--dir` for each archive: pruning treats the
+whole directory as one backup history. A restore never overwrites a
+directory. Use `--clone` for a separate test server and `--resume` to reuse
+verified transfer progress.
+
 ## `suchi doctor`
 
 One-shot diagnostic report. Prints:
@@ -241,7 +260,17 @@ walk.
 | Flag                   | Purpose                                                                                                        |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `--scrub-cas`          | Stream and hash every CAS blob; report corrupt content and database references that are missing on disk.       |
+| `--verify-restore` | Run alone before startup. Compare schema, counts, credentials, blob hashes and filing links against the restored archive's receipt. |
+| `--check-rendered` | List dangling symlinks under `rendered/` without changing them. |
+| `--repair-rendered` | Stop all writers first. Scrub the CAS, rebuild verified links and remove obsolete links only after publishing the current path. Rescan afterward. |
 | `--quarantine-corrupt` | Move corrupt files to `$DATA_DIR/blobs/quarantine/`. Requires `--scrub-cas`; missing blobs are never modified. |
+
+Run both rendered checks in the service's filesystem namespace. They print
+relative filenames and exit non-zero if any dangling links remain. Repair
+requires a unique live document matching both the journal path and the
+target hash. Unproven links, including those left after a purge, need manual
+review. Missing directory entries are not dangling links; use
+[refile](#suchi-refile-flags) to regenerate omitted projections.
 
 Missing optional binaries or OCR language packs print but do not fail — the
 ingest pipeline degrades gracefully. An explicit CAS scrub exits non-zero on

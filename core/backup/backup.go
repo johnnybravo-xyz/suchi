@@ -27,6 +27,7 @@ import (
 
 	"github.com/johnnybravo-xyz/suchi/core/audit"
 	"github.com/johnnybravo-xyz/suchi/core/db"
+	"github.com/johnnybravo-xyz/suchi/core/internal/fsync"
 	"github.com/johnnybravo-xyz/suchi/core/logx"
 )
 
@@ -214,13 +215,7 @@ func createBackupFile(ctx context.Context, dir string, database *db.DB) (backupE
 		return backupEntry{}, "", err
 	}
 	temporary := filepath.Join(privateDir, "snapshot.db")
-	if _, err := database.Read.ExecContext(ctx, `VACUUM INTO ?`, temporary); err != nil {
-		return backupEntry{}, "", fmt.Errorf("vacuum: %w", err)
-	}
-	if err := os.Chmod(temporary, 0o600); err != nil {
-		return backupEntry{}, "", err
-	}
-	digest, size, err := digestFile(temporary)
+	digest, size, err := snapshotDatabase(ctx, database, temporary)
 	if err != nil {
 		return backupEntry{}, "", err
 	}
@@ -239,7 +234,7 @@ func createBackupFile(ctx context.Context, dir string, database *db.DB) (backupE
 			}
 			return backupEntry{}, "", err
 		}
-		if err := syncDirectory(dir); err != nil {
+		if err := fsync.Dir(dir); err != nil {
 			_ = os.Remove(target)
 			return backupEntry{}, "", err
 		}
@@ -251,16 +246,40 @@ func createBackupFile(ctx context.Context, dir string, database *db.DB) (backupE
 	return backupEntry{}, "", errors.New("could not allocate a unique backup name")
 }
 
-func digestFile(path string) (string, int64, error) {
+// snapshotDatabase writes to a new path inside a private staging directory.
+func snapshotDatabase(ctx context.Context, database *db.DB, path string) (string, int64, error) {
+	if _, err := database.Read.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
+		return "", 0, fmt.Errorf("vacuum: %w", err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		return "", 0, err
+	}
+	return digestFile(ctx, path)
+}
+
+type contextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
+func digestFile(ctx context.Context, path string) (string, int64, error) {
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		return "", 0, err
 	}
 	hash := sha256.New()
-	size, copyErr := io.Copy(hash, file)
-	syncErr := file.Sync()
-	closeErr := file.Close()
-	if err := errors.Join(copyErr, syncErr, closeErr); err != nil {
+	size, err := io.Copy(hash, contextReader{ctx, file})
+	if err == nil {
+		err = file.Sync()
+	}
+	if err := errors.Join(err, file.Close()); err != nil {
 		return "", 0, err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), size, nil
@@ -320,7 +339,7 @@ func writeManifest(dir string, manifest backupManifest) error {
 	if err := os.Rename(temporaryPath, filepath.Join(dir, manifestName)); err != nil {
 		return err
 	}
-	return syncDirectory(dir)
+	return fsync.Dir(dir)
 }
 
 // Restore replaces suchi.db with a manifest-listed snapshot. The caller must
@@ -379,7 +398,7 @@ func Restore(ctx context.Context, dataDir, id string) error {
 	}
 	// Verify the bytes actually staged for publication, not a separate read.
 	hash := sha256.New()
-	copied, err := io.Copy(io.MultiWriter(temporary, hash), source)
+	copied, err := io.Copy(io.MultiWriter(temporary, hash), contextReader{ctx, source})
 	if err != nil {
 		_ = temporary.Close()
 		return err
@@ -403,7 +422,7 @@ func Restore(ctx context.Context, dataDir, id string) error {
 	if err := os.Rename(temporaryPath, target); err != nil {
 		return err
 	}
-	return syncDirectory(dataDir)
+	return fsync.Dir(dataDir)
 }
 
 func validBackupID(id string) bool {
@@ -444,15 +463,6 @@ func containedBackupPath(dir, id string) (string, error) {
 		return "", fmt.Errorf("backup %q is not a regular file", id)
 	}
 	return target, nil
-}
-
-func syncDirectory(path string) error {
-	directory, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer directory.Close()
-	return directory.Sync()
 }
 
 // LastSnapshotAge reports how long ago the newest snapshot in
@@ -540,7 +550,7 @@ func pruneOld(dataDir string, keep int) ([]string, error) {
 		}
 		pruned = append(pruned, name)
 	}
-	if err := syncDirectory(dir); err != nil {
+	if err := fsync.Dir(dir); err != nil {
 		return pruned, err
 	}
 	return pruned, nil

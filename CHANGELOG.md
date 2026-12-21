@@ -6,6 +6,14 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- Create and verify full offline backups with `suchi backup`. Restore into a
+  new directory, resume interrupted transfers, or run a private clone drill.
+  `suchi doctor --verify-restore` checks the result before startup. Preview
+  age-based retention with `suchi backup prune --older-than 7d`.
+- `suchi doctor --check-rendered` reports dangling filing links.
+  Stop the server and use `--repair-rendered` to repair verified links.
+  Links without a proven owner are left for review.
+
 - In **Automations**, use **Test rule** to see which recent documents match
   before saving. No actions run and no documents change.
 - MCP clients can inspect rules and, after confirmation, save a disabled
@@ -69,6 +77,9 @@ Notable user-visible changes to Suchi are recorded here.
 - Search returns to the last available page when results shrink. Excluding
   an archive serial number no longer hides documents without a number.
   The **Created** date filters now say which date they use.
+- On Windows, Suchi and `suchi doctor` open archives on drive-letter paths.
+  Snapshots and database adoption no longer try to flush directories.
+  Building from a Windows checkout preserves the database schema fingerprint.
 - Backup retention and backup-age checks ignore symlinks and other files
   that aren't regular snapshots. Restore checks each blob as it copies it.
 - Stopping the server no longer costs an interrupted job a retry. A later
