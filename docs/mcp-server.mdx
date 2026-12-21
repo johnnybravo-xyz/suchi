@@ -72,14 +72,17 @@ protect the connection with a tunnel or TLS; the adapter speaks plain HTTP.
 
 ## Tools
 
-Every change requires a confirmation form in the MCP client. Declining,
-cancelling, leaving the checkbox unchecked or using a client without form
-support makes no change. Use a read-only token for unattended agents: the
-adapter relies on the client to show the form to a person. Only give a
-write token to a client you trust; direct REST calls do not use these forms.
+Every change requires a confirmation form in the MCP client. A form works
+once, in the same session, for the proposed change only. It expires after
+five minutes. Declining, cancelling or leaving the checkbox unchecked makes
+no change. Clients without form support cannot write.
 
-To show the actual target before a decision, share or field change, MCP needs
-both `documents:read` and `documents:write`. Saving a private View needs
+The adapter relies on the client to show the form to a person. Use a
+read-only token for unattended agents. Direct REST calls do not use these
+forms.
+
+Decisions, shares and document edits need both `documents:read` and
+`documents:write` so you can review the target. Saving a private View needs
 `documents:write`; drafting rules has its own scope.
 
 ### `search_documents`
@@ -245,6 +248,27 @@ Each response includes a signed-in `url`. Metadata, including titles and
 custom fields, can itself be sensitive. `documents:read` still permits full
 text. Only ask for text the client and its model are allowed to receive.
 
+### `edit_document_metadata`
+
+Ask for one change to one document. Check its ID, title and the proposed
+change in the confirmation form. For example, to file receipt 41:
+
+```json
+{"document_id":41,"action":"refile","value":"22 Housing"}
+```
+
+| `action` | `value` |
+| --- | --- |
+| `rename` | New title. Pins it against automatic renaming. |
+| `refile` | Category code and name from `complete_query` with `jd:`, such as `22 Housing`. |
+| `set_primary_sender` | Name from `sender:`. Other senders stay on the document. |
+| `add_tag` or `remove_tag` | One tag name from `tag:`, such as `Rent paid`. |
+
+Copy the exact `value` from the suggestion, not its ID or query. The tool
+doesn't create categories, senders or tags. As in the web app, an edit can
+clear a classifier review flag and run [document update rules](/automations).
+The result includes a signed-in `url` for checking the document.
+
 ### `list_approvals`
 
 Returns decisions assigned to you, their choices, a signed-in link to
@@ -329,14 +353,17 @@ to another document. Requires `documents:read`.
 
 ### `set_custom_field`
 
-Writes one value through `PUT /api/documents/{id}/custom_fields/{field}`,
-replacing any existing value. Check the document, field and new value
-before confirming.
+Writes one value through `PUT /api/documents/{id}/custom_fields/{field_id}`,
+replacing any existing value. Check the document, field name and ID, and new
+value before confirming. For a `documentlink`, the form shows the target
+document's ID and title without requesting its text.
 
 - `document_id`: required source document ID
 - `field`: required exact field name or numeric ID in the bound system
 - `value`: required typed value; for `documentlink`, the target document ID
 
+Both field tools look up the field even when it has no value on the document.
+If the name points to a different ID when you confirm, nothing changes.
 Suchi applies the same validation and permission checks as Document Detail. A
 link requires change permission on the source and view permission on the live
 target; a self-link, a link inside one version history, or a trashed, hidden or
@@ -352,17 +379,15 @@ the current version that `search_documents` returns. The tool returns
 ### `clear_custom_field`
 
 Removes one value, including a link, through
-`DELETE /api/documents/{id}/custom_fields/{field}`. Takes `document_id` and
-`field`. Confirm the removal in your MCP client.
+`DELETE /api/documents/{id}/custom_fields/{field_id}`. Takes `document_id` and
+`field` (exact name or numeric ID). Check the field name and ID before
+confirming. The form shows the current value only if you can see it.
 
 ## Current limits
 
-MCP v0.1 does not expose arbitrary document mutation, raw document listing,
-MCP Resources, or bulk maintenance operations. Apart from resolving approvals,
-custom-field values and document links are the only document metadata it
-changes. It cannot read **Documents linking to this version**; outgoing links
-appear in `get_document`. Add server behavior to the REST API first; MCP tools
-should remain curated adapters rather than a second business-logic surface.
+MCP doesn't offer bulk edits, arbitrary document updates, raw document
+listing or MCP Resources. It cannot read **Documents linking to this version**;
+outgoing links appear in `get_document`.
 
 See [Connect an MCP client](/guides/mcp-connect) for client-specific examples
 and [API](/api) for the underlying endpoint contracts.

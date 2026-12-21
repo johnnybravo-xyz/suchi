@@ -253,8 +253,10 @@ recognized query qualifier, the endpoint returns full replacement queries for:
 - `asn:none`; and
 - `is:` states.
 
-The browser waits for typing to pause and cancels stale requests. Selecting
-a completion changes the query text; it does not run the query.
+For tags, correspondents and custom fields, an exact name comes before
+prefix matches. The browser waits for typing to pause and cancels stale
+requests. Selecting a completion changes the query text; it does not run
+the query.
 
 For other input, the endpoint suggests tags and correspondents by prefix.
 `limit` applies to both kinds of completion and accepts 1–50 (default 20).

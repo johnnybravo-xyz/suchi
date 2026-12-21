@@ -50,7 +50,7 @@ func (c *suchiClient) checkMCP(ctx context.Context, server *mcp.Server, out io.W
 	if !c.canRead {
 		fmt.Fprintln(out, "Reading documents and testing rules require documents:read.")
 	} else if !c.canWrite {
-		fmt.Fprintln(out, "Read-only document access. Cannot share, edit fields, resolve approvals or save Views.")
+		fmt.Fprintln(out, "Read-only document access. Cannot share, edit documents, resolve approvals or save Views.")
 	}
 	if c.canWrite || c.canDraft {
 		fmt.Fprintln(out, "Changes require a client that can show confirmation forms.")

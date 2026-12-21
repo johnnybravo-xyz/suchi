@@ -16,8 +16,9 @@ func TestMCPCheckScopes(t *testing.T) {
 		want, absent   []string
 	}{
 		{"reader", `"role":"member","scopes":["documents:read"]`, []string{"search_documents", "list_approvals", "list_share_links", "Read-only"}, []string{"list_document_dates", "resolve_approval_task", "create_automation"}},
-		{"member", `"role":"member","scopes":["documents:read","documents:write"],"capabilities":["archive_intelligence"]`, []string{"list_document_dates", "revoke_share_link", "resolve_approval_task"}, []string{"create_share_link", "create_automation"}},
-		{"drafter", `"role":"admin","scopes":["automations:draft"]`, []string{"create_automation", "complete_query"}, []string{"search_documents", "list_document_dates", "test_automation", "create_share_link"}},
+		{"member", `"role":"member","scopes":["documents:read","documents:write"],"capabilities":["archive_intelligence"]`, []string{"list_document_dates", "revoke_share_link", "resolve_approval_task", "edit_document_metadata"}, []string{"create_share_link", "create_automation"}},
+		{"writer", `"role":"member","scopes":["documents:write"]`, []string{"create_saved_view"}, []string{"edit_document_metadata"}},
+		{"drafter", `"role":"admin","scopes":["automations:draft"]`, []string{"create_automation", "complete_query"}, []string{"search_documents", "list_document_dates", "test_automation", "create_share_link", "edit_document_metadata"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

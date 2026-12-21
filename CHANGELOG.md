@@ -25,6 +25,9 @@ Notable user-visible changes to Suchi are recorded here.
 - MCP clients can page through search results, open signed-in links to
   documents and Views, and check accepted Calendar dates with `list_document_dates`.
   The assistant reports how many dates it skipped because their source changed.
+- With **Read & write**, an assistant can use `edit_document_metadata` to
+  rename or file a document, set its primary sender, or add or remove a tag.
+  You confirm one change at a time.
 - In **Automations**, use **Test rule** to see which recent documents match
   before saving. No actions run and no documents change.
 - MCP clients can inspect rules and, after confirmation, save a disabled

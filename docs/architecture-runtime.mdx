@@ -128,6 +128,9 @@ excludes queries, response bodies and transport diagnostics from tool errors.
 It uses ordinary scoped HTTP/object authorization.
 `suchi mcp` selects [tools](/mcp-server) at startup from the role and scopes
 returned by `/api/whoami`. Rule tests use the editor's read-only endpoint.
+`edit_document_metadata` sends one title PATCH or a single-ID `bulk_edit`
+for a category, sender or tag. It checks the per-document result because
+a denied edit can return HTTP 200.
 Saving a private View or disabled rule requires separate client form approval
 bound to the exact request body. Suchi resolves metadata names for rule review.
 On `409 duplicate_rule` the adapter returns the existing rule's ID, name,

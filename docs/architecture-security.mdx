@@ -208,8 +208,13 @@ See [MCP transports](/mcp-server#transports).
 
 The adapter discovers grants via `/api/whoami`. It fetches titles and
 decisions through scoped REST reads before asking the MCP client to
-confirm the exact operation and arguments. Share history omits bearer
-credentials. The client is trusted to involve a person; these forms do
+confirm the exact operation and arguments. The adapter consumes each random
+form ID once, before writing. Forms expire after five minutes and bind the
+session, tool and proposal digest. The adapter holds at most 128 pending
+forms in total and at most 16 per HTTP session. Filing
+and custom-field edits bind the resolved ID, so a reassigned name invalidates
+the confirmation. Share history omits bearer credentials.
+The client is trusted to involve a person; these forms do
 not replace API authorization or restrict direct use of the credential.
 Use read-only credentials for unattended access.
 

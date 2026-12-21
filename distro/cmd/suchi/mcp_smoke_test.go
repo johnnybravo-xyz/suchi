@@ -93,7 +93,7 @@ func TestMCPSmoke(t *testing.T) {
 	}
 	for _, tool := range tools.Tools {
 		switch tool.Name {
-		case "create_saved_view", "create_automation", "resolve_approval_task", "create_share_link", "revoke_share_link", "set_custom_field", "clear_custom_field":
+		case "create_saved_view", "create_automation", "resolve_approval_task", "create_share_link", "revoke_share_link", "set_custom_field", "clear_custom_field", "edit_document_metadata":
 			t.Fatalf("read token offered %s", tool.Name)
 		}
 	}
@@ -156,6 +156,41 @@ func TestMCPSmoke(t *testing.T) {
 		t.Fatalf("expected confirmed disabled rule: saved=%+v rules=%+v", saved, rules)
 	}
 
+	writer := connect("documents:read,documents:write", acceptMCPForm(t, "#41", "Receipt"))
+	edit := func(action, value string) {
+		t.Helper()
+		var saved struct {
+			DocumentID  int64 `json:"document_id"`
+			Status, URL string
+		}
+		call(writer, "edit_document_metadata", editMetadataArgs{DocumentID: 41, Action: action, Value: value}, &saved)
+		if saved.DocumentID != 41 || saved.Status != "updated" || saved.URL != base+"/app/#/doc/41" {
+			t.Fatalf("%s: unexpected receipt %+v", action, saved)
+		}
+	}
+	edit("refile", "22 Housing")
+	edit("set_primary_sender", "Oak Street")
+	edit("add_tag", "Rent paid")
+	var filed struct {
+		Title          string
+		Owner          string `json:"title_owner"`
+		Category       int    `json:"jd_category_code"`
+		Tags           []string
+		Correspondents []struct{ Name, Role string }
+	}
+	call(reader, "get_document", get, &filed)
+	if filed.Category != 22 || strings.Join(filed.Tags, ",") != "keep,rent-paid" ||
+		len(filed.Correspondents) != 2 || filed.Correspondents[0].Name != "Oak Street" || filed.Correspondents[1].Name != "Agent" ||
+		filed.Correspondents[0].Role != "sender" || filed.Correspondents[1].Role != "sender" {
+		t.Fatalf("filing lost existing metadata or selected the wrong target: %+v", filed)
+	}
+	edit("remove_tag", "Rent paid")
+	edit("rename", "May rent receipt")
+	call(reader, "get_document", get, &filed)
+	if filed.Title != "May rent receipt" || filed.Owner != "human" || filed.Category != 22 || strings.Join(filed.Tags, ",") != "keep" {
+		t.Fatalf("expected pinned title and only the selected tag removed: %+v", filed)
+	}
+
 	var tokens struct {
 		Results []struct {
 			ID     int64
@@ -190,7 +225,15 @@ func startMCPSmokeArchive(t *testing.T) string {
 		Configure: func(s *app.Services) error {
 			_, err := s.DB.ExecWrite(ctx, `INSERT INTO documents(system_id,id,owner_id,original_blob,original_size,title,content,jd_category_id,created_at,updated_at)
 				VALUES(1,41,(SELECT id FROM users WHERE email='dev@suchi.local'),'fixture',0,'Receipt','needle PRIVATE_OCR_MARKER',
-				(SELECT id FROM jd_categories WHERE system_id=1 LIMIT 1),0,0)`)
+				(SELECT inbox_category_id FROM jd_systems WHERE id=1),0,0);
+				INSERT INTO jd_areas(system_id,code_start,code_end,name,position) VALUES(1,20,29,'Home',1);
+				INSERT INTO jd_categories(system_id,area_start,code,name) VALUES(1,20,22,'Housing');
+				INSERT INTO tags(id,system_id,name,slug,created_at,updated_at) VALUES
+					(71,1,'Keep','keep',0,0),(72,1,'Rent paid','rent-paid',0,0);
+				INSERT INTO document_tags(document_id,tag_id) VALUES(41,71);
+				INSERT INTO correspondents(id,system_id,name,slug,created_at,updated_at) VALUES
+					(81,1,'Agent','agent',0,0),(82,1,'Oak Street','oak-street',0,0);
+				INSERT INTO document_correspondents(document_id,correspondent_id,role) VALUES(41,81,'sender')`)
 			return err
 		},
 	}

@@ -98,7 +98,7 @@ func registerAutomations(server *mcp.Server, client *suchiClient) {
 		if err != nil {
 			return nil, nil, err
 		}
-		form, err := confirmSave(req, body, "Save disabled automation", func() (string, error) {
+		form, err := client.confirmSave(req, body, "Save disabled automation", func() (string, error) {
 			b, err := client.do(ctx, "POST", "/api/automations/describe", bytes.NewReader(body))
 			if err != nil {
 				return "", err

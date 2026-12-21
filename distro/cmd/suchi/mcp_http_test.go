@@ -30,6 +30,61 @@ func TestMCPHTTPBind(t *testing.T) {
 	}
 }
 
+func TestMCPHTTPConfirmationsAreSessionBound(t *testing.T) {
+	client := newSuchiClient("http://localhost", "token")
+	server := client.mcpServer()
+	srv, err := mcpHTTPServer("127.0.0.1:0", "", "token", server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler)
+	t.Cleanup(ts.Close)
+	connect := func() *mcp.CallToolRequest {
+		t.Helper()
+		peer := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, acceptMCPForm(t))
+		conn, err := peer.Connect(t.Context(), &mcp.StreamableClientTransport{
+			Endpoint: ts.URL, DisableStandaloneSSE: true,
+		}, &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		for session := range server.Sessions() {
+			if session.ID() == conn.ID() && conn.ID() != "" {
+				return &mcp.CallToolRequest{Session: session, Params: &mcp.CallToolParamsRaw{Name: "create_saved_view"}}
+			}
+		}
+		t.Fatal("missing HTTP session")
+		return nil
+	}
+	first, second := connect(), connect()
+	confirm := func(req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return client.confirmSave(req, []byte("same view"), "Save", func() (string, error) { return "Save view?", nil })
+	}
+	for range 16 {
+		if _, err := confirm(first); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := confirm(first); err == nil {
+		t.Fatal("accepted more forms from the saturated session")
+	}
+	form, err := confirm(second)
+	if err != nil || len(form.InputRequests) != 1 {
+		t.Fatalf("first session blocked another client: %v", err)
+	}
+	for id := range form.InputRequests {
+		first.Params.InputResponses = mcp.InputResponseMap{id: &mcp.ElicitResult{Action: "accept", Content: map[string]any{"save": true}}}
+	}
+	if _, err := confirm(first); err == nil {
+		t.Fatal("accepted a different session's answer")
+	}
+	second.Params.InputResponses = first.Params.InputResponses
+	if next, err := confirm(second); err != nil || next != nil {
+		t.Fatalf("another client consumed the pending form: %v", err)
+	}
+}
+
 func TestMCPHTTPAccess(t *testing.T) {
 	for _, secret := range []string{"", strings.Repeat("s", 32)} {
 		server := mcp.NewServer(&mcp.Implementation{Name: "suchi", Version: "test"}, nil)

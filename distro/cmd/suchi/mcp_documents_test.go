@@ -60,6 +60,64 @@ func TestMCPDocumentDisclosure(t *testing.T) {
 	}
 }
 
+func TestMCPMetadataEditNeedsExactConsent(t *testing.T) {
+	for _, tc := range []struct {
+		name, action, value   string
+		wantForms, wantWrites int
+	}{
+		{"no arbitrary methods", "trash", "Rent", 0, 0},
+		{"no blank title", "rename", " ", 0, 0},
+		{"no prefix match", "add_tag", "Ren", 0, 0},
+		{"trashed", "add_tag", "Rent", 0, 0},
+		{"declined", "rename", "Rent", 1, 0},
+		{"reassigned", "add_tag", "Rent", 1, 0},
+		{"forbidden", "add_tag", "Rent", 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forms, writes := 0, 0
+			opts := &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+				forms++
+				message := req.Params.Message
+				if !strings.Contains(message, `#41 "Receipt"`) || !strings.Contains(message, `"Rent"`) || strings.Contains(message, "private") {
+					t.Errorf("unexpected edit review: %s", message)
+				}
+				if tc.name == "declined" {
+					return &mcp.ElicitResult{Action: "decline"}, nil
+				}
+				return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"save": true}}, nil
+			}}
+			session, _ := connectMCPTestSession(t, opts, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/autocomplete/":
+					if tc.name == "reassigned" && forms > 0 {
+						_, _ = io.WriteString(w, `{"results":[{"kind":"tag","value":"Rent","id":9}]}`)
+					} else {
+						_, _ = io.WriteString(w, `{"results":[{"kind":"tag","value":"Rent","id":7}]}`)
+					}
+				case "GET /api/documents/41":
+					if tc.name == "trashed" {
+						_, _ = io.WriteString(w, `{"id":41,"title":"Receipt","trashed_at":1}`)
+					} else {
+						_, _ = io.WriteString(w, `{"id":41,"title":"Receipt","content":"private"}`)
+					}
+				case "POST /api/documents/bulk_edit":
+					writes++
+					_, _ = io.WriteString(w, `{"applied":0,"results":[{"id":41,"ok":false,"code":"forbidden"}]}`)
+				default:
+					t.Errorf("unexpected API call: %s %s", r.Method, r.URL)
+				}
+			})
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+				Name: "edit_document_metadata", Arguments: editMetadataArgs{DocumentID: 41, Action: tc.action, Value: tc.value},
+			})
+			if err != nil || !result.IsError || forms != tc.wantForms || writes != tc.wantWrites {
+				t.Fatalf("forms=%d writes=%d result=%+v err=%v", forms, writes, result, err)
+			}
+		})
+	}
+}
+
 func TestMCPInboxSearchPages(t *testing.T) {
 	session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

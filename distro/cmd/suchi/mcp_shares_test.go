@@ -21,6 +21,7 @@ func TestMCPWritesRequireConfirmation(t *testing.T) {
 		{"create_share_link", map[string]any{"doc_ids": []int{41}, "visibility": "network"}},
 		{"revoke_share_link", map[string]any{"id": 10}},
 		{"resolve_approval_task", map[string]any{"task_id": 17, "choice": "approve"}},
+		{"edit_document_metadata", map[string]any{"document_id": 41, "action": "add_tag", "value": "Rent"}},
 		{"set_custom_field", map[string]any{"document_id": 41, "field": "Amount", "value": 9}},
 		{"clear_custom_field", map[string]any{"document_id": 41, "field": "Amount"}},
 	} {
@@ -31,6 +32,48 @@ func TestMCPWritesRequireConfirmation(t *testing.T) {
 				t.Fatalf("unsupported form: result=%+v err=%v calls=%v", result, err, *calls)
 			}
 		})
+	}
+}
+
+func TestMCPShareConfirmationIsSingleUse(t *testing.T) {
+	opts := acceptMCPForm(t)
+	opts.MultiRoundTrip = &mcp.MultiRoundTripOptions{Disabled: true}
+	session, requests := connectMCPTestSession(t, opts, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/documents/":
+			_, _ = io.WriteString(w, `{"results":[{"id":41,"title":"April"}]}`)
+		case "POST /api/share_links/":
+			_, _ = io.WriteString(w, `{"id":10}`)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+	})
+	call := &mcp.CallToolParams{Name: "create_share_link", Arguments: map[string]any{
+		"visibility": "network", "doc_ids": []int{41},
+	}}
+	answer := &mcp.ElicitResult{Action: "accept", Content: map[string]any{"save": true}}
+	call.InputResponses = mcp.InputResponseMap{"unsolicited": answer}
+	if result, err := session.CallTool(t.Context(), call); err != nil || !result.IsError || len(*requests) != 0 {
+		t.Fatalf("accepted unsolicited answer: %+v, %v", result, err)
+	}
+	call.InputResponses = nil
+	form, err := session.CallTool(t.Context(), call)
+	if err != nil || len(form.InputRequests) != 1 {
+		t.Fatalf("expected one share confirmation: %+v, %v", form, err)
+	}
+	for id := range form.InputRequests {
+		call.InputResponses = mcp.InputResponseMap{id: answer}
+	}
+	call.RequestState = form.RequestState
+	if result, err := session.CallTool(t.Context(), call); err != nil || result.IsError {
+		t.Fatalf("share creation failed: %+v, %v", result, err)
+	}
+	if result, err := session.CallTool(t.Context(), call); err != nil || !result.IsError {
+		t.Fatalf("accepted replay: %+v, %v", result, err)
+	}
+	if len(*requests) != 2 || (*requests)[0].method != "GET" || (*requests)[1].method != "POST" {
+		t.Fatalf("expected one review and one share: %+v", *requests)
 	}
 }
 

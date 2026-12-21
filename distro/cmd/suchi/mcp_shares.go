@@ -149,7 +149,7 @@ func registerCreateShareLink(server *mcp.Server, client *suchiClient) {
 			return nil, nil, errors.New("set expiry to 1–31536000 seconds; only network links may have no expiry")
 		}
 		body, _ := json.Marshal(args)
-		form, err := confirmSave(req, body, "Create share link", func() (string, error) {
+		form, err := client.confirmSave(req, body, "Create share link", func() (string, error) {
 			docs, err := client.shareDocuments(ctx, args.DocIDs, false)
 			if err != nil {
 				return "", err
@@ -183,7 +183,7 @@ func registerRevokeShareLink(server *mcp.Server, client *suchiClient) {
 			return nil, nil, errors.New("provide a positive share link ID")
 		}
 		id := strconv.FormatInt(args.ID, 10)
-		form, err := confirmSave(req, []byte(id), "Revoke link", func() (string, error) {
+		form, err := client.confirmSave(req, []byte(id), "Revoke link", func() (string, error) {
 			page, err := client.shares(ctx, url.Values{"link_id": {id}, "status": {"active"}})
 			if err != nil {
 				return "", err

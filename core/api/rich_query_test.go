@@ -384,4 +384,19 @@ func TestRichQueryAutocompleteUsesVisibleValues(t *testing.T) {
 	if len(longQuery) != 1 || longQuery[0].Query != strings.TrimSuffix(longPrefix, "2")+"22" {
 		t.Fatalf("long query suggestions=%+v", longQuery)
 	}
+
+	for _, table := range []string{"tags", "correspondents"} {
+		if _, err := s.DB.Write.Exec(`
+			WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 21)
+			INSERT INTO ` + table + `(system_id, name, slug, created_at, updated_at)
+			SELECT 1, 'Bank ' || i, 'bank-' || i, 0, 0 FROM n
+			UNION ALL SELECT 1, 'bank', 'bank', 0, 0`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, query := range []string{"tag:bank", "sender:bank", "from:bank"} {
+		if matches := get(query); len(matches) != 20 || matches[0].Value != "bank" || matches[0].ID == 0 {
+			t.Fatalf("exact match must precede prefixes for %s: %+v", query, matches)
+		}
+	}
 }

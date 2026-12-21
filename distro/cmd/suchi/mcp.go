@@ -25,6 +25,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -40,12 +41,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/johnnybravo-xyz/suchi/core/api"
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 	"github.com/johnnybravo-xyz/suchi/core/authz"
+	"github.com/johnnybravo-xyz/suchi/core/customfield"
 	"github.com/johnnybravo-xyz/suchi/core/searchquery"
 )
 
@@ -152,6 +156,9 @@ type suchiClient struct {
 	canDraft   bool
 	canDates   bool
 	canShare   bool
+
+	formMu sync.Mutex
+	forms  map[formKey]pendingForm
 }
 
 const maxMCPResponseBytes = 8 << 20
@@ -160,6 +167,7 @@ func newSuchiClient(base, token string) *suchiClient {
 	return &suchiClient{
 		base:  base,
 		token: token,
+		forms: make(map[formKey]pendingForm),
 		http: &http.Client{
 			Timeout: 30 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -407,6 +415,7 @@ func (client *suchiClient) mcpServer() *mcp.Server {
 		if client.canShare {
 			registerCreateShareLink(server, client)
 		}
+		registerEditDocumentMetadata(server, client)
 		registerSetCustomField(server, client)
 		registerClearCustomField(server, client)
 	}
@@ -427,8 +436,12 @@ func registerCompleteQuery(server *mcp.Server, client *suchiClient) {
 		Description: "Look up exact filter names and IDs without fetching document text. Use the returned query or ID, not a guessed sender or tag. " +
 			"A suggestion does not imply matching documents exist.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args completeQueryArgs) (*mcp.CallToolResult, any, error) {
-		return textResult(client.do(ctx, "GET", "/api/autocomplete/?q="+url.QueryEscape(args.Query), nil))
+		return textResult(client.completeQuery(ctx, args.Query))
 	})
+}
+
+func (c *suchiClient) completeQuery(ctx context.Context, query string) ([]byte, error) {
+	return c.do(ctx, "GET", "/api/autocomplete/?q="+url.QueryEscape(query), nil)
 }
 
 // --- resolve_approval_task ---
@@ -448,7 +461,7 @@ func registerResolveApprovalTask(server *mcp.Server, client *suchiClient) {
 			return nil, nil, errors.New("task_id must be > 0 and choice non-empty")
 		}
 		target, _ := json.Marshal(args)
-		form, err := confirmSave(req, target, "Confirm decision", func() (string, error) {
+		form, err := client.confirmSave(req, target, "Confirm decision", func() (string, error) {
 			return client.describeDecision(ctx, args)
 		})
 		if form != nil || err != nil {
@@ -544,20 +557,10 @@ func registerSetCustomField(server *mcp.Server, client *suchiClient) {
 			"(search returns current versions by default). Suchi validates the value against " +
 			"the field's type and checks permission on both documents. Use clear_custom_field to remove a value.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args setCustomFieldArgs) (*mcp.CallToolResult, any, error) {
-		path, err := customFieldValuePath(args.DocumentID, args.Field)
-		if err != nil {
-			return nil, nil, err
-		}
 		if text, isText := args.Value.(string); args.Value == nil || (isText && strings.TrimSpace(text) == "") {
 			return nil, nil, errors.New("value is required; use clear_custom_field to remove a value")
 		}
-		form, err := client.confirmField(ctx, req, args)
-		if form != nil || err != nil {
-			return form, nil, err
-		}
-		body, _ := json.Marshal(map[string]any{"value": args.Value})
-		err = client.doNoContent(ctx, "PUT", path, bytes.NewReader(body))
-		return confirmationResult(err, "set", args.DocumentID, args.Field)
+		return client.changeField(ctx, req, args)
 	})
 }
 
@@ -573,94 +576,173 @@ func registerClearCustomField(server *mcp.Server, client *suchiClient) {
 		Name:        "clear_custom_field",
 		Description: "After user confirmation, remove one custom-field value from a document. For a documentlink field this removes the link.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args clearCustomFieldArgs) (*mcp.CallToolResult, any, error) {
-		path, err := customFieldValuePath(args.DocumentID, args.Field)
-		if err != nil {
-			return nil, nil, err
-		}
-		form, err := client.confirmField(ctx, req, setCustomFieldArgs{DocumentID: args.DocumentID, Field: args.Field})
-		if form != nil || err != nil {
-			return form, nil, err
-		}
-		err = client.doNoContent(ctx, "DELETE", path, nil)
-		return confirmationResult(err, "cleared", args.DocumentID, args.Field)
+		return client.changeField(ctx, req, setCustomFieldArgs{DocumentID: args.DocumentID, Field: args.Field})
 	})
 }
 
-func (c *suchiClient) confirmField(ctx context.Context, req *mcp.CallToolRequest, args setCustomFieldArgs) (*mcp.CallToolResult, error) {
+// Document detail omits unset fields and links to inaccessible documents.
+// Resolve against the system's definitions, with numeric IDs taking precedence.
+func (c *suchiClient) fieldForEdit(ctx context.Context, ref string) (api.CustomFieldRow, error) {
+	id, parseErr := strconv.ParseInt(ref, 10, 64)
+	const size = 500
+	for page := 1; ; page++ {
+		b, err := c.do(ctx, "GET", fmt.Sprintf("/api/custom_fields/?page_size=%d&page=%d", size, page), nil)
+		if err != nil {
+			return api.CustomFieldRow{}, err
+		}
+		var defs api.Envelope[api.CustomFieldRow]
+		if json.Unmarshal(b, &defs) != nil {
+			return api.CustomFieldRow{}, errors.New("invalid custom-field definitions from Suchi")
+		}
+		for _, field := range defs.Results {
+			if (parseErr == nil && field.ID == id) || (parseErr != nil && field.Name == ref) {
+				if field.ID <= 0 || field.Name == "" || field.DataType == "" {
+					return api.CustomFieldRow{}, errors.New("invalid custom-field definition from Suchi")
+				}
+				return field, nil
+			}
+		}
+		if page*size >= defs.Count || len(defs.Results) == 0 {
+			return api.CustomFieldRow{}, errors.New("no exact field match; check list_custom_fields")
+		}
+	}
+}
+
+func (c *suchiClient) changeField(ctx context.Context, req *mcp.CallToolRequest, args setCustomFieldArgs) (*mcp.CallToolResult, any, error) {
 	args.Field = strings.TrimSpace(args.Field)
+	if args.DocumentID <= 0 || args.Field == "" {
+		return nil, nil, errors.New("document_id must be > 0 and field non-empty")
+	}
+	if err := requireMCPForm(req); err != nil {
+		return nil, nil, err
+	}
+	// Resolve on both passes. A name reassigned while the form was open
+	// invalidates the answer; a later rename cannot redirect the write.
+	field, err := c.fieldForEdit(ctx, args.Field)
+	if err != nil {
+		return nil, nil, err
+	}
 	action := "Clear field"
 	if args.Value != nil {
 		action = "Set field"
 	}
-	target, _ := json.Marshal(args)
-	return confirmSave(req, target, action, func() (string, error) {
-		b, err := c.do(ctx, "GET", fmt.Sprintf("/api/documents/%d?include_content=0", args.DocumentID), nil)
+	target, _ := json.Marshal([]any{args, field})
+	form, err := c.confirmSave(req, target, action, func() (string, error) {
+		doc, err := c.documentForEdit(ctx, args.DocumentID)
 		if err != nil {
 			return "", err
 		}
-		var doc struct {
-			ID     int64
-			Title  string
-			Fields []struct {
-				ID      int64 `json:"field_id"`
-				Name    string
-				Display string `json:"display_value"`
-			} `json:"custom_fields"`
-		}
-		if json.Unmarshal(b, &doc) != nil || doc.ID != args.DocumentID {
-			return "", errors.New("cannot identify the document; no field changed")
-		}
-		message := fmt.Sprintf("%s %q on document #%d %q?", action, args.Field, doc.ID, doc.Title)
-		id, numericErr := strconv.ParseInt(args.Field, 10, 64)
-		for _, field := range doc.Fields {
-			if (numericErr == nil && field.ID == id) || (numericErr != nil && field.Name == args.Field) {
-				message += fmt.Sprintf("\nCurrent %q: %q", field.Name, field.Display)
+		message := fmt.Sprintf("%s #%d %q on document #%d %q?", action, field.ID, field.Name, doc.ID, doc.Title)
+		for _, current := range doc.Fields {
+			if current.ID == field.ID {
+				message += fmt.Sprintf("\nCurrent %q: %q", current.Name, current.Display)
 				break
 			}
 		}
-		if args.Value != nil {
-			next, _ := json.Marshal(args.Value)
-			message += "\nNew value: " + string(next)
+		if args.Value == nil {
+			return message, nil
 		}
-		return message, nil
+		if field.DataType == "documentlink" {
+			value, err := customfield.Lookup(field.DataType).Validate(nil, args.Value)
+			id, _ := value.(int64)
+			if err != nil || id <= 0 {
+				return "", errors.New("document link requires a positive whole-number document ID")
+			}
+			linked, err := c.documentForEdit(ctx, id)
+			if err != nil {
+				return "", err
+			}
+			return message + fmt.Sprintf("\nNew link: document #%d %q", linked.ID, linked.Title), nil
+		}
+		next, _ := json.Marshal(args.Value)
+		return message + "\nNew value: " + string(next), nil
 	})
-}
-
-// customFieldValuePath escapes the field reference because field names may
-// contain spaces or slashes.
-func customFieldValuePath(documentID int64, field string) (string, error) {
-	field = strings.TrimSpace(field)
-	if documentID <= 0 || field == "" {
-		return "", errors.New("document_id must be > 0 and field non-empty")
+	if form != nil || err != nil {
+		return form, nil, err
 	}
-	return "/api/documents/" + strconv.FormatInt(documentID, 10) +
-		"/custom_fields/" + url.PathEscape(field), nil
+	path := fmt.Sprintf("/api/documents/%d/custom_fields/%d", args.DocumentID, field.ID)
+	if args.Value == nil {
+		err = c.doNoContent(ctx, "DELETE", path, nil)
+		return confirmationResult(err, "cleared", args.DocumentID, args.Field)
+	}
+	body, _ := json.Marshal(map[string]any{"value": args.Value})
+	err = c.doNoContent(ctx, "PUT", path, bytes.NewReader(body))
+	return confirmationResult(err, "set", args.DocumentID, args.Field)
 }
 
 // ---------- helpers ----------
 
-// The client, not a tool argument, answers the form. Bind confirmation
-// to the exact proposal so an edited retry cannot reuse the same approval.
-// Resolve the message only when a client can actually show the form.
-func confirmSave(req *mcp.CallToolRequest, body []byte, label string, describe func() (string, error)) (*mcp.CallToolResult, error) {
+func requireMCPForm(req *mcp.CallToolRequest) error {
 	caps := req.ClientCapabilities()
 	if caps == nil || caps.Elicitation == nil || (caps.Elicitation.Form == nil && caps.Elicitation.URL != nil) {
-		return nil, errors.New("not saved: this client cannot ask for confirmation; use Suchi instead")
+		return errors.New("not saved: this client cannot ask for confirmation; use Suchi instead")
 	}
-	key := fmt.Sprintf("%s_%x", req.Params.Name, sha256.Sum256(body))
-	if len(req.Params.InputResponses) == 0 {
+	return nil
+}
+
+type formKey struct {
+	session string
+	id      string
+}
+
+type pendingForm struct {
+	tool    string
+	digest  [sha256.Size]byte
+	expires time.Time
+}
+
+// The client is trusted to show the form. Its random input ID is valid for
+// one answer to this exact proposal. Never retain passwords or document data.
+func (c *suchiClient) confirmSave(req *mcp.CallToolRequest, body []byte, label string, describe func() (string, error)) (*mcp.CallToolResult, error) {
+	if err := requireMCPForm(req); err != nil {
+		return nil, err
+	}
+	session := req.Session.ID()
+	responses := req.Params.InputResponses
+	if len(responses) == 0 {
 		message, err := describe()
 		if err != nil {
 			return nil, err
 		}
+		id := rand.Text()
 		schema := fmt.Sprintf(`{"type":"object","properties":{"save":{"type":"boolean","title":%q}},"required":["save"]}`, label)
+		now := time.Now()
+		form := pendingForm{req.Params.Name, sha256.Sum256(body), now.Add(5 * time.Minute)}
+		c.formMu.Lock()
+		defer c.formMu.Unlock()
+		pending := 0
+		for key, f := range c.forms {
+			if !now.Before(f.expires) {
+				delete(c.forms, key)
+			} else if key.session == session {
+				pending++
+			}
+		}
+		// Keep the process bound, but don't let one HTTP session exhaust it.
+		if len(c.forms) >= 128 || (session != "" && pending >= 16) {
+			return nil, errors.New("too many unanswered confirmations; finish an earlier request first")
+		}
+		c.forms[formKey{session, id}] = form
 		return &mcp.CallToolResult{InputRequests: mcp.InputRequestMap{
-			key: &mcp.ElicitParams{Message: message, RequestedSchema: json.RawMessage(schema)},
+			id: &mcp.ElicitParams{Message: message, RequestedSchema: json.RawMessage(schema)},
 		}}, nil
 	}
-	answer, ok := req.Params.InputResponses[key].(*mcp.ElicitResult)
-	if !ok || answer.Action != "accept" || answer.Content["save"] != true {
-		return nil, errors.New("not saved; do not ask again unless requested by the user")
+	if len(responses) != 1 {
+		return nil, errors.New("not saved: expected one confirmation")
+	}
+	for id, response := range responses {
+		key := formKey{session, id}
+		c.formMu.Lock()
+		form, found := c.forms[key]
+		delete(c.forms, key)
+		c.formMu.Unlock()
+		if !found || !time.Now().Before(form.expires) || form.tool != req.Params.Name || form.digest != sha256.Sum256(body) {
+			return nil, errors.New("not saved: confirmation expired or no longer matches the request")
+		}
+		answer, ok := response.(*mcp.ElicitResult)
+		if !ok || answer.Action != "accept" || answer.Content["save"] != true {
+			return nil, errors.New("not saved; do not ask again unless requested by the user")
+		}
 	}
 	return nil, nil
 }

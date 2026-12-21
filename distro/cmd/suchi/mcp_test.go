@@ -498,18 +498,25 @@ func TestMCPAutomationDiscoveryAndTestAreReadOnly(t *testing.T) {
 }
 
 func TestMCPCustomFieldTools(t *testing.T) {
-	session, requests := connectMCPTestSession(t, acceptMCPForm(t, "Service record", "Invoice", "Previous record"), func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/documents/41" {
-			w.Header().Set("Content-Type", "application/json")
+	var prompts []string
+	opts := &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		prompts = append(prompts, r.Params.Message)
+		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"save": true}}, nil
+	}}
+	session, requests := connectMCPTestSession(t, opts, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/custom_fields/":
+			_, _ = io.WriteString(w, `{"count":2,"results":[{"id":8,"name":"007","data_type":"text"},{"id":7,"name":"Service record","data_type":"documentlink"}]}`)
+		case "GET /api/documents/41":
 			_, _ = io.WriteString(w, `{"id":41,"title":"Invoice","custom_fields":[{"field_id":7,"name":"Service record","display_value":"Previous record"}]}`)
-			return
+		case "GET /api/documents/12":
+			_, _ = io.WriteString(w, `{"id":12,"title":"Repair receipt","content":"private text"}`)
+		case "PUT /api/documents/41/custom_fields/7", "DELETE /api/documents/41/custom_fields/7":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
 		}
-		if r.Method == http.MethodGet {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"count":1,"results":[{"id":7,"name":"Service record","data_type":"documentlink"}]}`))
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
 	})
 	ctx := context.Background()
 
@@ -534,32 +541,134 @@ func TestMCPCustomFieldTools(t *testing.T) {
 
 	cleared, err := session.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "clear_custom_field",
-		Arguments: map[string]any{"document_id": 41, "field": "Service record"},
+		Arguments: map[string]any{"document_id": 41, "field": "007"},
 	})
 	if err != nil || cleared.IsError {
 		t.Fatalf("clear_custom_field = %+v, %v", cleared, err)
 	}
 
-	want := []recordedMCPRequest{
-		{method: "GET", path: "/api/custom_fields/?page_size=500"},
-		{method: "GET", path: "/api/documents/41?include_content=0"},
-		{method: "PUT", path: "/api/documents/41/custom_fields/Service%20record", body: `{"value":12}`},
-		{method: "GET", path: "/api/documents/41?include_content=0"},
-		{method: "DELETE", path: "/api/documents/41/custom_fields/Service%20record"},
+	if len(prompts) != 2 || !strings.Contains(prompts[0], `#12 "Repair receipt"`) || strings.Contains(prompts[1], "Repair receipt") {
+		t.Fatalf("wrong link review: %q", prompts)
 	}
-	if len(*requests) != len(want) {
-		t.Fatalf("requests = %+v", *requests)
-	}
-	for i, got := range *requests {
-		if got != want[i] {
-			t.Fatalf("request %d = %+v, want %+v", i, got, want[i])
+	for _, prompt := range prompts {
+		if !strings.Contains(prompt, `#7 "Service record"`) || !strings.Contains(prompt, "Invoice") ||
+			!strings.Contains(prompt, "Previous record") || strings.Contains(prompt, "private text") {
+			t.Fatalf("wrong field review: %s", prompt)
 		}
+	}
+	var writes []recordedMCPRequest
+	for _, r := range *requests {
+		if r.method != "GET" {
+			writes = append(writes, r)
+		} else if strings.HasPrefix(r.path, "/api/documents/") && !strings.HasSuffix(r.path, "?include_content=0") {
+			t.Fatalf("requested document text: %s", r.path)
+		}
+	}
+	if len(writes) != 2 || writes[0] != (recordedMCPRequest{method: "PUT", path: "/api/documents/41/custom_fields/7", body: `{"value":12}`}) ||
+		writes[1] != (recordedMCPRequest{method: "DELETE", path: "/api/documents/41/custom_fields/7"}) {
+		t.Fatalf("wrong field writes: %+v", writes)
+	}
+}
+
+func TestMCPCustomFieldConsent(t *testing.T) {
+	for _, tc := range []struct {
+		name, tool string
+		reassign   bool
+		change     bool
+		decline    bool
+	}{
+		{"reassigned before set", "set_custom_field", true, false, false},
+		{"reassigned before clear", "clear_custom_field", true, false, false},
+		{"changed value", "set_custom_field", false, true, false},
+		{"declined", "clear_custom_field", false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := acceptMCPForm(t)
+			opts.MultiRoundTrip = &mcp.MultiRoundTripOptions{Disabled: true}
+			var reassigned atomic.Bool
+			session, _ := connectMCPTestSession(t, opts, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/custom_fields/":
+					if reassigned.Load() {
+						_, _ = io.WriteString(w, `{"results":[{"id":9,"name":"Rent","data_type":"number"}]}`)
+					} else {
+						_, _ = io.WriteString(w, `{"results":[{"id":7,"name":"Rent","data_type":"number"}]}`)
+					}
+				case "GET /api/documents/41":
+					_, _ = io.WriteString(w, `{"id":41,"title":"Invoice"}`)
+				default:
+					t.Errorf("unconfirmed request: %s %s", r.Method, r.URL)
+				}
+			})
+			args := map[string]any{"document_id": 41, "field": "Rent"}
+			if tc.tool == "set_custom_field" {
+				args["value"] = 50
+			}
+			call := &mcp.CallToolParams{Name: tc.tool, Arguments: args}
+			form, err := session.CallTool(t.Context(), call)
+			if err != nil || len(form.InputRequests) != 1 {
+				t.Fatalf("form = %+v, err = %v", form, err)
+			}
+			reassigned.Store(tc.reassign)
+			if tc.change {
+				args["value"] = 60
+			}
+			answer := &mcp.ElicitResult{Action: "accept", Content: map[string]any{"save": true}}
+			if tc.decline {
+				answer = &mcp.ElicitResult{Action: "decline"}
+			}
+			for key := range form.InputRequests {
+				call.InputResponses = mcp.InputResponseMap{key: answer}
+			}
+			call.RequestState = form.RequestState
+			result, err := session.CallTool(t.Context(), call)
+			if err != nil || !result.IsError {
+				t.Fatalf("invalid consent: result=%+v, err=%v", result, err)
+			}
+		})
+	}
+}
+
+func TestMCPCustomFieldUnavailableLink(t *testing.T) {
+	opts := &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, r *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		t.Errorf("offered unavailable link: %s", r.Params.Message)
+		return &mcp.ElicitResult{Action: "decline"}, nil
+	}}
+	session, _ := connectMCPTestSession(t, opts, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.RequestURI() {
+		case "GET /api/custom_fields/?page_size=500&page=1":
+			_, _ = io.WriteString(w, `{"count":501,"results":[{"id":1,"name":"Other","data_type":"text"}]}`)
+		case "GET /api/custom_fields/?page_size=500&page=2":
+			_, _ = io.WriteString(w, `{"count":501,"results":[{"id":7,"name":"Receipt","data_type":"documentlink"}]}`)
+		case "GET /api/documents/41?include_content=0":
+			_, _ = io.WriteString(w, `{"id":41,"title":"Invoice"}`)
+		case "GET /api/documents/12?include_content=0":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":"not_found","error":"private receipt"}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		}
+	})
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
+		Name: "set_custom_field", Arguments: map[string]any{"document_id": 41, "field": "Receipt", "value": "12"},
+	})
+	if err != nil || !result.IsError {
+		t.Fatalf("unavailable link: result=%+v, err=%v", result, err)
+	}
+	if text := mcpResultText(t, result); !strings.Contains(text, "404") || strings.Contains(text, "private") {
+		t.Fatalf("unexpected link refusal: %s", text)
 	}
 }
 
 func TestMCPSetCustomFieldReportsInvalidInput(t *testing.T) {
 	session, requests := connectMCPTestSession(t, acceptMCPForm(t, "lots", "Odometer"), func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/custom_fields/" {
+			_, _ = io.WriteString(w, `{"results":[{"id":17,"name":"Odometer","data_type":"number"}]}`)
+			return
+		}
 		if r.Method == "GET" {
 			_, _ = io.WriteString(w, `{"id":41,"title":"Invoice"}`)
 			return

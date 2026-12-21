@@ -230,20 +230,25 @@ func (s *Server) queryCompletions(ctx context.Context, raw string, limit int) ([
 			ORDER BY code
 			LIMIT ?`
 	case "tag":
-		query = `SELECT id, name, name FROM tags WHERE system_id = ? AND lower(name) LIKE lower(?) ESCAPE '\' ORDER BY name LIMIT ?`
+		query = `SELECT id, name, name FROM tags`
 	case "from", "sender":
-		query = `SELECT id, name, name FROM correspondents WHERE system_id = ? AND lower(name) LIKE lower(?) ESCAPE '\' ORDER BY name LIMIT ?`
+		query = `SELECT id, name, name FROM correspondents`
 	case "has-field", "field":
-		query = `SELECT id, name, name FROM custom_fields WHERE system_id = ? AND lower(name) LIKE lower(?) ESCAPE '\' ORDER BY name LIMIT ?`
+		query = `SELECT id, name, name FROM custom_fields`
 	default:
 		return []AutocompleteSuggestion{}, true, nil
 	}
 
 	needle := escapeLike(completion.Prefix) + "%"
 	systemID := collectionSystemID(ctx, auth.FromContext(ctx))
-	args := []any{systemID, needle, limit}
+	var args []any
 	if completion.Filter == "jd" {
 		args = []any{systemID, needle, needle, needle, limit}
+	} else {
+		// Resolve an exact name even when many prefixes sort ahead of it.
+		query += ` WHERE system_id = ? AND lower(name) LIKE lower(?) ESCAPE '\'
+			ORDER BY name = ? COLLATE BINARY DESC, name LIMIT ?`
+		args = []any{systemID, needle, completion.Prefix, limit}
 	}
 	rows, err := s.DB.Read.QueryContext(ctx, query, args...)
 	if err != nil {
