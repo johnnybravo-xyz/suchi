@@ -53,6 +53,55 @@ func TestCreateTokenHonorsChunkedScopes(t *testing.T) {
 	}
 }
 
+func TestAutomationDraftTokenStaysInItsSystem(t *testing.T) {
+	s, mux := newSystemsBoundaryServer(t)
+	seedSystemsBoundary(t, s)
+	local, err := localauth.New(t.Context(), s.DB, s.Log, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.TokenIssuer = local.IssueAPIToken
+	w := systemsBoundaryRequest(mux, "POST", "/api/tokens/?system=S02", `{"scopes":"automations:draft"}`, adminPrincipal(1))
+	var issued struct{ Token string }
+	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &issued) != nil {
+		t.Fatalf("mint: %d", w.Code)
+	}
+	req := httptest.NewRequest("GET", "/api/automations/", nil)
+	req.Header.Set("Authorization", "Token "+issued.Token)
+	p, err := local.Authenticate(req)
+	if err != nil || p == nil || p.TokenSystemID != 2 || auth.HasScope(p, auth.ScopeDocumentsWrite) {
+		t.Fatalf("unexpected draft credential: %v", err)
+	}
+
+	const rule = `{"name":"File bills","triggers":[{"type":2,"filter_content_matching":"bill"}],"actions":[{"type":"assign_tags","params":{"tag_ids":[201]}}]}`
+	for _, tc := range []struct {
+		path, body string
+		want       int
+	}{
+		{"/api/automations/?system=S01", rule, 404},
+		{"/api/automations/", strings.Replace(rule, "201", "101", 1), 400},
+		{"/api/automations/", strings.Replace(rule, "{", `{"enabled":true,`, 1), 403},
+		{"/api/automations/", rule, 201},
+		{"/api/automations/", rule, 409},
+	} {
+		w := systemsBoundaryRequest(mux, "POST", tc.path, tc.body, p)
+		if w.Code != tc.want {
+			t.Fatalf("draft: %d want %d: %s", w.Code, tc.want, w.Body.String())
+		}
+	}
+	w = systemsBoundaryRequest(mux, "GET", "/api/automations/", "", p)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"enabled":false`) || !strings.Contains(w.Body.String(), `"tag_ids":[201]`) {
+		t.Fatalf("list: %d %s", w.Code, w.Body.String())
+	}
+	if _, err := s.DB.ExecWrite(t.Context(), `UPDATE api_tokens SET scopes='documents:write' WHERE id=?`, p.TokenID); err != nil {
+		t.Fatal(err)
+	}
+	w = systemsBoundaryRequest(mux, "POST", "/api/automations/", strings.Replace(rule, `"bill"`, `"invoice"`, 1), p)
+	if w.Code != 404 {
+		t.Fatalf("lost draft scope before writer: %d", w.Code)
+	}
+}
+
 func TestReadOnlyTokenCannotUseMCPWrites(t *testing.T) {
 	s := &Server{}
 	principal := &pluginapi.Principal{

@@ -61,7 +61,7 @@ func TestHasScope_CoarseScopesAreNotExpanded(t *testing.T) {
 
 func TestIsKnownScope(t *testing.T) {
 	for _, scope := range []string{
-		ScopeDocumentsRead, ScopeDocumentsWrite, ScopeEventsRead,
+		ScopeDocumentsRead, ScopeDocumentsWrite, ScopeEventsRead, ScopeAutomationsDraft,
 	} {
 		if !IsKnownScope(scope) {
 			t.Errorf("scope %q should be known", scope)

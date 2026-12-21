@@ -30,6 +30,8 @@ import (
 const (
 	ScopeDocumentsRead  = "documents:read"
 	ScopeDocumentsWrite = "documents:write"
+	// ScopeAutomationsDraft lets admins inspect rules and create disabled ones.
+	ScopeAutomationsDraft = "automations:draft"
 	// ScopeDemoCorpusRead is minted only by the public-demo upgrade path.
 	// It is intentionally excluded from IsKnownScope so normal users cannot
 	// request the cross-owner corpus visibility reserved for scratch sessions.
@@ -44,7 +46,7 @@ const (
 // IsKnownScope keeps token issuance inside the closed scope vocabulary.
 func IsKnownScope(scope string) bool {
 	switch scope {
-	case ScopeDocumentsRead, ScopeDocumentsWrite, ScopeEventsRead:
+	case ScopeDocumentsRead, ScopeDocumentsWrite, ScopeEventsRead, ScopeAutomationsDraft:
 		return true
 	default:
 		return false

@@ -38,6 +38,11 @@ only built-in discard can revisit Trash. Custom callbacks are trusted compiled
 code, not an authorization or inference interface. Enqueue extension work in the
 same transaction as its state change; keep network/subprocess calls outside it.
 
+Automation drafts are ordinary disabled rules. Saving one by token uses the
+same `CreateInTx` validation and duplicate detection as the web editor.
+Only an administrator session can enable a rule. See [token authority](/architecture-security)
+and [Automations](/automations).
+
 An ask automation remains an automation definition, not a second workflow
 engine. `core/automations/ask.go` validates the bounded question/answer/action
 mapping and selects matching `document_added` questions from one read snapshot.

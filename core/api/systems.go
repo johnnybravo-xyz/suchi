@@ -130,6 +130,10 @@ func (s *Server) requireSystem(w http.ResponseWriter, r *http.Request, p *plugin
 // currentWriterPrincipal rechecks the current user and local credential while
 // holding the sole writer. Re-admission cannot revive a removed token request.
 func (s *Server) currentWriterPrincipal(ctx context.Context, tx *sql.Tx, p *pluginapi.Principal, systemID int64) (*pluginapi.Principal, error) {
+	return s.currentWriterWithScope(ctx, tx, p, systemID, auth.ScopeDocumentsWrite)
+}
+
+func (s *Server) currentWriterWithScope(ctx context.Context, tx *sql.Tx, p *pluginapi.Principal, systemID int64, scope string) (*pluginapi.Principal, error) {
 	if p == nil {
 		return nil, errSystemUnavailable
 	}
@@ -157,7 +161,7 @@ func (s *Server) currentWriterPrincipal(ctx context.Context, tx *sql.Tx, p *plug
 		current.TokenSystemID = bound
 		current.Scopes = strings.Split(scopes, ",")
 	}
-	if !auth.HasScope(&current, auth.ScopeDocumentsWrite) {
+	if !auth.HasScope(&current, scope) {
 		return nil, errSystemUnavailable
 	}
 	allowed, err := s.canEnterSystem(ctx, tx, &current, systemID)

@@ -53,7 +53,7 @@ type CreateTokenRequest struct {
 // Authentication: browser cookie or OIDC session. API-token credentials are
 // rejected at the route boundary; anonymous callers get 401.
 //
-// Sessions can mint any scope in the closed vocabulary.
+// Only administrators can delegate automation drafting.
 func (s *Server) CreateToken(w http.ResponseWriter, r *http.Request) {
 	p := auth.FromContext(r.Context())
 	if p == nil || p.UserID == 0 {
@@ -112,15 +112,22 @@ func (s *Server) CreateToken(w http.ResponseWriter, r *http.Request) {
 		if err := requireLiveSession(r.Context(), tx, p); err != nil {
 			return err
 		}
-		if _, err := s.currentWriterPrincipal(r.Context(), tx, p, systemID); err != nil {
+		current, err := s.currentWriterPrincipal(r.Context(), tx, p, systemID)
+		if err != nil {
 			return err
 		}
-		var err error
+		if seen[auth.ScopeAutomationsDraft] && current.Role != "admin" {
+			return errForbidden
+		}
 		token, err = s.TokenIssuer(r.Context(), tx, p.UserID, systemID, name, scopes, "")
 		return err
 	})
 	if errors.Is(err, errSessionRevoked) {
 		s.writeError(w, http.StatusUnauthorized, "unauthorized", "auth required")
+		return
+	}
+	if errors.Is(err, errForbidden) {
+		s.writeError(w, http.StatusForbidden, "forbidden", "admin role required")
 		return
 	}
 	if err != nil {

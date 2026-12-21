@@ -10,15 +10,22 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/johnnybravo-xyz/suchi/core/audit"
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 	"github.com/johnnybravo-xyz/suchi/core/automations"
+	"github.com/johnnybravo-xyz/suchi/core/logx"
 )
 
 func (s *Server) ListAutomations(w http.ResponseWriter, r *http.Request) {
-	if s.requireAuth(w, r) == nil {
+	p := s.requireAuth(w, r)
+	if p == nil || !auth.RequireScope(w, r, auth.ScopeAutomationsDraft) {
 		return
 	}
-	systemID, ok := s.requireSystem(w, r, auth.FromContext(r.Context()))
+	if p.Kind == "token" && p.Role != "admin" {
+		s.writeError(w, http.StatusForbidden, "forbidden", "admin role required")
+		return
+	}
+	systemID, ok := s.requireSystem(w, r, p)
 	if !ok {
 		return
 	}
@@ -41,8 +48,8 @@ func (s *Server) ListAutomations(w http.ResponseWriter, r *http.Request) {
 	if atms == nil {
 		atms = []automations.Automation{}
 	}
-	p := ParsePageParams(r, 100, 200)
-	s.writeJSON(w, http.StatusOK, BuildEnvelope(r, len(atms), p, atms))
+	page := ParsePageParams(r, 100, 200)
+	s.writeJSON(w, http.StatusOK, BuildEnvelope(r, len(atms), page, atms))
 }
 
 func (s *Server) GetAutomation(w http.ResponseWriter, r *http.Request) {
@@ -72,10 +79,11 @@ func (s *Server) GetAutomation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) CreateAutomation(w http.ResponseWriter, r *http.Request) {
-	if s.requireAdmin(w, r) == nil {
+	p := s.requireAdmin(w, r)
+	if p == nil || !auth.RequireScope(w, r, auth.ScopeAutomationsDraft) {
 		return
 	}
-	systemID, ok := s.requireSystem(w, r, auth.FromContext(r.Context()))
+	systemID, ok := s.requireSystem(w, r, p)
 	if !ok {
 		return
 	}
@@ -84,10 +92,14 @@ func (s *Server) CreateAutomation(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "bad_body", "invalid JSON")
 		return
 	}
+	if p.Kind == "token" && body.Enabled {
+		s.writeError(w, http.StatusForbidden, "draft_only", "enable the automation in Suchi after review")
+		return
+	}
 	store := automations.New(s.DB, s.Actions)
 	var id int64
 	err := s.DB.WriteTx(r.Context(), func(tx *sql.Tx) error {
-		current, err := s.currentWriterPrincipal(r.Context(), tx, auth.FromContext(r.Context()), systemID)
+		current, err := s.currentWriterWithScope(r.Context(), tx, p, systemID, auth.ScopeAutomationsDraft)
 		if err != nil {
 			return err
 		}
@@ -114,6 +126,10 @@ func (s *Server) CreateAutomation(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "create_failed", err.Error())
 		return
 	}
+	audit.Log(r.Context(), s.DB, s.Log, audit.Event{
+		SystemID: systemID, Actor: p, Action: "automation.create", ObjectKind: "automation", ObjectID: id,
+		After: map[string]any{"enabled": body.Enabled}, RequestID: logx.RequestID(r.Context()),
+	})
 	atm, err := store.Get(r.Context(), systemID, id)
 	if err != nil {
 		s.serverErr(w, "automations.get", err)

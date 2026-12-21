@@ -134,9 +134,10 @@ The closed scope vocabulary:
 | `documents:read`  | Document/search reads and the visible approvals inbox                                                 |
 | `documents:write` | Document mutations, approval resolution, and share-link creation; pair with `documents:read` for both |
 | `events:read`     | Read the activity-event feed                                                                          |
+| `automations:draft` | Administrators only: look up filter names and IDs, list rules and create disabled rules |
 
-Browser and OIDC sessions can mint any scope in this vocabulary. API tokens
-cannot call the token-management endpoints.
+Only browser and OIDC sessions can mint tokens. The automation scope
+requires an administrator both at creation and at use.
 
 Best practice: generate the narrowest possible scope. A backup cron that only
 reads gets `documents:read`; an importer that files new documents gets

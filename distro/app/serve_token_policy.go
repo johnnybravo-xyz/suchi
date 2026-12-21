@@ -107,7 +107,10 @@ func tokenRouteScopes() map[string]string {
 		"POST /api/approvals/definitions":                        auth.ScopeDocumentsWrite,
 		"POST /api/approvals/runs/{id}/cancel":                   auth.ScopeDocumentsWrite,
 
-		"GET /api/events/": auth.ScopeEventsRead,
+		// Activation, edits and deletion stay session-only.
+		"GET /api/automations/":  auth.ScopeAutomationsDraft,
+		"POST /api/automations/": auth.ScopeAutomationsDraft,
+		"GET /api/events/":       auth.ScopeEventsRead,
 	}
 
 }
@@ -128,6 +131,13 @@ func tokenScopeResolver(mux *http.ServeMux) httpx.TokenScopeResolver {
 		scope, allowed := scopes[pattern]
 		if !allowed {
 			return "", false
+		}
+		// Draft authors need metadata IDs, not access to document contents.
+		if pattern == "GET /api/autocomplete/" {
+			p := auth.FromContext(r.Context())
+			if p != nil && p.Role == "admin" && auth.HasScope(p, auth.ScopeAutomationsDraft) {
+				return auth.ScopeAutomationsDraft, true
+			}
 		}
 		// Untouched originals are an audit/operator surface. A document-read
 		// token may download the normal archive, but raw=1 remains session-only.

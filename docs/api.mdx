@@ -59,6 +59,8 @@ API tokens are limited by an explicit route allowlist in
 `distro/app/serve_token_policy.go`. Document reads (including search,
 chat, previews, and shared vocabulary) require `documents:read`; document
 mutations require `documents:write`; the activity feed requires `events:read`.
+Administrators can issue `automations:draft` for [disabled rules](#automations-surface-apiautomations)
+and metadata autocomplete without granting access to documents.
 Write scope does not imply read scope, and scopes never bypass ownership,
 role, capability, or document-visibility checks.
 
@@ -2490,9 +2492,11 @@ metadata write; the eventual effect rechecks it.
 ### Automations surface: `/api/automations/*`
 
 Automations combine triggers, conditions and actions on events within their owning
-system. Names, metadata references and rule forks are scoped there. These routes
-require a browser/OIDC session. Full guide at
-[Automations](/automations).
+system. Names and metadata references are scoped there. The table shows
+browser/OIDC session permissions. An administrator token with `automations:draft`
+can only **list** and **create** at `/api/automations/`. Omit `enabled` or set
+it to `false`; `true` returns `403 draft_only`. Only an administrator session
+can enable, edit or delete a rule. See [Automations](/automations).
 
 | Method | Path                      | Auth   |
 | ------ | ------------------------- | ------ |

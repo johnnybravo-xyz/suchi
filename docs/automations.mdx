@@ -352,8 +352,10 @@ import and export cover the filing tree only; rules move with a
 ## API
 
 Automations use `/api/automations/`; updates replace supplied trigger and
-action arrays wholesale. Writes require administrator access. Complete
-payload and error contracts live in [API](/api).
+action arrays wholesale. Writes require administrator access. A token with
+`automations:draft` can list rules and create disabled ones. Review the
+triggers, actions and run order in **Automations** before enabling a rule.
+Tokens cannot edit, enable or delete it. See [API](/api).
 
 Every successful metadata mutation is audited. Failures include the document
 and action kind in structured logs without document content.

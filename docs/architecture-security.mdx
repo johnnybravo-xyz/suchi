@@ -112,9 +112,13 @@ These gates remain distinct:
   an explicit live-session synchronization rather than email fallback.
 - **Token authority:** `distro/app/serve_token_policy.go` lists routes/scopes for local API
   tokens and restricted demo scratch identities. Unlisted routes stay session-only,
-  including for admins. Public `documents:read`, `documents:write` and `events:read`
-  are separate grants; feed-only tokens cannot read documents. Token management
-  requires browser/OIDC identity; admin-token metrics is an explicit exception.
+  including for admins. `documents:read`, `documents:write`, `events:read`
+  and `automations:draft` are separate grants. Only administrators can issue
+  and use the last one. It permits metadata autocomplete, listing all rules
+  and creating disabled rules, not reading documents or changing existing rules.
+  The writer rechecks the credential, role, scope and system before insertion.
+  Token management requires browser/OIDC identity; admin-token metrics is
+  an explicit exception.
   Catalog `DELETE /api/tags/` is deliberately absent from the token allowlist:
   an admin-role write token cannot use it. The registered handler rechecks the
   current writer principal and selected system before deleting. Verify the
