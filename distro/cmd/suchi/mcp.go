@@ -9,7 +9,7 @@
 //
 // Two transports (matches the MCP SDK):
 //   - stdio (default) — for local integrations like Claude Desktop
-//   - Streamable HTTP — for remote agents, `--http :port` flag
+//   - Streamable HTTP — optional, requires SUCHI_MCP_LISTEN_TOKEN off loopback
 //
 // Auth (both transports):
 //   SUCHI_URL   base URL of the suchi API (e.g. https://suchi.local:8000)
@@ -57,7 +57,7 @@ func runMCP(args []string) int {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	var (
-		httpAddr = fs.String("http", "", "if non-empty, listen for MCP over Streamable HTTP on this addr (default: stdio)")
+		httpAddr = fs.String("http", "", "Streamable HTTP address (default: stdio); requires SUCHI_MCP_LISTEN_TOKEN off loopback")
 		baseURL  = fs.String("url", "", "suchi API base URL; overrides SUCHI_URL/PUBLIC_URL env")
 		token    = fs.String("token", "", "suchi API token; overrides SUCHI_TOKEN env")
 	)
@@ -109,17 +109,12 @@ func runMCP(args []string) int {
 	// Transport dispatch.
 	ctx := context.Background()
 	if *httpAddr != "" {
-		// Streamable HTTP — for remote agents.
-		handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-			return server
-		}, nil)
-		log.Printf("mcp: listening on %s (Streamable HTTP; listener has no separate authentication)", *httpAddr)
-		httpServer := &http.Server{
-			Addr:              *httpAddr,
-			Handler:           handler,
-			ReadHeaderTimeout: 10 * time.Second,
-			IdleTimeout:       60 * time.Second,
+		httpServer, err := mcpHTTPServer(*httpAddr, os.Getenv("SUCHI_MCP_LISTEN_TOKEN"), tok, server)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
+			return 2
 		}
+		log.Printf("mcp: listening on %s (Streamable HTTP)", httpServer.Addr)
 		if err := httpServer.ListenAndServe(); err != nil {
 			log.Printf("mcp: http listen: %v", err)
 			return 1

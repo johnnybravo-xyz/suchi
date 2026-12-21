@@ -515,8 +515,9 @@ these tell it how to reach the API. Flags override env.
 
 | Env var       | Purpose                                                              |
 | ------------- | -------------------------------------------------------------------- |
-| `SUCHI_URL`   | Base URL, e.g. `http://127.0.0.1:8000`. Also honored by `--url`.     |
-| `SUCHI_TOKEN` | Scoped API token from `POST /api/token/`. Also honored by `--token`. |
+| `SUCHI_URL`   | API origin, e.g. `http://127.0.0.1:8000`. `--url` takes precedence; `PUBLIC_URL` is the fallback. |
+| `SUCHI_TOKEN` | Scoped API token from `POST /api/tokens/`. Also honored by `--token`. |
+| `SUCHI_MCP_LISTEN_TOKEN` | Separate random bearer secret for `--http`, at least 32 bytes without whitespace. Required off loopback. When set, every request needs it, including on loopback. |
 
 ## Config file loader itself
 

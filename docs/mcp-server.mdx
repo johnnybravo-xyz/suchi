@@ -33,7 +33,8 @@ dedicated member account for document work. For rule drafting, use a
 separate administrator-issued **Automation drafts** token. Suchi advertises
 tools based on the token's scopes and the owner's role at startup.
 
-`--url` and `--token` override `SUCHI_URL` and `SUCHI_TOKEN`.
+The adapter uses `--url`, then `SUCHI_URL`, then `PUBLIC_URL`. `--token`
+overrides `SUCHI_TOKEN`.
 
 The adapter never follows HTTP redirects, so it cannot forward its token to a
 redirect target. API responses must be bounded, valid `application/json`;
@@ -51,10 +52,15 @@ reached; verify its address and connectivity before retrying.
 | `suchi mcp`                       | stdio           | Local desktop and editor clients                                |
 | `suchi mcp --http 127.0.0.1:8100` | Streamable HTTP | Remote runtimes and inspectors through a protected network path |
 
-The listener has no separate client authentication: every caller can exercise
-the Suchi token held by that adapter process. Bind to loopback by default. For
-remote use, expose it only through a VPN, firewall rule, or TLS reverse proxy
-that authenticates callers.
+Only a local loopback listener may omit `SUCHI_MCP_LISTEN_TOKEN`. Set it to
+a separate random secret of at least 32 bytes, without whitespace. For
+example, generate it with `openssl rand -hex 32`. Send it as
+`Authorization: Bearer <secret>` on **every** HTTP request. Never give
+the client the adapter's Suchi API token. All callers act as its owner.
+Browser origins must match the request host and port. Loopback listeners
+also reject non-local Host headers.
+For [remote access](/guides/mcp-connect#remote-mcp-runtimes-streamable-http),
+protect the connection with a tunnel or TLS; the adapter speaks plain HTTP.
 
 ## Tools
 

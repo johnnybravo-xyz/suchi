@@ -306,8 +306,8 @@ setup + tool reference.
 
 | Flag            | Purpose                                                                                                                                               |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--http <addr>` | Streamable HTTP listener address (for example `127.0.0.1:7000`). The listener has no separate auth; protect any non-loopback binding. Omit for stdio. |
-| `--url <url>`   | suchi API base URL. Overrides `SUCHI_URL` env.                                                                                                        |
+| `--http <addr>` | Streamable HTTP address (for example `127.0.0.1:7000`). Off loopback, set `SUCHI_MCP_LISTEN_TOKEN` to a separate random secret of at least 32 bytes and use TLS. Omit for stdio. |
+| `--url <url>` | Suchi API origin. If omitted, use `SUCHI_URL`, then `PUBLIC_URL`. |
 | `--token <hex>` | Scoped API token. Overrides `SUCHI_TOKEN` env.                                                                                                        |
 
 The binary also responds to `suchi-mcp` when invoked via symlink — the

@@ -194,6 +194,18 @@ available, never either listener address. `/api/token/` creates tokens,
 projections. [HTTP API](/api) owns handshake, payload, scope and mobile-read
 details.
 
+## MCP transport
+
+`suchi mcp` uses stdio by default. The optional Streamable HTTP listener
+in `distro/cmd/suchi/mcp_http.go` retains the SDK's loopback Host protection
+and rejects mismatched browser origins. Only literal loopback addresses
+and `localhost` (bound to `127.0.0.1`) may omit the independent listener
+bearer. If configured, it must be at least 32 bytes and is required on every
+request. Use TLS or a private tunnel for remote access. The adapter
+authenticates to Suchi with its own scoped API token, never the caller's
+HTTP credentials. Each connected client acts as that token owner.
+See [MCP transports](/mcp-server#transports).
+
 ## Mobile pairing
 
 `core/api/mobile_pairing.go` transfers a browser/OIDC identity to a device.

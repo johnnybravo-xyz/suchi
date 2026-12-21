@@ -30,6 +30,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- `suchi mcp --http` now requires a separate `SUCHI_MCP_LISTEN_TOKEN`
+  outside loopback. Configure the client to send it as a bearer token.
+  Local stdio clients need no change.
 - Recurring document links now use `?recurring=` instead of `?coverage=`.
   Update existing bookmarks to open the same checklist or comparison.
 - **CLI:** `suchi rescan` now requires a filter or `--all`. The preview and

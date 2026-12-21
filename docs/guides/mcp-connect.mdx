@@ -66,9 +66,13 @@ With `SUCHI_URL` and `SUCHI_TOKEN` in the environment, run:
 suchi mcp --http 127.0.0.1:7000
 ```
 
-The listener has **no authentication of its own**. Anyone who can reach it
-can use the token. Keep it on loopback and use a private tunnel or an
-authenticated TLS reverse proxy for remote access.
+Use a private tunnel to this address. On a shared host or for any other
+bind address, set `SUCHI_MCP_LISTEN_TOKEN` to a separate random secret of
+at least 32 bytes (for example, use `openssl rand -hex 32`). Configure the
+client to send `Authorization: Bearer <secret>` on each request.
+Non-loopback binds require it. Never reuse `SUCHI_TOKEN`. The listener speaks
+plain HTTP: use TLS at a reverse proxy or keep traffic inside the tunnel.
+When proxying to loopback, use the loopback Host header upstream.
 
 ## Check for missing statements
 
