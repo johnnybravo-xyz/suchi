@@ -14,7 +14,7 @@
     parseFieldPresenceSelection,
     parseSavedViewFilters,
   } from '../lib/documentFilters.js'
-  import { SENSITIVITY_OPTIONS, customFieldLabel, plural, sensitivityLabel } from '../lib/format.js'
+  import { SENSITIVITY_OPTIONS, customFieldLabel, formatNumber, plural, sensitivityLabel } from '../lib/format.js'
   import { DATE_ROLES, intelligenceRoleLabel, localISODate } from '../lib/intelligence.js'
   import Icon from '../lib/Icon.svelte'
   import ISODateInput from '../lib/ISODateInput.svelte'
@@ -37,6 +37,10 @@
   const coverage = $derived(route.query.get('recurring'))
   const recurring = $derived(views.filter(view => view.filters.coverage))
   const ordinary = $derived(views.filter(view => !view.filters.coverage))
+  let columns = $state(1)
+  let showAll = $state(false)
+  const limit = $derived(columns === 1 ? 3 : columns * 2)
+  const trackers = $derived(showAll || recurring.length <= limit ? recurring : recurring.slice(0, limit))
   const validMonth = /^[1-9]\d{3}-(0[1-9]|1[0-2])$/
   const invalidRange = $derived(nv.coverage && (!validMonth.test(nv.coverage.from) || !validMonth.test(nv.coverage.to) || nv.coverage.from > nv.coverage.to))
   let editing = $state(null)
@@ -288,6 +292,14 @@
       listCustomFields().then((r) => (customFields = r?.results || r || [])),
     ])
     facets = results.every(result => result.status === 'fulfilled') ? 'ready' : 'error'
+  }
+
+  function sizeTrackers(header) {
+    const observer = new ResizeObserver(() => {
+      columns = Math.max(1, Math.min(4, Math.floor(header.clientWidth / 280)))
+    })
+    observer.observe(header)
+    return { destroy: () => observer.disconnect() }
   }
 
   function focusInput(node) {
@@ -712,14 +724,24 @@
     {/snippet}
     {#if !loading && !loadError && recurring.length}
       <section class="recurring" aria-labelledby="recurring-heading">
-        <header>
-          <h2 id="recurring-heading">{translate('views.coverage')}</h2>
+        <header use:sizeTrackers>
+          <h2 id="recurring-heading">{translate('views.coverage')} <small aria-hidden="true">{formatNumber(recurring.length)}</small></h2>
           <a href={filingHref('#/views?recurring=all')}>{translate('views.compareAll')} <Icon name="chev" size={15} /></a>
         </header>
-        {#each recurring as view (view.id)}
-          <ViewMonths {view} />
-        {/each}
-        {@render createRecurring()}
+        <div class="trackers" id="trackers" style:--columns={Math.min(columns, recurring.length)}>
+          {#each trackers as view (view.id)}
+            <ViewMonths {view} />
+          {/each}
+        </div>
+        <footer>
+          {@render createRecurring()}
+          {#if recurring.length > limit}
+            <button class="toggle" aria-controls="trackers" aria-expanded={showAll} onclick={() => showAll = !showAll}>
+              {showAll ? translate('views.showFewer') : translate('views.showAll', { count: formatNumber(recurring.length) })}
+              <Icon name="chev" size={15} />
+            </button>
+          {/if}
+        </footer>
       </section>
     {/if}
     <RuleWorkspace class="views-panel"
@@ -858,17 +880,29 @@
   .recurring { margin-bottom: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
   .recurring header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 12px 20px; }
   .recurring h2 { font-size: 1rem; }
-  .recurring a, .check-missing, .calendar-check {
+  .recurring h2 small { margin-inline-start: 4px; font-size: .8rem; color: var(--muted); font-weight: 500; }
+  .trackers {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+    border-block: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .trackers > :global(*) { box-shadow: -1px 0 var(--line), 0 -1px var(--line); }
+  .recurring footer { display: flex; justify-content: space-between; flex-wrap: wrap; }
+  .recurring a, .check-missing, .toggle, .calendar-check {
     display: inline-flex; align-items: center; gap: 6px; min-height: 38px; color: var(--accent);
     text-decoration: none; font-size: .84rem; font-weight: 600; background: none; border: 0;
   }
   .check-missing { width: 100%; padding: 14px 20px; border-bottom: 1px solid var(--line); text-align: start; }
-  .recurring .check-missing { border-bottom: 0; border-top: 1px solid var(--line); }
-  .check-missing:focus-visible { outline-offset: -3px; }
+  .recurring .check-missing { width: auto; border: 0; }
+  .toggle { padding: 12px 20px; }
+  .toggle :global(svg) { transform: rotate(90deg); }
+  .toggle[aria-expanded=true] :global(svg) { transform: rotate(-90deg); }
+  .check-missing:focus-visible, .toggle:focus-visible { outline-offset: -3px; }
   .calendar-check { justify-content: center; color: var(--muted); min-width: 34px; border-radius: 6px; }
   @media (hover:hover) and (pointer:fine) {
     .recurring a:hover { text-decoration: underline; }
-    .check-missing:hover, .calendar-check:hover { background: var(--tint); color: var(--accent); }
+    .check-missing:hover, .toggle:hover, .calendar-check:hover { background: var(--tint); color: var(--accent); }
   }
   @media (pointer: coarse) {
     .calendar-check, .recurring a { min-height: 44px; min-width: 44px; }
@@ -995,6 +1029,9 @@
     .date-values { flex: 1; }
   }
   @media (max-width: 520px) {
+    .recurring header { padding: 8px 14px; gap: 0 8px; }
+    .recurring .check-missing, .toggle { width: 100%; justify-content: center; padding: 12px 14px; }
+    .toggle { border-top: 1px solid var(--line); }
     .builder-name { padding-left: 14px; padding-right: 14px; }
     .filter-row {
       display: grid;

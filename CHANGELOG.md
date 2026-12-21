@@ -49,10 +49,10 @@ Notable user-visible changes to Suchi are recorded here.
 - Paired apps can show the name of the filing tree for their system, such as
   Household, separately from the archive name.
 
-- **Views** groups recurring documents separately from ordinary saved filters.
-  Open one checklist to see finished months without a match, or **Compare all**
-  to check several views side by side. The calendar beside a saved filter still
-  checks it without changing the view.
+- **Views** shows recurring documents above saved searches. Each strip marks
+  matches in blue and finished months to check in amber. Choose **Show all**
+  to see every tracker or **Compare all** to compare monthly counts. The
+  calendar beside a saved search checks it without changing the view.
 
 - Open the stacked layers beside **Upload** to see the document queue, even
   when it's idle. The button shows **Processing** in blue and **Paused** or

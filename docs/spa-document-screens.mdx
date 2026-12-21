@@ -252,9 +252,10 @@ and `precision=day`; exact-day and all-dates agendas page by 500.
 `lib/intelligence.js` preserves precision, so partial dates never populate day
 cells. [Document dates](/document-dates) owns review/display behavior.
 
-Views separates saved `coverage` windows from ordinary filters. `ViewMonths.svelte`
-requests a year of counts as each recurring row comes into view, never for
-ordinary rows. `#/views?recurring=all` compares windows intersecting the selected
+Views separates saved `coverage` windows from ordinary filters. It shows two
+rows of trackers (three entries in one column) until expanded. `ViewMonths.svelte`
+requests counts only as a tracker comes into view, for the year nearest today
+in its range. `#/views?recurring=all` compares windows intersecting the selected
 year. Each row uses its saved basis unless the user chooses a common one.
 `#/views?recurring=<id>` opens one checklist from Views, Dashboard or Omnibox;
 comparison links carry the year, basis, gap filter and optional month. The

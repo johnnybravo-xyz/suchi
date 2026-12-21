@@ -58,16 +58,32 @@
 {#snippet strip(months)}
   <span class="strip" aria-hidden="true">
     {#each months as m}
-      <i class:gap={m.gap} class:hit={!m.outside && !!m.count}></i>
+      <i class:gap={m.gap} class:hit={!m.outside && !!m.count} class:upcoming={!m.outside && !m.finished && !m.count}></i>
     {/each}
   </span>
 {/snippet}
 
-{#snippet title()}
-  <span class="identity">
+{#snippet title(data)}
+  <span class="name">
     <strong dir="auto">{view.name}</strong>
-    <small>{shownYear} · {dateLabel}{#if view.shared} · {t('views.shared')}{/if}</small>
+    {#if !compare}<Icon name="chev" size={15} />{/if}
   </span>
+  <small class="meta">
+    <span>{shownYear} · {dateLabel}{#if view.shared} · {t('views.shared')}{/if}</span>
+    {#if data}
+      <span class="status" class:attention={data.gaps.length} class:complete={data.finished && !data.gaps.length}>
+        {#if !data.finished}
+          {t('views.notDue')}
+        {:else if !data.gaps.length}
+          {t('views.upToDate')}
+        {:else if data.gaps.length <= 2}
+          {t('views.checkNamed', { months: formatList(data.gaps.map(m => monthName(m, 'short')), { type: 'unit' }) })}
+        {:else}
+          {data.status}
+        {/if}
+      </span>
+    {/if}
+  </small>
 {/snippet}
 
 {#snippet row(data)}
@@ -92,16 +108,8 @@
     </div>
   {:else}
     <a class="overview" {href}>
-      {@render title()}
-      <span class="status" class:attention={data.gaps.length} class:complete={data.finished && !data.gaps.length}>
-        {#if data.gaps.length && data.gaps.length <= 3}
-          {t('views.checkNamed', { months: formatList(data.gaps.map(m => monthName(m, 'long'))) })}
-        {:else}
-          {data.status}
-        {/if}
-      </span>
+      {@render title(data)}
       {@render strip(data.months)}
-      <Icon name="chev" size={16} />
     </a>
   {/if}
 {/snippet}
@@ -129,14 +137,17 @@
 
 <style>
   a { text-decoration: none; }
-  .overview, .matrix-row, .failed {
-    display: grid; gap: 16px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--line);
-    font-size: .86rem; color: var(--muted); min-height: 70px;
-  }
-  .overview { grid-template-columns: minmax(0, 1fr) minmax(0, 24%) 18% 16px; }
+  .overview, .matrix-row, .failed { font-size: .86rem; color: var(--muted); }
+  .matrix-row, .failed { padding: 14px 20px; border-top: 1px solid var(--line); align-items: center; }
+  .overview { display: flex; flex-direction: column; gap: 9px; padding: 16px 18px; min-height: 108px; }
+  .name, .meta { display: flex; justify-content: space-between; gap: 3px 8px; overflow-wrap: anywhere; }
+  .name { align-items: flex-start; line-height: 1.4; }
+  .name :global(svg) { flex: none; margin-top: 2px; }
+  .meta { flex-wrap: wrap; align-items: baseline; margin-top: auto; }
+  .overview .skel { height: 8px; }
   .identity { display: grid; gap: 3px; overflow-wrap: anywhere; min-width: 0; }
   strong { font-weight: 640; color: var(--ink); }
-  small, .status { font-size: .78rem; color: var(--muted); }
+  small { font-size: .78rem; color: var(--muted); }
   .status { font-weight: 550; }
   .attention { color: color-mix(in srgb, var(--warn) 82%, var(--ink)); }
   .complete { color: var(--ok); }
@@ -144,7 +155,8 @@
   i { height: 8px; border-radius: 4px; flex: 1; background: var(--surface-2); }
   i.gap { background: color-mix(in srgb, var(--warn) 48%, var(--manila)); }
   i.hit { background: var(--accent); }
-  .matrix-row { grid-template-columns: minmax(160px, 22%) repeat(12, minmax(0, 1fr)); gap: 6px; padding-inline: 0; }
+  i.upcoming { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .matrix-row { display: grid; grid-template-columns: minmax(160px, 22%) repeat(12, minmax(0, 1fr)); gap: 6px; padding-inline: 0; }
   .cell {
     min-height: 44px; border-radius: 8px; display: grid; place-items: center; align-content: center;
     font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.4;
@@ -154,7 +166,7 @@
   a.cell { color: var(--accent); background: var(--tint); }
   a.gap { color: color-mix(in srgb, var(--warn) 70%, var(--ink)); background: color-mix(in srgb, var(--manila) 80%, var(--surface)); }
   .failed { display: flex; flex-wrap: wrap; gap: 10px; font-size: .8rem; }
-  .failed a { margin-right: auto; }
+  .failed a { margin-right: auto; min-width: 0; }
   .overview:focus-visible { outline-offset: -3px; }
   @media (hover:hover) and (pointer:fine) {
     .overview:hover { background: var(--bg); }
@@ -169,8 +181,6 @@
   }
   @container (max-width: 650px) { .matrix-row { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
   @media (max-width: 720px) {
-    .overview { grid-template-columns: minmax(0, 1fr) 16px; gap: 4px 10px; padding: 12px 16px; }
-    .overview .strip { display: none; }
-    .overview :global(svg) { grid-column: 2; grid-row: 1 / 3; }
+    .overview { min-height: 0; gap: 7px; padding: 14px; }
   }
 </style>

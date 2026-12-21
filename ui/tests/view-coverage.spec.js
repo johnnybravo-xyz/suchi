@@ -45,7 +45,9 @@ test('recurring documents list each view once, then open only that checklist', a
   const requests = await archive(page)
   await page.goto('/#/views')
   const recurring = page.getByRole('region', { name: 'Recurring Documents' })
-  await expect(recurring.getByText('Check April', { exact: true })).toBeVisible()
+  await expect(recurring.getByText('Check Apr', { exact: true })).toBeVisible()
+  await expect(recurring.getByText('Up to date')).toBeVisible()
+  await expect(recurring.getByRole('link', { name: /Bills/ }).locator('.strip')).toBeVisible()
   await expect(page.getByText('Bills', { exact: true })).toHaveCount(1)
   await expect(page.getByRole('link', { name: /Insurance/ })).toHaveAttribute('href', '#/documents?q=tag%3Ainsurance')
   expect(requests.some(r => r.id === 1 || r.month)).toBe(false)
@@ -64,6 +66,36 @@ test('recurring documents list each view once, then open only that checklist', a
   await expect(page.getByRole('link', { name: 'May adjustment' })).toBeVisible()
   await page.getByRole('link', { name: 'Back to Views' }).click()
   await expect(page.getByRole('link', { name: /Insurance/ })).toBeVisible()
+})
+
+test('recurring overview adapts to available space without fetching collapsed trackers', async ({ page }) => {
+  const requests = await archive(page)
+  const results = Array.from({ length: 12 }, (_, i) => ({
+    id: 20 + i, name: i ? `Statement ${i + 1}` : 'HDFC Bank Infinia Credit Card Statements',
+    filter_json: JSON.stringify({ coverage: { from: i === 1 ? '2025-06' : '2025-04', to: '2025-12', basis: 'issued' } }),
+  }))
+  await page.route('**/api/saved_views/?*', route => route.fulfill({ json: { results } }))
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto('/#/views')
+  const overview = page.getByRole('region', { name: 'Recurring Documents' })
+  const strips = overview.locator('.strip')
+  await expect(strips).toHaveCount(3)
+  await expect(overview.getByText('Not due yet')).toBeVisible()
+  await expect(overview.getByText('Check Apr, May')).toHaveCount(2)
+  expect(requests.map(r => r.id).sort()).toEqual([20, 21, 22])
+  for (const [width, count] of [[834, 4], [1194, 6], [1512, 8]]) {
+    await page.setViewportSize({ width, height: 1050 })
+    await expect(strips).toHaveCount(count)
+    const rows = await strips.evaluateAll(items => items.map(item => item.getBoundingClientRect().top))
+    expect(new Set(rows).size).toBe(2)
+  }
+  await overview.getByRole('button', { name: 'Show all 12 views' }).click()
+  await overview.getByRole('link', { name: /Statement 12/ }).click()
+  await expect(page.getByRole('heading', { name: 'Statement 12' })).toBeVisible()
+  await page.goBack()
+  await overview.getByRole('button', { name: 'Show fewer' }).click()
+  await expect(overview.getByRole('link', { name: /Statement 12/ })).toHaveCount(0)
+  await expect(overview.getByRole('button', { name: 'Show all 12 views' })).toHaveAttribute('aria-expanded', 'false')
 })
 
 test('a shared recurring view on a later page opens from its checklist link', async ({ page }) => {
