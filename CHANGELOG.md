@@ -46,26 +46,26 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
-- `suchi mcp --http` now requires a separate `SUCHI_MCP_LISTEN_TOKEN`
-  outside loopback. Configure the client to send it as a bearer token.
-  Local stdio clients need no change.
-- MCP asks for confirmation before resolving approvals, changing custom
-  fields or creating or revoking links. These actions need **Read & write**.
-  `list_share_links` shows your links without disclosing recipient URLs.
-- MCP search now omits excerpts unless `include_snippets` is true.
+- **Breaking:** Outside loopback, `suchi mcp --http` requires a separate
+  `SUCHI_MCP_LISTEN_TOKEN`. Use a random secret of at least 32 bytes and
+  send it as a bearer token. Local stdio clients need no change.
+- **Breaking:** MCP clients need form support and **Read & write** to resolve
+  approvals, change custom fields or create or revoke links. Each confirmation
+  works once, for five minutes. `list_share_links` omits recipient URLs.
+- **Breaking:** MCP search omits excerpts unless `include_snippets` is true.
   `get_document` returns metadata by default; request `preview` or `full`
   for text. Replace `list_inbox` with `list_approvals` or `list_jobs`.
   For the document Inbox, search for `is:inbox`.
-- Recurring document links now use `?recurring=` instead of `?coverage=`.
-  Update existing bookmarks to open the same checklist or comparison.
-- **CLI:** `suchi rescan` now requires a filter or `--all`. The preview and
+- **Breaking:** Replace `?coverage=` with `?recurring=` in bookmarks for
+  recurring checklists and comparisons.
+- **Breaking:** `suchi rescan` requires a filter or `--all`. The preview and
   queued jobs use the same random sample. `suchi refile` rejects negative
   owner IDs and stray arguments, and exits nonzero on partial failure.
 - Long documents open without downloading all their extracted text. Search
   still opens the matching passage. **Versions** and **Linked documents** show
   counts before you open their lists.
-- After moving a document to Trash, you can choose **Undo** without waiting
-  for the list to refresh.
+- **Undo** appears as soon as a move to Trash succeeds, even if you've
+  already changed screens in the same filing system.
 - Once a filing is confirmed, you can work on the next Inbox document without
   waiting for the list to reload. Filing suggestions on the current page no
   longer disappear behind unrelated decisions in a busy Approvals queue.
@@ -99,17 +99,28 @@ Notable user-visible changes to Suchi are recorded here.
   API responses now default to `no-store` without disabling thumbnail revalidation.
 - Dashboard and Inbox totals match Documents, even when a file has several
   versions. Older versions still appear in the queue while processing.
+  The Trash badge counts the documents listed in your Trash.
 - **Coming up** counts deadlines even when many unrelated dates come first.
   Calendar and Views can open shared views beyond the first page. Dates
   without a known day no longer highlight an exact day on the same document.
 - Search returns to the last available page when results shrink. Excluding
   an archive serial number no longer hides documents without a number.
   The **Created** date filters now say which date they use.
+- Long uploads keep archive counts up to date. Dismissed processing issues
+  stay dismissed when a refresh is in progress.
+- **Copy text** and **Create & copy** start copying on the click in browsers
+  that require it, even when the text or link is still loading.
+- Automation reviews show actions in execution order and flag empty tag
+  selections. Large rule lists no longer link to duplicate pages.
+- Exact tag and sender names come first in filter suggestions. MCP edits
+  stay bound to the field you confirmed and show the linked document's title.
+- Full backups verify connected ChatGPT accounts as well as model API keys.
+  Restore checks each blob as it copies it, without requiring hard links.
 - On Windows, Suchi and `suchi doctor` open archives on drive-letter paths.
   Snapshots and database adoption no longer try to flush directories.
   Building from a Windows checkout preserves the database schema fingerprint.
 - Backup retention and backup-age checks ignore symlinks and other files
-  that aren't regular snapshots. Restore checks each blob as it copies it.
+  that aren't regular snapshots.
 - Stopping the server no longer costs an interrupted job a retry. A later
   handler cannot turn a permanent failure into a retry. Administrators can
   open processing issues even when the queue breakdown fails to load.
