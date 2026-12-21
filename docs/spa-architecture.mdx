@@ -46,6 +46,7 @@ Use:
 make ui        # install, build, refresh ignored assets, and write their manifest
 make ui-check  # diagnostics, tests, production build, manifest and repository guard
 make build     # regenerate assets and compile the embedded production binary
+make build-prebuilt  # verify and embed the extracted UI without running Bun
 ```
 
 `core/ui/spa/dist` is generated and never tracked. Its manifest binds the
@@ -65,7 +66,8 @@ runtime code imports only the verifier, never the command.
 
 GitHub Actions builds the browser assets once from the immutable target revision
 and passes the verified artifact to tagged Go test and cross-build jobs. Release
-binaries consume the same revision-named artifact. Docker builds the UI in its
+binaries and the [downloadable UI archive](/getting-started#build-without-bun)
+use the same revision-named artifact. Docker builds the UI in its
 pinned Bun stage and copies only `ui/dist` into the Go stage; Bun and
 `node_modules` do not enter either runtime image. All paths preserve a single
 offline binary and serve `third-party-notices.txt` with the application.

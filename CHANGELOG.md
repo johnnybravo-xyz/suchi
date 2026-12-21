@@ -6,6 +6,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- Build Suchi without Bun using the release's `suchi-<tag>-ui.tar.gz` and
+  `make build-prebuilt`. The archive is included in the signed `SHA256SUMS`.
 - Create and verify full offline backups with `suchi backup`. Restore into a
   new directory, resume interrupted transfers, or run a private clone drill.
   `suchi doctor --verify-restore` checks the result before startup. Preview

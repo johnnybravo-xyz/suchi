@@ -283,10 +283,12 @@ unset CR_PAT
 bash hack/build-release.sh "$VERSION" --push
 ```
 
-The script checks the tag, clean checkout and validation run. It builds five
-static binaries, reuses both AnyDoc exports in the images, and pushes only
-`$VERSION` and `$VERSION-full`. It writes the digests, both SBOM formats,
-checksums and release notes to `dist/release`. It won't overwrite that
+The script checks the tag, clean checkout and validation run. It packages
+the same verified UI embedded in all five binaries as `suchi-$VERSION-ui.tar.gz`
+for [builds without Bun](/getting-started#build-without-bun). The archive
+is covered by `SHA256SUMS`. Both images reuse the AnyDoc exports. The script
+pushes only `$VERSION` and `$VERSION-full` and writes the assets, digests,
+SBOMs, checksums and release notes to `dist/release`. It won't overwrite that
 directory or existing version tags. If a push partially succeeds, keep the
 output and inspect the registry before recovering the release.
 
@@ -297,8 +299,9 @@ the tag.
 ## Sign and publish
 
 On the signing machine, set `VERSION`, copy `dist/release/` into an empty
-directory and enter it. Compare `notes.md` with the tagged changelog and both `IMAGE_DIGESTS`
-rows with GHCR. Set `SIGNER` to the expected email for the GitHub account
+directory and enter it. `SHA256SUMS` covers the downloads, `notes.md` and
+`IMAGE_DIGESTS`. Compare the notes with the tagged changelog and both image
+digests with GHCR. Set `SIGNER` to the expected email for the GitHub account
 you use with Cosign 3.1.6. Run these commands in Bash:
 
 ```bash
@@ -324,7 +327,7 @@ image=ghcr.io/$repo
 prerelease=false
 if [[ $VERSION == *-* ]]; then prerelease=true; fi
 gh release create "$VERSION" --repo "$repo" --verify-tag --title "suchi $VERSION" \
-  --notes-file notes.md --prerelease="$prerelease" suchi-* anydoc-*.tar.gz \
+  --notes-file notes.md --prerelease="$prerelease" suchi-* anydoc-*.tar.gz notes.md \
   SHA256SUMS{,.asc,.sigstore.json} IMAGE_DIGESTS{,.asc,.sigstore.json}
 
 if [[ $prerelease == false ]]; then

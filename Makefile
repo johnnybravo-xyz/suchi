@@ -1,4 +1,4 @@
-.PHONY: help build test vet lint fmt fmt-check license-check tidy check security-check run clean smoke smoke-ingest smoke-asn smoke-mail install-hooks ui ui-deps ui-dev ui-diagnostics ui-check ui-verify ui-tracked-check ui-e2e ui-clean docs-dev docs-metadata-check docs-check bench-check
+.PHONY: help build build-prebuilt test vet lint fmt fmt-check license-check tidy check security-check run clean smoke smoke-ingest smoke-asn smoke-mail install-hooks ui ui-deps ui-dev ui-diagnostics ui-check ui-verify ui-tracked-check ui-e2e ui-clean docs-dev docs-metadata-check docs-check bench-check
 .PHONY: release release-check release-preflight release-test release-test-api release-test-rest
 
 .DEFAULT_GOAL := help
@@ -23,6 +23,7 @@ help:
 	  'Available targets:' \
 	  '  help            Show this target list.' \
 	  '  build           Build the production suchi binary.' \
+	  '  build-prebuilt  Verify and embed an existing UI bundle without Bun.' \
 	  '  test            Run tests in every Go module.' \
 	  '  release-test    Run release race tests with core/api isolated.' \
 	  '  vet             Run go vet in every Go module.' \
@@ -54,6 +55,8 @@ help:
 	  '  release         Dispatch the release workflow for VERSION.'
 
 build: ui
+build-prebuilt: ui-verify
+build build-prebuilt:
 	@mkdir -p dist
 	CGO_ENABLED=0 go build -tags=embedded_ui -trimpath -ldflags="-s -w" -o $(BIN) ./distro/cmd/suchi
 	@echo "built $(BIN) ($$(du -h $(BIN) | cut -f1))"
@@ -219,7 +222,7 @@ ui-dev:
 
 ui-verify:
 	@go run ./hack/ui-assets verify ui core/ui/spa/dist || { \
-	  echo 'Run `make ui` to rebuild the frontend bundle.' >&2; exit 1; }
+	  echo 'Run `make ui` or extract the matching release UI into an empty core/ui/spa/dist.' >&2; exit 1; }
 
 ui-tracked-check:
 	@set -eu; tracked="$$(git ls-files -- core/ui/spa/dist)"; \

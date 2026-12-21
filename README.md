@@ -186,7 +186,8 @@ The root module contains the shipped application; `plugin-api` stays separate
 for external plugins and the utilities under `hack/` keep isolated dependency
 graphs. The empty `ui` module keeps Go tooling out of frontend dependencies.
 `make build` uses Bun to install locked frontend dependencies, generates the
-ignored SPA bundle, and produces `dist/suchi`.
+ignored SPA bundle, and produces `dist/suchi`. To [build without Bun](docs/getting-started.mdx#build-without-bun),
+extract the matching release UI and run `make build-prebuilt`.
 
 ## Documentation
 

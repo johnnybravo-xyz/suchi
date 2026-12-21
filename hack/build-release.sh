@@ -12,13 +12,18 @@ cd "$(dirname "$0")/.."
 tag=$1
 repo=johnnybravo-xyz/suchi
 image=ghcr.io/$repo
+for tool in git gpg go bun make docker jq syft gh tar sha256sum; do
+  if ! command -v "$tool" >/dev/null; then
+    echo "Missing release prerequisite: $tool (not found on PATH)" >&2
+    exit 1
+  fi
+done
 ./hack/verify-release-tag.sh "$tag"
 revision=$(git rev-parse "refs/tags/$tag^{commit}")
 if [[ $(git rev-parse HEAD) != "$revision" || -n $(git status --porcelain) ]]; then
   echo "Build from a clean checkout of $tag." >&2
   exit 1
 fi
-for tool in go bun docker jq syft gh; do command -v "$tool" >/dev/null; done
 if [[ $(gh run list --repo "$repo" --workflow release.yml --event workflow_dispatch \
     --branch "$tag" --commit "$revision" --limit 1 --json conclusion --jq '.[0].conclusion') != success ]]; then
   echo "The latest validation for $tag at $revision must pass before building." >&2
@@ -39,6 +44,7 @@ mkdir -p dist
 mkdir "$out"
 bash hack/release-notes.sh "$tag" > "$out/notes.md"
 make ui
+COPYFILE_DISABLE=1 tar -czf "$out/suchi-$tag-ui.tar.gz" -C core/ui/spa/dist .
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
   os=${target%/*}
   arch=${target#*/}
@@ -82,5 +88,5 @@ for target in standard full; do
     -o "cyclonedx-json=$out/suchi-$target.cyclonedx.json"
 done
 cd "$out"
-sha256sum suchi-* anydoc-*.tar.gz | sort > SHA256SUMS
+sha256sum suchi-* anydoc-*.tar.gz IMAGE_DIGESTS notes.md | sort > SHA256SUMS
 sha256sum -c SHA256SUMS

@@ -113,6 +113,29 @@ Production templates for systemd, Caddy, nginx, Traefik, Kubernetes, and the
 optional mbsync helper live under
 [`deploy/`](https://github.com/johnnybravo-xyz/suchi/tree/main/deploy).
 
+### Build without Bun
+
+If there's no binary for your platform, use the prebuilt UI from
+[GitHub Releases](https://github.com/johnnybravo-xyz/suchi/releases).
+Choose a release with a `suchi-<tag>-ui.tar.gz` asset. Verify the archive
+against the [signed checksums](/release-process#sign-and-publish) before
+extracting it.
+
+From a fresh checkout of the same tag, with the archive in the repository
+root, run:
+
+```sh
+VERSION=$(git describe --tags --exact-match)
+mkdir -p core/ui/spa/dist
+tar -xzf "suchi-$VERSION-ui.tar.gz" -C core/ui/spa/dist
+make build-prebuilt
+```
+
+Use GNU Make (`gmake` on some systems) and the Go version in `go.work`.
+The build checks the UI sources and extracted files against the bundle's
+manifest before compiling `dist/suchi`. Install it like the direct binary
+above. If you change the frontend, use `make build` with Bun instead.
+
 ## Image choice
 
 - `v0.7.0` / `latest` is the standard Alpine image. It indexes scanned PDFs

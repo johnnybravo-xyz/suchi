@@ -68,8 +68,9 @@ endpoint URL is empty.
 sign-in and model catalog actions, not observed traffic. An enabled Microsoft
 OAuth mailbox makes its token refresh destination configured.
 
-Production build entry points generate the Svelte bundle, verify its source and
-bundle hashes, and compile `core/ui` with the `embedded_ui` build tag. The
+`make build` generates the Svelte bundle; `make build-prebuilt` uses an
+[extracted release bundle](/getting-started#build-without-bun). Both verify
+the source and bundle hashes and compile `core/ui` with `embedded_ui`. The
 generated directory is ignored by Git. Untagged development binaries load that
 directory from the checkout and stop during server assembly when it is missing
 or stale; `make ui` restores the required state. CI passes one target-SHA-bound
