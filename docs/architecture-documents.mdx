@@ -88,9 +88,10 @@ filing](/formats#barcode-assisted-physical-filing-with-archive-serial-numbers).
 Filesystem and IMAP producers use the same document/job transaction pattern.
 Filesystem intake is a read-only, polling reconciler: `os.Root` confines opens,
 recursive walking retains no per-directory watches, and checkpoints suppress
-unchanged work. It skips symlinks, special files, hidden/legacy-error paths,
-cross-filesystem directories and excessive depth; source files and sidecars are
-never written, moved or deleted. Sidecar metadata, including a requested ASN,
+unchanged work. It skips symlinks, special files, hidden/legacy-error paths
+and excessive depth. On Unix, directories, files and any accompanying sidecar
+must match the watch root's device ID. Source files and sidecars are never
+written, moved or deleted. Sidecar metadata, including a requested ASN,
 is validated and committed with the document and first job; retained ASN
 conflicts leave no partial row. Observation state commits with successful
 document/job creation. An oversized observation remains current only while its

@@ -87,6 +87,8 @@ Notable user-visible changes to Suchi are recorded here.
 - **Settings** keeps profile edits when you upload a photo and model drafts
   when saving fails. Language changes work without a display name. Names
   in any script have the same 120-character limit.
+- Watched folders now skip other filesystems on illumos and the BSDs.
+  On Unix, a sidecar on another device also keeps its document out of intake.
 - **Watched folders** follows the selected filing system. Saving a model
   no longer overwrites independently edited matching thresholds.
 - **Trash** lets you browse and restore documents beyond the first 50.

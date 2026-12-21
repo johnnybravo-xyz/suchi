@@ -386,8 +386,12 @@ bounded instead of registering one kernel watch per subdirectory, recovers from
 network filesystems that do not forward local events, and cannot overflow an
 event queue. It processes one file at a time, never follows symbolic links,
 ignores hidden paths and the legacy top-level `errors/` directory, skips special
-files and mounted filesystems beneath the source, and stops descent after 64
-levels. A database checkpoint avoids rehashing unchanged files. Changed files
+files and stops descent after 64 levels. On Unix, it skips directories on
+other devices and skips a document if it or its sidecar is on a different
+device from the watched folder. Bind mounts with the same device ID are not
+excluded.
+
+A database checkpoint avoids rehashing unchanged files. Changed files
 and sidecars are reconsidered. An oversized file remains checkpointed while it
 exceeds the current `BODY_LIMIT`; restarting Suchi with the limit raised above
 its size or disabled retries the unchanged source. Successful

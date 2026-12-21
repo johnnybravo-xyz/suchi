@@ -164,6 +164,10 @@ func (w *Watcher) processEntry(ctx context.Context, root *os.Root, rootInfo os.F
 		return
 	}
 	if sidecarInfo != nil {
+		if !sameFilesystem(rootInfo, sidecarInfo) {
+			w.log.Warn("fswatch.filesystem_boundary", "path", sidecarPath)
+			return
+		}
 		fingerprint.SidecarSize = sidecarInfo.Size()
 		fingerprint.SidecarMTimeNS = sidecarInfo.ModTime().UnixNano()
 	}
