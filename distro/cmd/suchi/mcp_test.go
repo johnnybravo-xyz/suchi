@@ -238,6 +238,18 @@ func mcpResultText(t *testing.T, result *mcp.CallToolResult) string {
 	return text.Text
 }
 
+func acceptMCPForm(t *testing.T, want ...string) *mcp.ClientOptions {
+	t.Helper()
+	return &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		for _, part := range want {
+			if !strings.Contains(req.Params.Message, part) {
+				t.Errorf("confirmation omitted %q: %s", part, req.Params.Message)
+			}
+		}
+		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"save": true}}, nil
+	}}
+}
+
 func TestMCPResolveApprovalTask(t *testing.T) {
 	for _, tc := range []struct {
 		status int
@@ -247,7 +259,12 @@ func TestMCPResolveApprovalTask(t *testing.T) {
 		{http.StatusConflict, "409 (already_resolved)"},
 	} {
 		t.Run(http.StatusText(tc.status), func(t *testing.T) {
-			session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, _ *http.Request) {
+			session, requests := connectMCPTestSession(t, acceptMCPForm(t, "reject", "Receipt", "17", "Rent"), func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "GET" {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"approval_tasks":[{"id":16,"prompt":"Other decision"},{"id":17,"approval_name":"document-change","doc_id":42,"doc_title":"Receipt","prompt":"Apply change?","choices":["apply","reject"],"vars":{"field":"title","current_value":"Receipt","proposed_value":"Rent"}}]}`)
+					return
+				}
 				w.WriteHeader(tc.status)
 				if tc.status == http.StatusConflict {
 					_, _ = io.WriteString(w, `{"code":"already_resolved"}`)
@@ -263,8 +280,8 @@ func TestMCPResolveApprovalTask(t *testing.T) {
 				t.Fatalf("unexpected tool result: %+v", got)
 			}
 			want := recordedMCPRequest{method: "POST", path: "/api/approvals/tasks/17/resolve", body: `{"choice":"reject"}`}
-			if len(*requests) != 1 || (*requests)[0] != want {
-				t.Fatalf("expected one decision: got %+v", *requests)
+			if len(*requests) != 2 || (*requests)[0].path != "/api/tasks/?include=approvals&task_id=17" || (*requests)[1] != want {
+				t.Fatalf("expected one preview and decision: got %+v", *requests)
 			}
 		})
 	}
@@ -491,7 +508,12 @@ func TestMCPAutomationDiscoveryAndTestAreReadOnly(t *testing.T) {
 }
 
 func TestMCPCustomFieldTools(t *testing.T) {
-	session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, r *http.Request) {
+	session, requests := connectMCPTestSession(t, acceptMCPForm(t, "Service record", "Invoice", "Previous record"), func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/documents/41" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"id":41,"title":"Invoice","custom_fields":[{"field_id":7,"name":"Service record","display_value":"Previous record"}]}`)
+			return
+		}
 		if r.Method == http.MethodGet {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"count":1,"results":[{"id":7,"name":"Service record","data_type":"documentlink"}]}`))
@@ -530,7 +552,9 @@ func TestMCPCustomFieldTools(t *testing.T) {
 
 	want := []recordedMCPRequest{
 		{method: "GET", path: "/api/custom_fields/?page_size=500"},
+		{method: "GET", path: "/api/documents/41?include_content=0"},
 		{method: "PUT", path: "/api/documents/41/custom_fields/Service%20record", body: `{"value":12}`},
+		{method: "GET", path: "/api/documents/41?include_content=0"},
 		{method: "DELETE", path: "/api/documents/41/custom_fields/Service%20record"},
 	}
 	if len(*requests) != len(want) {
@@ -544,8 +568,12 @@ func TestMCPCustomFieldTools(t *testing.T) {
 }
 
 func TestMCPSetCustomFieldReportsInvalidInput(t *testing.T) {
-	session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, _ *http.Request) {
+	session, requests := connectMCPTestSession(t, acceptMCPForm(t, "lots", "Odometer"), func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.Method == "GET" {
+			_, _ = io.WriteString(w, `{"id":41,"title":"Invoice"}`)
+			return
+		}
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"code":"bad_value","error":"private detail"}`))
 	})

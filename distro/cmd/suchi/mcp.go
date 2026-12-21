@@ -346,13 +346,18 @@ func registerTools(server *mcp.Server, client *suchiClient) {
 		registerListApprovals(server, client)
 		registerListJobs(server, client)
 		registerListCustomFields(server, client)
+		registerListShareLinks(server, client)
 		if client.canDates {
 			registerDocumentDates(server, client)
 		}
 	}
 	if client.canWrite {
 		registerCreateSavedView(server, client)
+	}
+	// These confirmations look up the actual target using read access.
+	if client.canRead && client.canWrite {
 		registerResolveApprovalTask(server, client)
+		registerRevokeShareLink(server, client)
 		if client.canShare {
 			registerCreateShareLink(server, client)
 		}
@@ -389,52 +394,72 @@ type resolveTaskArgs struct {
 func registerResolveApprovalTask(server *mcp.Server, client *suchiClient) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "resolve_approval_task",
-		Description: "Resolve an approval task with the given choice (e.g. approve, reject).",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args resolveTaskArgs) (*mcp.CallToolResult, any, error) {
+		Description: "Confirm one decision from list_approvals with the user. Only resolve the exact task and choice requested.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, args resolveTaskArgs) (*mcp.CallToolResult, any, error) {
+		args.Choice = strings.TrimSpace(args.Choice)
 		if args.TaskID <= 0 || args.Choice == "" {
 			return nil, nil, errors.New("task_id must be > 0 and choice non-empty")
 		}
+		target, _ := json.Marshal(args)
+		form, err := confirmSave(req, target, "Confirm decision", func() (string, error) {
+			return client.describeDecision(ctx, args)
+		})
+		if form != nil || err != nil {
+			return form, nil, err
+		}
 		body, _ := json.Marshal(map[string]any{"choice": args.Choice})
-		err := client.doNoContent(ctx, "POST",
+		err = client.doNoContent(ctx, "POST",
 			"/api/approvals/tasks/"+strconv.FormatInt(args.TaskID, 10)+"/resolve",
 			bytes.NewReader(body))
 		return textResult([]byte(`{"status":"resolved"}`), err)
 	})
 }
 
-// --- create_share_link ---
-
-type createShareArgs struct {
-	DocIDs       []int64 `json:"doc_ids" jsonschema:"the document ids to include in the share (1..N)"`
-	Label        string  `json:"label,omitempty" jsonschema:"human-friendly label (creator sees this in their share list)"`
-	Visibility   string  `json:"visibility" jsonschema:"required visibility: network or public"`
-	ExpiresInSec int64   `json:"expires_in_sec,omitempty" jsonschema:"seconds until expiry; public shares require 1..31536000, network shares may use 0 for never"`
-	Password     string  `json:"password,omitempty" jsonschema:"optional password recipients must enter"`
-}
-
-func registerCreateShareLink(server *mcp.Server, client *suchiClient) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "create_share_link",
-		Description: "Create an expiring share link for one or more documents. " +
-			"Returns the token + public_url the recipient uses.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args createShareArgs) (*mcp.CallToolResult, any, error) {
-		if len(args.DocIDs) == 0 {
-			return nil, nil, errors.New("doc_ids must be non-empty")
+func (c *suchiClient) describeDecision(ctx context.Context, args resolveTaskArgs) (string, error) {
+	b, err := c.do(ctx, "GET", "/api/tasks/?include=approvals&task_id="+strconv.FormatInt(args.TaskID, 10), nil)
+	if err != nil {
+		return "", err
+	}
+	type decision struct {
+		ID      int64
+		Name    string `json:"approval_name"`
+		DocID   int64  `json:"doc_id"`
+		Title   string `json:"doc_title"`
+		Prompt  string
+		Choices []string
+		Vars    map[string]json.RawMessage
+	}
+	var page struct {
+		Tasks []decision `json:"approval_tasks"`
+	}
+	if json.Unmarshal(b, &page) != nil {
+		return "", errors.New("suchi returned invalid approval tasks")
+	}
+	// Older servers ignore task_id. Never preview a different decision.
+	i := slices.IndexFunc(page.Tasks, func(t decision) bool { return t.ID == args.TaskID })
+	if i < 0 {
+		return "", errors.New("task unavailable; check list_approvals before deciding")
+	}
+	task := page.Tasks[i]
+	if !slices.Contains(task.Choices, args.Choice) {
+		return "", errors.New("choice not offered; check list_approvals")
+	}
+	message := fmt.Sprintf("Submit %q for task #%d (%q)?\n%q", args.Choice, task.ID, task.Name, task.Prompt)
+	if task.DocID > 0 {
+		message += fmt.Sprintf("\nDocument #%d %q", task.DocID, task.Title)
+	}
+	// Include the actual proposed change, never the workflow's opaque payload.
+	switch task.Name {
+	case "document-change":
+		field := task.Vars["field_name"]
+		if len(field) == 0 {
+			field = task.Vars["field"]
 		}
-		if args.Visibility != "network" && args.Visibility != "public" {
-			return nil, nil, errors.New(`visibility must be "network" or "public"`)
-		}
-		body, _ := json.Marshal(map[string]any{
-			"doc_ids":        args.DocIDs,
-			"label":          args.Label,
-			"visibility":     args.Visibility,
-			"expires_in_sec": args.ExpiresInSec,
-			"password":       args.Password,
-		})
-		b, err := client.do(ctx, "POST", "/api/share_links/",
-			strings.NewReader(string(body)))
-		return textResult(b, err)
-	})
+		message += fmt.Sprintf("\n%s: %s → %s", field, task.Vars["current_value"], task.Vars["proposed_value"])
+	case "rescan-proposal":
+		message += fmt.Sprintf("\nPipeline: %s. Documents at proposal: %s", task.Vars["kind"], task.Vars["stale_count"])
+	}
+	return message, nil
 }
 
 // --- list_custom_fields ---
@@ -465,13 +490,13 @@ type setCustomFieldArgs struct {
 func registerSetCustomField(server *mcp.Server, client *suchiClient) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "set_custom_field",
-		Description: "Set one custom-field value on a document, replacing any existing value. " +
+		Description: "After user confirmation, set one custom-field value on a document, replacing any existing value. " +
 			"For a documentlink field the value is the id of the document to link to. " +
 			"Values belong to that exact document version: a replacement version starts without them, " +
 			"and a link keeps pointing at the version it names. Link to the current version " +
 			"(search returns current versions by default). Suchi validates the value against " +
 			"the field's type and checks permission on both documents. Use clear_custom_field to remove a value.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args setCustomFieldArgs) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, req *mcp.CallToolRequest, args setCustomFieldArgs) (*mcp.CallToolResult, any, error) {
 		path, err := customFieldValuePath(args.DocumentID, args.Field)
 		if err != nil {
 			return nil, nil, err
@@ -479,8 +504,12 @@ func registerSetCustomField(server *mcp.Server, client *suchiClient) {
 		if text, isText := args.Value.(string); args.Value == nil || (isText && strings.TrimSpace(text) == "") {
 			return nil, nil, errors.New("value is required; use clear_custom_field to remove a value")
 		}
+		form, err := client.confirmField(ctx, req, args)
+		if form != nil || err != nil {
+			return form, nil, err
+		}
 		body, _ := json.Marshal(map[string]any{"value": args.Value})
-		err = client.doNoContent(ctx, "PUT", path, strings.NewReader(string(body)))
+		err = client.doNoContent(ctx, "PUT", path, bytes.NewReader(body))
 		return confirmationResult(err, "set", args.DocumentID, args.Field)
 	})
 }
@@ -495,14 +524,58 @@ type clearCustomFieldArgs struct {
 func registerClearCustomField(server *mcp.Server, client *suchiClient) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "clear_custom_field",
-		Description: "Remove one custom-field value from a document. For a documentlink field this removes the link.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args clearCustomFieldArgs) (*mcp.CallToolResult, any, error) {
+		Description: "After user confirmation, remove one custom-field value from a document. For a documentlink field this removes the link.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, args clearCustomFieldArgs) (*mcp.CallToolResult, any, error) {
 		path, err := customFieldValuePath(args.DocumentID, args.Field)
 		if err != nil {
 			return nil, nil, err
 		}
+		form, err := client.confirmField(ctx, req, setCustomFieldArgs{DocumentID: args.DocumentID, Field: args.Field})
+		if form != nil || err != nil {
+			return form, nil, err
+		}
 		err = client.doNoContent(ctx, "DELETE", path, nil)
 		return confirmationResult(err, "cleared", args.DocumentID, args.Field)
+	})
+}
+
+func (c *suchiClient) confirmField(ctx context.Context, req *mcp.CallToolRequest, args setCustomFieldArgs) (*mcp.CallToolResult, error) {
+	args.Field = strings.TrimSpace(args.Field)
+	action := "Clear field"
+	if args.Value != nil {
+		action = "Set field"
+	}
+	target, _ := json.Marshal(args)
+	return confirmSave(req, target, action, func() (string, error) {
+		b, err := c.do(ctx, "GET", fmt.Sprintf("/api/documents/%d?include_content=0", args.DocumentID), nil)
+		if err != nil {
+			return "", err
+		}
+		var doc struct {
+			ID     int64
+			Title  string
+			Fields []struct {
+				ID      int64 `json:"field_id"`
+				Name    string
+				Display string `json:"display_value"`
+			} `json:"custom_fields"`
+		}
+		if json.Unmarshal(b, &doc) != nil || doc.ID != args.DocumentID {
+			return "", errors.New("cannot identify the document; no field changed")
+		}
+		message := fmt.Sprintf("%s %q on document #%d %q?", action, args.Field, doc.ID, doc.Title)
+		id, numericErr := strconv.ParseInt(args.Field, 10, 64)
+		for _, field := range doc.Fields {
+			if (numericErr == nil && field.ID == id) || (numericErr != nil && field.Name == args.Field) {
+				message += fmt.Sprintf("\nCurrent %q: %q", field.Name, field.Display)
+				break
+			}
+		}
+		if args.Value != nil {
+			next, _ := json.Marshal(args.Value)
+			message += "\nNew value: " + string(next)
+		}
+		return message, nil
 	})
 }
 
@@ -527,7 +600,7 @@ func confirmSave(req *mcp.CallToolRequest, body []byte, label string, describe f
 	if caps == nil || caps.Elicitation == nil || (caps.Elicitation.Form == nil && caps.Elicitation.URL != nil) {
 		return nil, errors.New("not saved: this client cannot ask for confirmation; use Suchi instead")
 	}
-	key := fmt.Sprintf("save_%x", sha256.Sum256(body))
+	key := fmt.Sprintf("%s_%x", req.Params.Name, sha256.Sum256(body))
 	if len(req.Params.InputResponses) == 0 {
 		message, err := describe()
 		if err != nil {

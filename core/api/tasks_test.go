@@ -93,6 +93,11 @@ func TestListTasksRejectsAmbiguousOrMalformedFilters(t *testing.T) {
 		"/api/tasks/?doc_id=none",
 		"/api/tasks/?doc_id=-1",
 		"/api/tasks/?include=both",
+		"/api/tasks/?task_id=42",
+		"/api/tasks/?include=jobs&task_id=42",
+		"/api/tasks/?include=approvals&task_id=",
+		"/api/tasks/?include=approvals&task_id=0",
+		"/api/tasks/?include=approvals&task_id=42&task_id=43",
 		"/api/tasks/?filing_for=101",
 		"/api/tasks/?include=jobs&filing_for=101",
 		"/api/tasks/?include=approvals&filing_for=",
@@ -475,6 +480,24 @@ func TestApprovalTasksForUser_ScopedToAssignee(t *testing.T) {
 			wt.DocJDCategoryCode != 24 || wt.DocJDCategoryName != "Receipts" ||
 			!wt.DocHasThumbnail || wt.DocSensitivity != "restricted") {
 			t.Errorf("document context not populated: %+v", wt)
+		}
+	}
+}
+
+func TestListTasksByIDRespectsEligibilityAndCounts(t *testing.T) {
+	s, d := workflowSystemsFixture(t)
+	_, _, mine := seedApprovalTask(t, d, "user:5", "open")
+	_, _, other := seedApprovalTask(t, d, "user:6", "open")
+	seedApprovalTask(t, d, "user:5", "open")
+	for id, want := range map[int64]int{mine: 1, other: 0} {
+		r := httptest.NewRequest(http.MethodGet, "/api/tasks/?include=approvals&limit=1&task_id="+strconv.FormatInt(id, 10), nil)
+		w := httptest.NewRecorder()
+		s.ListTasks(w, r.WithContext(auth.WithPrincipal(r.Context(), memberPrincipal(5))))
+		var page TasksResponse
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil ||
+			page.Counts["approvals_open"] != want || len(page.ApprovalTasks) != want ||
+			(want == 1 && page.ApprovalTasks[0].ID != mine) {
+			t.Fatalf("task_id=%d: %s", id, w.Body.String())
 		}
 	}
 }

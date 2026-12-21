@@ -122,6 +122,22 @@ func TestListShareLinksFiltersBeforePagination(t *testing.T) {
 		activePage.Results[0].PublicURL != s.SharePublicURL+"/s/active-public" {
 		t.Fatalf("active page=%+v", activePage)
 	}
+	filter := "/api/share_links/?link_id=" + itoa(activePage.Results[0].ID)
+	for _, tc := range []struct {
+		suffix string
+		count  int
+	}{{"", 1}, {"&doc_id=43", 0}, {"&status=inactive", 0}} {
+		rec := shareCall(t, s, http.MethodGet, filter+tc.suffix, "", principal)
+		var page struct {
+			Count   int
+			Results []ShareLinkRow
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &page) != nil ||
+			page.Count != tc.count || len(page.Results) != tc.count ||
+			(tc.count == 1 && page.Results[0].ID != activePage.Results[0].ID) {
+			t.Fatalf("share ID filter %q: %s", tc.suffix, rec.Body.String())
+		}
+	}
 	if strings.Contains(active.Body.String(), "view_count") {
 		t.Fatalf("unused view count leaked: %s", active.Body.String())
 	}
@@ -139,6 +155,8 @@ func TestListShareLinksFiltersBeforePagination(t *testing.T) {
 	}
 
 	for _, path := range []string{
+		"/api/share_links/?link_id=0",
+		"/api/share_links/?link_id=1&link_id=2",
 		"/api/share_links/?doc_id=not-a-number",
 		"/api/share_links/?doc_id=0",
 		"/api/share_links/?status=all",

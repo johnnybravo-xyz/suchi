@@ -2385,6 +2385,7 @@ Query parameters:
 | `doc_id`  | (unset) | Filter to the jobs for one document.                                                                                                                              |
 | `kind`    | (unset) | Literal prefix filter on the internal job kind.                                                                                                                  |
 | `include` | (both)  | `jobs` returns only the durable outbox; `approvals` returns only human approvals. Default returns both.                                                          |
+| `task_id` | (unset) | With `include=approvals`, look up one visible, actionable task by its positive ID. The count uses the same filter. |
 | `filing_for` | (unset) | With `include=approvals`, return only filing suggestions for up to 100 comma-separated positive document IDs. The filter applies before `limit` and to `approvals_open`. |
 
 Malformed, non-positive, duplicated, or unsupported filter values return
@@ -2457,8 +2458,9 @@ alone cannot admit a nonmember. Resolve actionable work via
 tasks include the current title and filing category plus a thumbnail-presence
 flag so clients can identify the document without fetching its extracted text.
 API tokens need `documents:read` to list tasks and `documents:write` for generic
-approval resolution. Built-in inferred document changes additionally require a
-live interactive browser session; a scoped token is not human-review proof.
+approval resolution. For inferred document changes, the server rechecks the
+reviewer's session or scoped token, document permissions and proposal
+freshness before applying the change. MCP also asks for confirmation.
 
 Administrator sessions can resolve dead outbox rows directly:
 
@@ -2644,7 +2646,7 @@ revocation, expiry, or a password change cannot be bypassed by cached content.
   are not accepted in URLs, where they can leak into history and proxy logs.
 
 List owned links in the selected system with `GET /api/share_links/`
-(`documents:read` for API tokens). Optional `doc_id` and
+(`documents:read` for API tokens). Optional `link_id`, `doc_id` and
 `status=active|inactive` filters apply before `count` and pagination. Responses
 include visibility, expiry and password state but no view counter. Revoke via
 `DELETE /api/share_links/{id}` (`documents:write`)—the share token becomes 404

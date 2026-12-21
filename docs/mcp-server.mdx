@@ -67,6 +67,16 @@ protect the connection with a tunnel or TLS; the adapter speaks plain HTTP.
 
 ## Tools
 
+Every change requires a confirmation form in the MCP client. Declining,
+cancelling, leaving the checkbox unchecked or using a client without form
+support makes no change. Use a read-only token for unattended agents: the
+adapter relies on the client to show the form to a person. Only give a
+write token to a client you trust; direct REST calls do not use these forms.
+
+To show the actual target before a decision, share or field change, MCP needs
+both `documents:read` and `documents:write`. Saving a private View needs
+`documents:write`; drafting rules has its own scope.
+
 ### `search_documents`
 
 Calls ranked `GET /api/search/` with the same [query language](/query-language)
@@ -149,12 +159,7 @@ provide the first and last months (both inclusive) and the date basis:
 }
 ```
 
-The tool is available with `documents:write`. The MCP client must support
-form elicitation and confirm the proposed name, query and optional window.
-Declining, cancelling or leaving **Save this View** unchecked saves nothing.
-If the client cannot show the form, save the View in Suchi instead. This
-relies on the client asking a person; use a read-only token for unattended
-agents or clients you don't trust to ask.
+Check the name, query and optional window before choosing **Save this View**.
 
 The View is private to the token owner. Its signed-in `url` opens the filtered
 Documents list or the recurring checklist. On a name conflict, check existing
@@ -228,7 +233,6 @@ Returns one document through `GET /api/documents/{id}` in the token's bound
 filing system.
 
 - `id`: required document ID
-
 - `content`: `metadata` (default), `preview` (up to 4,096 characters of
   extracted text) or `full`. Check `content_truncated` before quoting a preview.
 
@@ -271,8 +275,8 @@ empty page. `page_size` defaults to 10, maximum 25.
 
 ### `resolve_approval_task`
 
-Resolves a task through `POST /api/approvals/tasks/{id}/resolve`.
-Requires `documents:write` for API-token callers.
+Review the task, document and choice before submitting a decision.
+The tool looks up the assigned task again before asking for confirmation.
 
 - `task_id`: required task ID
 - `choice`: required declared choice
@@ -284,11 +288,11 @@ can still be advancing; this confirms the task, not completion of the run.
 
 Creates a link for 1 to 200 live documents in the token's bound system through
 `POST /api/share_links/`. The creator must own each document or be an administrator,
-in addition to system entry. Requires `documents:write` for API-token callers and
-the share-links capability for non-admin users; mere view permission is insufficient.
+in addition to system entry. Members need the share-links capability.
+Confirm the titles, audience, expiry and whether a password is required.
 
 - `doc_ids`: required document ID array
-- `label`: optional label
+- `label`: optional label shown to recipients
 - `visibility`: required `network` or `public`
 - `expires_in_sec`: optional for Network links; Public links require 1–31,536,000 seconds
 - `password`: optional recipient password
@@ -296,6 +300,20 @@ the share-links capability for non-admin users; mere view permission is insuffic
 The response contains an absolute `/s/<token>` URL. Network links use
 `PUBLIC_URL`; Public links use the configured `SHARE_PUBLIC_URL` and fail while
 public ingress is unavailable.
+
+### `list_share_links`
+
+List your links by `doc_id` or `status` (`active` or `inactive`).
+Both filters are optional. Results include IDs, labels, visibility,
+document IDs, expiry and password status, never bearer tokens or URLs.
+Requires `documents:read`. Use `page` and `page_size` (default 10,
+maximum 25) while `has_more` is true.
+
+### `revoke_share_link`
+
+Use `id` from `list_share_links`, not a document ID. Confirm the link
+and its documents before ending recipient access. You can still audit
+and revoke your own links after losing permission to create new ones.
 
 ### `list_custom_fields`
 
@@ -306,8 +324,9 @@ to another document. Requires `documents:read`.
 
 ### `set_custom_field`
 
-Writes one value through `PUT /api/documents/{id}/custom_fields/{field}` and
-replaces any existing value. Requires `documents:write`.
+Writes one value through `PUT /api/documents/{id}/custom_fields/{field}`,
+replacing any existing value. Check the document, field and new value
+before confirming.
 
 - `document_id`: required source document ID
 - `field`: required exact field name or numeric ID in the bound system
@@ -329,7 +348,7 @@ the current version that `search_documents` returns. The tool returns
 
 Removes one value, including a link, through
 `DELETE /api/documents/{id}/custom_fields/{field}`. Takes `document_id` and
-`field`; requires `documents:write`.
+`field`. Confirm the removal in your MCP client.
 
 ## Current limits
 

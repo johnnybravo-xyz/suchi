@@ -10,6 +10,8 @@ Notable user-visible changes to Suchi are recorded here.
   new directory, resume interrupted transfers, or run a private clone drill.
   `suchi doctor --verify-restore` checks the result before startup. Preview
   age-based retention with `suchi backup prune --older-than 7d`.
+- API clients can look up a single approval (`include=approvals&task_id=…`)
+  or one of their own share links (`link_id=…`) without paging through history.
 - `suchi doctor --check-rendered` reports dangling filing links.
   Stop the server and use `--repair-rendered` to repair verified links.
   Links without a proven owner are left for review.
@@ -36,6 +38,9 @@ Notable user-visible changes to Suchi are recorded here.
 - `suchi mcp --http` now requires a separate `SUCHI_MCP_LISTEN_TOKEN`
   outside loopback. Configure the client to send it as a bearer token.
   Local stdio clients need no change.
+- MCP asks for confirmation before resolving approvals, changing custom
+  fields or creating or revoking links. These actions need **Read & write**.
+  `list_share_links` shows your links without disclosing recipient URLs.
 - MCP search now omits excerpts unless `include_snippets` is true.
   `get_document` returns metadata by default; request `preview` or `full`
   for text. Replace `list_inbox` with `list_approvals` or `list_jobs`.

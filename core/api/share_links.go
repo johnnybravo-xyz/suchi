@@ -73,7 +73,7 @@ const (
 )
 
 // ListShareLinks — GET /api/share_links/. Scoped to the caller.
-// Optional doc_id and active/inactive status filters are applied before
+// Optional link_id, doc_id and active/inactive status filters are applied before
 // pagination so history never depends on the first client-side page.
 func (s *Server) ListShareLinks(w http.ResponseWriter, r *http.Request) {
 	if !auth.RequireScope(w, r, auth.ScopeDocumentsRead) {
@@ -87,7 +87,17 @@ func (s *Server) ListShareLinks(w http.ResponseWriter, r *http.Request) {
 
 	where := []string{"sl.created_by = ?", "sl.system_id = ?"}
 	args := []any{p.UserID, systemID}
-	if raw := strings.TrimSpace(r.URL.Query().Get("doc_id")); raw != "" {
+	q := r.URL.Query()
+	if q.Has("link_id") {
+		id, err := strconv.ParseInt(q.Get("link_id"), 10, 64)
+		if err != nil || id <= 0 || len(q["link_id"]) != 1 {
+			s.writeError(w, http.StatusBadRequest, "bad_link_id", "expected one positive link_id")
+			return
+		}
+		where = append(where, "sl.id = ?")
+		args = append(args, id)
+	}
+	if raw := strings.TrimSpace(q.Get("doc_id")); raw != "" {
 		docID, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || docID <= 0 {
 			s.writeError(w, http.StatusBadRequest, "bad_doc_id", "doc_id must be a positive integer")
@@ -100,7 +110,7 @@ func (s *Server) ListShareLinks(w http.ResponseWriter, r *http.Request) {
 		args = append(args, docID)
 	}
 	now := time.Now().Unix()
-	switch status := strings.TrimSpace(r.URL.Query().Get("status")); status {
+	switch status := strings.TrimSpace(q.Get("status")); status {
 	case "":
 	case "active":
 		where = append(where,

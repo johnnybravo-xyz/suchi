@@ -92,6 +92,7 @@ type taskFilters struct {
 	State      string
 	Limit      int
 	DocumentID int64
+	TaskID     int64
 	KindPrefix string
 	Include    string
 	FilingFor  []int64
@@ -104,6 +105,7 @@ type taskFilters struct {
 //	?doc_id=<int>                      (filter to one document)
 //	?kind=<prefix>                     (jobs.kind LIKE prefix%)
 //	?include=approvals|jobs            (default: both)
+//	?task_id=<id>                      (one visible approval; approvals only)
 //	?filing_for=<ids>                  (filing suggestions for these documents; approvals only)
 //
 // Approval tasks are filtered to the caller's own assignee identity
@@ -173,7 +175,7 @@ func (s *Server) ListTasks(w http.ResponseWriter, r *http.Request) {
 
 func parseTaskFilters(r *http.Request) (taskFilters, error) {
 	q := r.URL.Query()
-	for _, key := range []string{"state", "limit", "doc_id", "kind", "include", "filing_for"} {
+	for _, key := range []string{"state", "limit", "doc_id", "kind", "include", "task_id", "filing_for"} {
 		if len(q[key]) > 1 {
 			return taskFilters{}, fmt.Errorf("%s must occur at most once", key)
 		}
@@ -203,6 +205,13 @@ func parseTaskFilters(r *http.Request) (taskFilters, error) {
 	}
 	if filters.Include != "" && filters.Include != "jobs" && filters.Include != "approvals" {
 		return taskFilters{}, errors.New("include must be jobs or approvals")
+	}
+	if q.Has("task_id") {
+		id, err := strconv.ParseInt(q.Get("task_id"), 10, 64)
+		if err != nil || id <= 0 || filters.Include != "approvals" {
+			return taskFilters{}, errors.New("task_id requires include=approvals and a positive task ID")
+		}
+		filters.TaskID = id
 	}
 	if q.Has("filing_for") {
 		ids, err := parseBoundedCSVIDs(q.Get("filing_for"), maxDocumentScopeIDs)
@@ -579,6 +588,10 @@ func (s *Server) approvalTasksForUser(ctx context.Context, filters taskFilters) 
 	scope, scopeArgs, err := s.approvalTaskScope(ctx)
 	if err != nil {
 		return nil, 0, err
+	}
+	if filters.TaskID > 0 {
+		scope += ` AND t.id = ?`
+		scopeArgs = append(scopeArgs, filters.TaskID)
 	}
 	if ids := filters.FilingFor; len(ids) > 0 {
 		scope += ` AND def.slug = ? AND r.doc_id IN (` + placeholders(len(ids)) + `)
