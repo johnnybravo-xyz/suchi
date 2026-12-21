@@ -68,7 +68,7 @@ jobs:
           cache-dependency-path: '**/go.sum'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: build embedded UI
         run: make ui
       - name: run release race tests
@@ -86,7 +86,7 @@ jobs:
           cache-dependency-path: '**/go.sum'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: validate signed release tag
         env:
           REF_NAME: ${{ github.ref_name }}
@@ -200,7 +200,7 @@ jobs:
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         if: inputs.publish == 'true'
         with:
-          syft-version: v1.57.1
+          syft-version: v1.57.2
 
       # Publish version tags first. Moving channel aliases are
       # promoted only after the complete GitHub release succeeds.
@@ -450,7 +450,7 @@ jobs:
             SHA256SUMS
 
       - name: publish release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           name: suchi ${{ github.ref_name }}
           body_path: /tmp/artifacts/notes.md
