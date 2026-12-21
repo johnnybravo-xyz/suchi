@@ -362,7 +362,7 @@ func TestMCPViewNeedsConfirmation(t *testing.T) {
 				t.Fatalf("did not save the approved private filter: %+v", view)
 			}
 			var link struct{ URL string }
-			if json.Unmarshal([]byte(mcpResultText(t, result)), &link) != nil || !strings.HasSuffix(link.URL, "/app/#/views?coverage=42&system=S02") {
+			if json.Unmarshal([]byte(mcpResultText(t, result)), &link) != nil || !strings.HasSuffix(link.URL, "/app/#/views?recurring=42&system=S02") {
 				t.Fatalf("wrong filing system in link: %s", link.URL)
 			}
 		})

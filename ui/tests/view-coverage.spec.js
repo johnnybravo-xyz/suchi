@@ -78,7 +78,7 @@ test('a shared recurring view on a later page opens from its checklist link', as
       next: first ? '/api/saved_views/?page=2' : null,
     } })
   })
-  await page.goto('/#/views?coverage=7&month=3')
+  await page.goto('/#/views?recurring=7&month=3')
   await expect(page.getByRole('heading', { name: 'Statements' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'March statement' })).toHaveAttribute('href', '#/doc/42')
   await expect(page.getByRole('button', { name: /Edit/ })).toHaveCount(0)
@@ -86,7 +86,7 @@ test('a shared recurring view on a later page opens from its checklist link', as
 
 test('compare recurring documents respects saved bases, finished months and back navigation', async ({ page }) => {
   await archive(page)
-  await page.goto('/#/views?coverage=all')
+  await page.goto('/#/views?recurring=all')
   await expect(page.getByRole('link', { name: 'Statements · March · 1 document' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Bills · May · 2 documents' })).toBeVisible()
   await expect(page.getByRole('link', { name: /Bills · (March|June|July|September)/ })).toHaveCount(0)
@@ -116,7 +116,7 @@ test('compare recurring documents respects saved bases, finished months and back
 
 test('recurring checks keep one-time filters separate and never substitute another view', async ({ page }) => {
   const requests = await archive(page)
-  await page.goto('/#/views?coverage=999')
+  await page.goto('/#/views?recurring=999')
   await expect(page.getByText('This view is no longer available.')).toBeVisible()
   expect(requests).toEqual([])
   await page.getByRole('link', { name: 'Back to Views' }).click()
@@ -136,7 +136,7 @@ test('recurring documents on tablets open in a sheet; one failed row can retry',
   await page.setViewportSize({ width: 834, height: 1112 })
   await archive(page)
   await page.route('**/api/saved_views/4/coverage?*', route => route.fulfill({ status: 500, json: {} }), { times: 1 })
-  await page.goto('/#/views?coverage=all')
+  await page.goto('/#/views?recurring=all')
   const sheet = page.getByRole('dialog', { name: 'Recurring Documents' })
   await expect(sheet.getByRole('link', { name: /Rent · February/ })).toBeVisible()
   await sheet.getByRole('button', { name: 'Retry' }).click()

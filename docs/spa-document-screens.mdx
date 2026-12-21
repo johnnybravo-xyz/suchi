@@ -254,9 +254,9 @@ cells. [Document dates](/document-dates) owns review/display behavior.
 
 Views separates saved `coverage` windows from ordinary filters. `ViewMonths.svelte`
 requests a year of counts as each recurring row comes into view, never for
-ordinary rows. `#/views?coverage=all` compares windows intersecting the selected
+ordinary rows. `#/views?recurring=all` compares windows intersecting the selected
 year. Each row uses its saved basis unless the user chooses a common one.
-`#/views?coverage=<id>` opens one checklist from Views, Dashboard or Omnibox;
+`#/views?recurring=<id>` opens one checklist from Views, Dashboard or Omnibox;
 comparison links carry the year, basis, gap filter and optional month. The
 same checklist appears in a native dialog on tablets. Only finished months in
 the saved range can be gaps. Selecting a match or unknown month loads one page

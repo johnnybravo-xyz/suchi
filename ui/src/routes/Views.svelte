@@ -34,7 +34,7 @@
   let saving = $state(false)
   let saveError = $state('')
   let editorOpen = $state(false)
-  const coverage = $derived(route.query.get('coverage'))
+  const coverage = $derived(route.query.get('recurring'))
   const recurring = $derived(views.filter(view => view.filters.coverage))
   const ordinary = $derived(views.filter(view => !view.filters.coverage))
   const validMonth = /^[1-9]\d{3}-(0[1-9]|1[0-2])$/
@@ -396,7 +396,7 @@
       if (listController.signal.aborted || nv !== draft) return
       notify?.(editing ? translate("views.viewUpdated") : translate("views.viewSaved"))
       resetEditor()
-      if (filters.coverage) go(`#/views?coverage=${id}`)
+      if (filters.coverage) go(`#/views?recurring=${id}`)
       else if (startCreate) go('#/views')
       await load()
     } catch (ex) {
@@ -714,7 +714,7 @@
       <section class="recurring" aria-labelledby="recurring-heading">
         <header>
           <h2 id="recurring-heading">{translate('views.coverage')}</h2>
-          <a href={filingHref('#/views?coverage=all')}>{translate('views.compareAll')} <Icon name="chev" size={15} /></a>
+          <a href={filingHref('#/views?recurring=all')}>{translate('views.compareAll')} <Icon name="chev" size={15} /></a>
         </header>
         {#each recurring as view (view.id)}
           <ViewMonths {view} />
@@ -766,7 +766,7 @@
               {#snippet trailing()}
                 <button class="calendar-check" title={translate('views.checkMonths', { name: view.name })}
                         aria-label={translate('views.checkMonths', { name: view.name })}
-                        onclick={() => go(`#/views?coverage=${view.id}`)}><Icon name="calendar" /></button>
+                        onclick={() => go(`#/views?recurring=${view.id}`)}><Icon name="calendar" /></button>
                 {#if view.shared}
                   <span class="shared-pill" title={view.owner_id ? translate("views.sharedByUserValue", { "owner_id": view.owner_id }) : translate("views.sharedWithEveryUser")}>{translate("views.shared")}</span>
                 {/if}

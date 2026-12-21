@@ -16,6 +16,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
+- Recurring document links now use `?recurring=` instead of `?coverage=`.
+  Update existing bookmarks to open the same checklist or comparison.
 - **CLI:** `suchi rescan` now requires a filter or `--all`. The preview and
   queued jobs use the same random sample. `suchi refile` rejects negative
   owner IDs and stray arguments, and exits nonzero on partial failure.

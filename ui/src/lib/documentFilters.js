@@ -23,7 +23,7 @@ export function parseSavedViewFilters(raw = '{}') {
 
 export function savedViewHash(view) {
   const filters = view.filters ?? parseSavedViewFilters(view.filter_json)
-  return filters.coverage ? `#/views?coverage=${view.id}` : documentListHash(filters)
+  return filters.coverage ? `#/views?recurring=${view.id}` : documentListHash(filters)
 }
 
 function quotedQueryValue(value) {

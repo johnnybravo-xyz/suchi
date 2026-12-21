@@ -144,7 +144,7 @@ func registerCreateSavedView(server *mcp.Server, client *suchiClient) {
 		if json.Unmarshal(b, &created) != nil || created.ID <= 0 {
 			return nil, nil, errors.New("missing View ID; check list_saved_views before trying again")
 		}
-		q := url.Values{"coverage": {strconv.FormatInt(created.ID, 10)}}
+		q := url.Values{"recurring": {strconv.FormatInt(created.ID, 10)}}
 		if client.systemCode != "" {
 			q.Set("system", client.systemCode)
 		}

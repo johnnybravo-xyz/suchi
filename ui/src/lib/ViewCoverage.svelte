@@ -18,7 +18,7 @@
   const query = untrack(() => route.query)
   const fromGrid = query.has('compare')
   const back = new URLSearchParams(query)
-  back.set('coverage', 'all')
+  back.set('recurring', 'all')
   back.delete('month')
   back.delete('compare')
   const first = $derived(comparing ? Math.min(...recurring.map(v => v.first)) : view?.first ?? 1000)
@@ -51,7 +51,7 @@
     basis = nextBasis
     onlyGaps = gaps
     initialMonth = 0
-    if (comparing && validYear) go(`#/views?coverage=all${settings}`, { replace: true })
+    if (comparing && validYear) go(`#/views?recurring=all${settings}`, { replace: true })
   }
 
   function showSheet(node) {
