@@ -436,6 +436,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	// docs/automations.mdx.
 	mux.HandleFunc("GET /api/automations/", s.ListAutomations)
 	mux.HandleFunc("GET /api/automations/schema", s.GetAutomationSchema)
+	mux.HandleFunc("POST /api/automations/describe", s.DescribeAutomation)
+	mux.HandleFunc("POST /api/automations/test", s.TestAutomation)
 	mux.HandleFunc("POST /api/automations/", s.CreateAutomation)
 	mux.HandleFunc("GET /api/automations/{id}", s.GetAutomation)
 	mux.HandleFunc("PATCH /api/automations/{id}", s.UpdateAutomation)

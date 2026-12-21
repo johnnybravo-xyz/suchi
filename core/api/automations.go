@@ -16,16 +16,35 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/logx"
 )
 
-func (s *Server) ListAutomations(w http.ResponseWriter, r *http.Request) {
+func (s *Server) canReadAutomations(w http.ResponseWriter, r *http.Request) bool {
 	p := s.requireAuth(w, r)
 	if p == nil || !auth.RequireScope(w, r, auth.ScopeAutomationsDraft) {
-		return
+		return false
 	}
 	if p.Kind == "token" && p.Role != "admin" {
 		s.writeError(w, http.StatusForbidden, "forbidden", "admin role required")
+		return false
+	}
+	return true
+}
+
+func (s *Server) automationDraftSystem(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	p := s.requireAdmin(w, r)
+	if p == nil || !auth.RequireScope(w, r, auth.ScopeAutomationsDraft) {
+		return 0, false
+	}
+	if p.Kind != "user" && p.Kind != "token" {
+		s.writeError(w, http.StatusForbidden, "forbidden", "admin session or token required")
+		return 0, false
+	}
+	return s.requireSystem(w, r, p)
+}
+
+func (s *Server) ListAutomations(w http.ResponseWriter, r *http.Request) {
+	if !s.canReadAutomations(w, r) {
 		return
 	}
-	systemID, ok := s.requireSystem(w, r, p)
+	systemID, ok := s.requireSystem(w, r, auth.FromContext(r.Context()))
 	if !ok {
 		return
 	}
@@ -48,8 +67,7 @@ func (s *Server) ListAutomations(w http.ResponseWriter, r *http.Request) {
 	if atms == nil {
 		atms = []automations.Automation{}
 	}
-	page := ParsePageParams(r, 100, 200)
-	s.writeJSON(w, http.StatusOK, BuildEnvelope(r, len(atms), page, atms))
+	s.writeJSON(w, http.StatusOK, Envelope[automations.Automation]{Count: len(atms), Results: atms})
 }
 
 func (s *Server) GetAutomation(w http.ResponseWriter, r *http.Request) {
@@ -79,14 +97,11 @@ func (s *Server) GetAutomation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) CreateAutomation(w http.ResponseWriter, r *http.Request) {
-	p := s.requireAdmin(w, r)
-	if p == nil || !auth.RequireScope(w, r, auth.ScopeAutomationsDraft) {
-		return
-	}
-	systemID, ok := s.requireSystem(w, r, p)
+	systemID, ok := s.automationDraftSystem(w, r)
 	if !ok {
 		return
 	}
+	p := auth.FromContext(r.Context())
 	var body automations.Automation
 	if err := decodeJSON(r, &body); err != nil {
 		s.writeError(w, http.StatusBadRequest, "bad_body", "invalid JSON")

@@ -108,9 +108,13 @@ func tokenRouteScopes() map[string]string {
 		"POST /api/approvals/runs/{id}/cancel":                   auth.ScopeDocumentsWrite,
 
 		// Activation, edits and deletion stay session-only.
-		"GET /api/automations/":  auth.ScopeAutomationsDraft,
-		"POST /api/automations/": auth.ScopeAutomationsDraft,
-		"GET /api/events/":       auth.ScopeEventsRead,
+		"GET /api/automations/":          auth.ScopeAutomationsDraft,
+		"GET /api/automations/schema":    auth.ScopeAutomationsDraft,
+		"POST /api/automations/describe": auth.ScopeAutomationsDraft,
+		"POST /api/automations/":         auth.ScopeAutomationsDraft,
+		// Testing also requires documents:read in the handler.
+		"POST /api/automations/test": auth.ScopeAutomationsDraft,
+		"GET /api/events/":           auth.ScopeEventsRead,
 	}
 
 }

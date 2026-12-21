@@ -63,11 +63,9 @@ type AutomationAskAnswer struct {
 	MaxChoices int    `json:"max_choices,omitempty"`
 }
 
-// GetAutomationSchema serves GET /api/automations/schema. Any authed
-// caller can read it (the SPA builder needs it before create/patch).
-// Admin-only writes to /api/automations/ still gate mutations.
+// GetAutomationSchema serves the same builder vocabulary to the SPA and MCP.
 func (s *Server) GetAutomationSchema(w http.ResponseWriter, r *http.Request) {
-	if s.requireAuth(w, r) == nil {
+	if !s.canReadAutomations(w, r) {
 		return
 	}
 	s.writeJSON(w, http.StatusOK, automationSchema)

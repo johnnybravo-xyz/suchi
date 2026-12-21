@@ -69,7 +69,7 @@ func MatchingQuestionsTx(ctx context.Context, tx *sql.Tx, systemID, docID int64)
 			continue
 		}
 		for _, trigger := range automation.Triggers {
-			if trigger.Type != TriggerDocumentAdded || !matchesTrigger(trigger, snapshot, event) {
+			if trigger.Type != TriggerDocumentAdded || !matchesTrigger(trigger, snapshot, event, nil) {
 				continue
 			}
 			matches = append(matches, MatchedQuestion{
@@ -130,11 +130,7 @@ func normalizeAsk(ctx context.Context, tx *sql.Tx, systemID int64, a *Automation
 		return errors.New("automations: ask requires a document_added trigger")
 	}
 	for i, trigger := range a.Triggers {
-		if normalizedTriggerType(trigger) != TriggerDocumentAdded ||
-			trigger.FilterPath != "" || trigger.FilterFilename != "" ||
-			trigger.FilterMailRuleID != 0 || trigger.FilterEmailFrom != "" ||
-			trigger.FilterEmailSubject != "" || trigger.FilterEmailFolder != "" ||
-			trigger.FilterEmailHasAttachment != nil {
+		if normalizedTriggerType(trigger) != TriggerDocumentAdded || trigger.needsSource() {
 			return fmt.Errorf("automations: ask trigger %d only supports persisted document_added filters", i+1)
 		}
 	}

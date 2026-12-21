@@ -2491,24 +2491,37 @@ metadata write; the eventual effect rechecks it.
 
 ### Automations surface: `/api/automations/*`
 
-Automations combine triggers, conditions and actions on events within their owning
-system. Names and metadata references are scoped there. The table shows
-browser/OIDC session permissions. An administrator token with `automations:draft`
-can only **list** and **create** at `/api/automations/`. Omit `enabled` or set
-it to `false`; `true` returns `403 draft_only`. Only an administrator session
-can enable, edit or delete a rule. See [Automations](/automations).
+The table shows browser/OIDC permissions. An administrator token with
+`automations:draft` can read the schema and list, describe a proposal and
+create a disabled rule. Omit `enabled` or set it to `false`; `true` returns
+`403 draft_only`. Testing also requires `documents:read`. Only administrator
+sessions can enable, edit or delete rules.
 
 | Method | Path                      | Auth   |
 | ------ | ------------------------- | ------ |
 | GET    | `/api/automations/schema` | authed |
+| POST   | `/api/automations/describe` | admin  |
+| POST   | `/api/automations/test`   | admin  |
 | GET    | `/api/automations/`       | authed |
 | POST   | `/api/automations/`       | admin  |
 | GET    | `/api/automations/{id}`   | authed |
 | PATCH  | `/api/automations/{id}`   | admin  |
 | DELETE | `/api/automations/{id}`   | admin  |
 
-`GET /api/automations/?counts=1` returns only `{"enabled_count": N}` across
-the selected filing system, irrespective of page size.
+`GET /api/automations/` lists all rules in the selected filing system in
+execution order, without pagination. `?counts=1` returns only
+`{"enabled_count": N}`.
+
+`POST /api/automations/describe` takes the proposed rule and returns
+`{"description":"…"}` with up to 100 metadata references resolved in the
+selected system. It doesn't save the rule or replace validation on creation.
+An equivalent rule at creation returns `409 duplicate_rule` with
+`match: {id, name, enabled}`.
+
+`POST /api/automations/test` accepts only `{"triggers":[…]}` and returns
+`checked`, `matches` (IDs and titles) and `untestable` (skipped trigger count).
+The sample covers up to 100 recent, visible documents. Testing never runs
+actions or the classifier.
 
 `PATCH` is sparse — send only the fields you want to change. The SPA's
 Enable/Disable button posts `{"enabled": false}`; a full-edit form posts

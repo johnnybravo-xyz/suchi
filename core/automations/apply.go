@@ -156,7 +156,7 @@ func runMatching(ctx context.Context, d *db.DB, actions *Registry, log *slog.Log
 			if tr.Type != t {
 				continue
 			}
-			if matchesTrigger(tr, snap, evCtx) {
+			if matchesTrigger(tr, snap, evCtx, nil) {
 				matched = true
 				break
 			}
@@ -209,7 +209,28 @@ func runMatching(ctx context.Context, d *db.DB, actions *Registry, log *slog.Log
 	return matchedCount, nil
 }
 
-func matchesTrigger(tr Trigger, snap *docSnapshot, evCtx Context) bool {
+// A preview reuses the patterns compiled during validation across its sample.
+// Single-document events pass nil and compile only filters they reach.
+type triggerPatterns map[string]*regexp.Regexp
+
+func (patterns triggerPatterns) compile(pattern string) (*regexp.Regexp, error) {
+	if re := patterns[pattern]; re != nil {
+		return re, nil
+	}
+	re, err := regexp.Compile("(?i)" + pattern)
+	if err == nil && patterns != nil {
+		patterns[pattern] = re
+	}
+	return re, err
+}
+
+func (tr Trigger) needsSource() bool {
+	return tr.FilterPath != "" || tr.FilterFilename != "" || tr.FilterMailRuleID != 0 ||
+		tr.FilterEmailFrom != "" || tr.FilterEmailSubject != "" || tr.FilterEmailFolder != "" ||
+		tr.FilterEmailHasAttachment != nil
+}
+
+func matchesTrigger(tr Trigger, snap *docSnapshot, evCtx Context, patterns triggerPatterns) bool {
 	// Path/filename filters — consumption trigger only. If either is set
 	// on a document_added/updated trigger it's a no-op (evCtx fields are
 	// zero) and the trigger won't match. That's intentional — mixing
@@ -238,13 +259,13 @@ func matchesTrigger(tr Trigger, snap *docSnapshot, evCtx Context) bool {
 		}
 	}
 	if tr.FilterTitleRE != "" {
-		re, err := regexp.Compile("(?i)" + tr.FilterTitleRE)
+		re, err := patterns.compile(tr.FilterTitleRE)
 		if err != nil || !re.MatchString(snap.Title) {
 			return false
 		}
 	}
 	if tr.FilterContentRE != "" {
-		re, err := regexp.Compile("(?i)" + tr.FilterContentRE)
+		re, err := patterns.compile(tr.FilterContentRE)
 		if err != nil {
 			return false
 		}
@@ -298,15 +319,16 @@ func loadSnapshot(ctx context.Context, d *db.DB, docID int64) (*docSnapshot, err
 	return loadSnapshotFrom(ctx, d.Read, docID)
 }
 
+const snapshotSender = `(SELECT dc.correspondent_id
+	FROM document_correspondents dc
+	WHERE dc.document_id=d.id AND dc.role='sender'
+	ORDER BY dc.position,dc.correspondent_id LIMIT 1)`
+
 func loadSnapshotFrom(ctx context.Context, q rowQuery, docID int64) (*docSnapshot, error) {
 	var s docSnapshot
 	var content sql.NullString
 	err := q.QueryRowContext(ctx, `
-		SELECT COALESCE(d.title, ''), d.content,
-		       (SELECT dc.correspondent_id
-		        FROM document_correspondents dc
-		        WHERE dc.document_id=d.id AND dc.role='sender'
-		        ORDER BY dc.position,dc.correspondent_id LIMIT 1)
+		SELECT COALESCE(d.title, ''), d.content, `+snapshotSender+`
 		FROM documents d WHERE d.id = ?
 	`, docID).Scan(&s.Title, &content, &s.CorrespondentID)
 	if err != nil {

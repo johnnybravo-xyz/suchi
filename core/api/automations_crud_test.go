@@ -5,6 +5,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,32 @@ import (
 
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 )
+
+func TestListAutomationsReturnsAllRulesWithoutPageLinks(t *testing.T) {
+	s, mux := newSystemsBoundaryServer(t)
+	if _, err := s.DB.Write.Exec(`
+		WITH RECURSIVE rules(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM rules WHERE n < 101)
+		INSERT INTO automations(system_id, name, order_index, enabled, created_at, updated_at)
+		SELECT 1, 'Rule ' || n, n, 0, 0, 0 FROM rules
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"", "?page=2&page_size=10"} {
+		w := systemsBoundaryRequest(mux, http.MethodGet, "/api/automations/"+query, "", adminPrincipal(1))
+		var page Envelope[struct{ Name string }]
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+			t.Fatalf("status=%d body=%s", w.Code, w.Body)
+		}
+		if page.Count != 101 || len(page.Results) != 101 || page.Next != "" || page.Previous != "" {
+			t.Fatalf("%s: count=%d results=%d next=%q previous=%q", query, page.Count, len(page.Results), page.Next, page.Previous)
+		}
+		for i, rule := range page.Results {
+			if rule.Name != fmt.Sprintf("Rule %d", i+1) {
+				t.Fatalf("%s: result %d = %q", query, i, rule.Name)
+			}
+		}
+	}
+}
 
 func TestCreateAutomationAcceptsJSONNumberActionIDs(t *testing.T) {
 	s := newBulkServer(t)

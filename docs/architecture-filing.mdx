@@ -43,6 +43,12 @@ same `CreateInTx` validation and duplicate detection as the web editor.
 Only an administrator session can enable a rule. See [token authority](/architecture-security)
 and [Automations](/automations).
 
+`TestAutomation` passes the document list's live, latest-visible SQL predicate
+to `automations.Store.Preview` before the 100-document limit. The read snapshot
+uses the event matcher with current metadata, compiling each pattern once.
+It skips triggers that need source context and never dispatches actions or
+classifier work. Verify with `go test ./core/api -run TestAutomationPreview`.
+
 An ask automation remains an automation definition, not a second workflow
 engine. `core/automations/ask.go` validates the bounded question/answer/action
 mapping and selects matching `document_added` questions from one read snapshot.

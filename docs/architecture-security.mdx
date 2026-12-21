@@ -114,8 +114,10 @@ These gates remain distinct:
   tokens and restricted demo scratch identities. Unlisted routes stay session-only,
   including for admins. `documents:read`, `documents:write`, `events:read`
   and `automations:draft` are separate grants. Only administrators can issue
-  and use the last one. It permits metadata autocomplete, listing all rules
-  and creating disabled rules, not reading documents or changing existing rules.
+  and use the last one. It permits metadata autocomplete, rule and schema
+  listing, proposal descriptions and disabled rule creation. It grants no
+  document access or control over existing rules. Testing triggers requires
+  both `automations:draft` and `documents:read`.
   The writer rechecks the credential, role, scope and system before insertion.
   Token management requires browser/OIDC identity; admin-token metrics is
   an explicit exception.

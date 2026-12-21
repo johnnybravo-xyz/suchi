@@ -6,13 +6,14 @@
 package automations
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -543,17 +544,10 @@ func writeTriggers(ctx context.Context, tx *sql.Tx, atmID int64, trs []Trigger, 
 	if err := tx.QueryRowContext(ctx, `SELECT system_id FROM automations WHERE id = ?`, atmID).Scan(&systemID); err != nil {
 		return err
 	}
+	if err := validateTriggerReferences(ctx, tx, systemID, trs); err != nil {
+		return err
+	}
 	for _, t := range trs {
-		for _, ref := range []struct {
-			table string
-			id    int64
-		}{{"tags", t.FilterTagID}, {"correspondents", t.FilterCorrID}} {
-			if ref.id != 0 {
-				if err := validateReferences(ctx, tx, systemID, ref.table, []int64{ref.id}); err != nil {
-					return err
-				}
-			}
-		}
 		t.Type = normalizedTriggerType(t)
 		var hasAtt any
 		if t.FilterEmailHasAttachment != nil {
@@ -589,7 +583,52 @@ func writeTriggers(ctx context.Context, tx *sql.Tx, atmID int64, trs []Trigger, 
 	return nil
 }
 
+// TriggerError identifies invalid rule input separately from a failed DB read.
+type TriggerError struct{ error }
+
+// Check all filter references in at most two queries, even for a long rule.
+func validateTriggerReferences(ctx context.Context, q systems.Queryer, systemID int64, triggers []Trigger) error {
+	var tags, correspondents []int64
+	for _, tr := range triggers {
+		if tr.FilterTagID != 0 {
+			tags = append(tags, tr.FilterTagID)
+		}
+		if tr.FilterCorrID != 0 {
+			correspondents = append(correspondents, tr.FilterCorrID)
+		}
+	}
+	for _, ref := range []struct {
+		table string
+		ids   []int64
+	}{{"tags", tags}, {"correspondents", correspondents}} {
+		if len(ref.ids) == 0 {
+			continue
+		}
+		raw, err := json.Marshal(ref.ids)
+		if err != nil {
+			return err
+		}
+		var missing int64
+		err = q.QueryRowContext(ctx, `
+			SELECT requested.value FROM json_each(?) requested
+			WHERE NOT EXISTS (
+				SELECT 1 FROM `+ref.table+` WHERE system_id = ? AND id = requested.value
+			) LIMIT 1`, string(raw), systemID).Scan(&missing)
+		if err == nil {
+			return &TriggerError{fmt.Errorf("unknown %s id %d", ref.table, missing)}
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	return nil
+}
+
 func ValidateTriggers(triggers []Trigger) error {
+	return validateTriggers(triggers, nil)
+}
+
+func validateTriggers(triggers []Trigger, patterns triggerPatterns) error {
 	for i, trigger := range triggers {
 		kind := normalizedTriggerType(trigger)
 		if TriggerToCode(kind) == 0 {
@@ -616,7 +655,7 @@ func ValidateTriggers(triggers []Trigger) error {
 		for _, regex := range regexes {
 			name, pattern := regex.name, regex.pattern
 			if pattern != "" {
-				if _, err := regexp.Compile("(?i)" + pattern); err != nil {
+				if _, err := patterns.compile(pattern); err != nil {
 					return fmt.Errorf("automations: trigger %d: invalid %s regex: %w", i+1, name, err)
 				}
 			}
@@ -630,6 +669,24 @@ func normalizedTriggerType(trigger Trigger) TriggerType {
 		return trigger.Type
 	}
 	return TriggerFromCode(trigger.TypeCode)
+}
+
+func (a Action) orderAt(index int) int {
+	if a.OrderIndex == 0 {
+		return index
+	}
+	return a.OrderIndex
+}
+
+// SortDraftActions fills in default orders and sorts the proposal in place.
+// Ties keep insertion order, just like loading saved actions by order_index, id.
+func SortDraftActions(actions []Action) {
+	for i := range actions {
+		actions[i].OrderIndex = actions[i].orderAt(i)
+	}
+	slices.SortStableFunc(actions, func(a, b Action) int {
+		return cmp.Compare(a.OrderIndex, b.OrderIndex)
+	})
 }
 
 func (s *Store) writeActions(ctx context.Context, tx *sql.Tx, atmID int64, acts []Action, now int64) error {
@@ -652,14 +709,10 @@ func (s *Store) writeActions(ctx context.Context, tx *sql.Tx, atmID int64, acts 
 		if err != nil {
 			return err
 		}
-		order := a.OrderIndex
-		if order == 0 {
-			order = i
-		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO automation_actions(automation_id, order_index, kind, when_answer, params_json, created_at)
 			VALUES (?, ?, ?, ?, ?, ?)
-		`, atmID, order, a.Kind, nullIfEmpty(a.When), string(raw), now); err != nil {
+		`, atmID, a.orderAt(i), a.Kind, nullIfEmpty(a.When), string(raw), now); err != nil {
 			return err
 		}
 	}
