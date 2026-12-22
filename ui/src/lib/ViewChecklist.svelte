@@ -7,7 +7,7 @@
   import { scopedHash } from './systems.svelte.js'
   import Icon from './Icon.svelte'
 
-  let { id, year, basis, data, strip, initialMonth } = $props()
+  let { id, year, start, basis, data, strip, initialMonth } = $props()
   const matches = $derived(data.active.filter(m => m.count))
   let month = $state(untrack(() => data.active.find(m => m.number === initialMonth && (m.gap || m.count))?.number))
   let page = $state(1)
@@ -16,7 +16,7 @@
   const documents = $derived.by(() => {
     retry
     if (!month || (month !== 'unknown' && !matches.some(m => m.number === month))) return
-    return savedViewCoverage(id, { year, basis, month, page }, getAbortSignal())
+    return savedViewCoverage(id, { year, start_month: start, basis, month, page }, getAbortSignal())
   })
 
   function select(value) {
@@ -30,7 +30,7 @@
   }
 
   function monthName(m) {
-    return formatDate(new Date(year, m.number - 1, 1), { month: 'long', year: 'numeric' })
+    return formatDate(new Date(m.year, m.number - 1, 1), { month: 'long', year: 'numeric' })
   }
 </script>
 

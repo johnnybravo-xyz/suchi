@@ -33,7 +33,8 @@ async function archive(page) {
         if (id === 7 || id === 1) months[basis === 'service' ? 2 : 3] = 1
         if (id === 4) months[4] = 2
         if (id === 9) months[0] = months[1] = 1
-        body = { months, unknown: id === 9 ? 0 : 1 }
+        const offset = Number(searchParams.get('start_month') || 1) - 1
+        body = { months: months.slice(offset).concat(months.slice(0, offset)), unknown: id === 9 ? 0 : 1 }
       }
     }
     return route.fulfill({ json: body })
@@ -114,6 +115,39 @@ test('a shared recurring view on a later page opens from its checklist link', as
   await expect(page.getByRole('heading', { name: 'Statements' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'March statement' })).toHaveAttribute('href', '#/doc/42')
   await expect(page.getByRole('button', { name: /Edit/ })).toHaveCount(0)
+})
+
+test('recurring comparison bookmarks selected views and drills into the following March', async ({ page }) => {
+  const requests = await archive(page)
+  await page.goto('/#/views?recurring=all')
+  await page.getByText('Choose views').click()
+  await page.getByRole('button', { name: 'Clear selection' }).click()
+  await expect(page.getByRole('button', { name: 'Compare selected (0)' })).toBeDisabled()
+  await page.getByRole('checkbox', { name: 'Statements' }).check()
+  await page.getByRole('checkbox', { name: 'Rent' }).check()
+  await page.getByRole('button', { name: 'Compare selected (2)' }).click()
+  await page.getByLabel('Year', { exact: true }).fill('2024')
+  await page.getByLabel('Year starts in').selectOption('4')
+  await expect(page.getByText('Apr 2024 – Mar 2025', { exact: true })).toBeVisible()
+  requests.length = 0
+  await page.reload()
+  await page.getByRole('link', { name: 'Statements · March · 1 document' }).click()
+  await expect(page.getByRole('button', { name: 'March 2025 1 document' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'March statement' })).toBeVisible()
+  await page.getByRole('link', { name: 'Compare selected (2)' }).click()
+  await expect(page.getByRole('link', { name: /Rent · January/ })).toBeVisible()
+  expect(new Set(requests.map(r => r.id))).toEqual(new Set([7, 9]))
+  await page.getByText('Choose views').click()
+  await page.getByRole('button', { name: 'Select all' }).click()
+  await page.getByRole('button', { name: 'Compare selected (3)' }).click()
+  await expect(page.getByRole('heading', { name: 'Compare all' })).toBeVisible()
+})
+
+test('recurring comparison never substitutes other views for unavailable selections', async ({ page }) => {
+  const requests = await archive(page)
+  await page.goto('/#/views?recurring=all&ids=1,999')
+  await expect(page.getByText(/None of the selected views/)).toBeVisible()
+  expect(requests).toEqual([])
 })
 
 test('compare recurring documents respects saved bases, finished months and back navigation', async ({ page }) => {

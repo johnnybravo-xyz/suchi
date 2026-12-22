@@ -14,13 +14,14 @@
     parseFieldPresenceSelection,
     parseSavedViewFilters,
   } from '../lib/documentFilters.js'
-  import { SENSITIVITY_OPTIONS, customFieldLabel, formatNumber, plural, sensitivityLabel } from '../lib/format.js'
+  import { SENSITIVITY_OPTIONS, customFieldLabel, formatDate, formatNumber, plural, sensitivityLabel } from '../lib/format.js'
   import { DATE_ROLES, intelligenceRoleLabel, localISODate } from '../lib/intelligence.js'
   import Icon from '../lib/Icon.svelte'
   import ISODateInput from '../lib/ISODateInput.svelte'
   import RuleWorkspace from '../lib/RuleWorkspace.svelte'
   import ViewCoverage from '../lib/ViewCoverage.svelte'
   import ViewMonths from '../lib/ViewMonths.svelte'
+  import { cycleStart, cycleYear } from '../lib/viewCycle.js'
   import RuleRow from '../lib/RuleRow.svelte'
   import RuleEmpty from '../lib/RuleEmpty.svelte'
   import RuleSection from '../lib/RuleSection.svelte'
@@ -137,13 +138,14 @@
     try {
       const raw = await listAllSavedViews(signal)
       if (signal.aborted) return
-      const current = new Date().getFullYear()
+      const current = localISODate().slice(0, 7)
       views = raw.map(view => {
         const filters = parseSavedViewFilters(view.filter_json)
         if (!filters.coverage) return { ...view, filters }
-        const first = Number(filters.coverage.from.slice(0, 4))
-        const last = Number(filters.coverage.to.slice(0, 4))
-        return { ...view, filters, first, last, year: Math.max(first, Math.min(last, current)) }
+        const start = cycleStart(filters.coverage)
+        const first = cycleYear(filters.coverage.from, start)
+        const last = cycleYear(filters.coverage.to, start)
+        return { ...view, filters, year: Math.max(first, Math.min(last, cycleYear(current, start))) }
       })
     } catch (ex) {
       if (!signal.aborted) loadError = ex.message || translate("views.couldNotLoadSavedViews2")
@@ -525,6 +527,15 @@
                   <option value="any">{translate('views.coverageAny')}</option>
                 </select>
               </label>
+              {#if editing}
+                <label>{translate('views.yearStart')}
+                  <select class="input" value={cycleStart(nv.coverage)} onchange={e => nv.coverage.start_month = Number(e.currentTarget.value)}>
+                    {#each Array(12) as _, i}
+                      <option value={i + 1}>{formatDate(new Date(2025, i, 1), { month: 'long' })}</option>
+                    {/each}
+                  </select>
+                </label>
+              {/if}
             </div>
             <p class="period-hint" class:err={invalidRange}>{translate(invalidRange ? 'views.rangeError' : 'views.checkHint')}</p>
           </RuleSection>
@@ -712,7 +723,7 @@
       {/snippet}
     </RuleWorkspace>
   {:else if coverage !== null && !loading && !loadError}
-    {#key coverage === 'all' ? coverage : route.query.toString()}
+    {#key coverage === 'all' ? `all:${route.query.get('ids')}:${route.query.get('start_month')}` : route.query.toString()}
       <ViewCoverage {recurring} view={views.find(view => view.id === Number(coverage))}
                     comparing={coverage === 'all'} onedit={openEdit} />
     {/key}
@@ -906,7 +917,7 @@
   @media (pointer: coarse) {
     .calendar-check, .recurring a { min-height: 44px; min-width: 44px; }
   }
-  .period { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); gap: 10px; max-width: 640px; }
+  .period { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); gap: 10px; max-width: 760px; }
   .period label { display: grid; gap: 5px; min-width: 0; font-size: .8rem; font-weight: 600; }
   .period .input { width: 100%; min-width: 0; }
   .period-hint { font-size: .8rem; margin: 10px 0 0; }

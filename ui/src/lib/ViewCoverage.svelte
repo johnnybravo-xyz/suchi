@@ -10,19 +10,36 @@
   import Icon from './Icon.svelte'
   import ViewMonths from './ViewMonths.svelte'
   import ViewChecklist from './ViewChecklist.svelte'
+  import { cycleStart, cycleYear, cycleLabel } from './viewCycle.js'
 
   let { view, recurring, comparing, onedit } = $props()
   const tablet = new MediaQuery('(min-width: 700px) and (max-width: 1100px), (min-width: 700px) and (pointer: coarse)')
   const period = $derived(view?.filters.coverage)
-  const today = new Date().getFullYear()
+  const now = new Date()
   const query = untrack(() => route.query)
   const fromGrid = query.has('compare')
   const back = new URLSearchParams(query)
   back.set('recurring', 'all')
   back.delete('month')
   back.delete('compare')
-  const first = $derived(comparing ? Math.min(...recurring.map(v => v.first)) : view?.first ?? 1000)
-  const last = $derived(comparing ? Math.max(...recurring.map(v => v.last)) : view?.last ?? 9999)
+  const ids = query.has('ids') ? new Set(query.get('ids').split(',').map(Number)) : null
+  const selected = $derived(ids ? recurring.filter(v => ids.has(v.id)) : recurring)
+  let choices = $state(untrack(() => selected.map(v => v.id)))
+  let choosing = $state(untrack(() => !selected.length))
+  const title = $derived(ids ? t('views.compareSelected', { count: selected.length }) : t('views.compareAll'))
+  const requestedStart = Number(query.get('start_month'))
+  const start = $derived.by(() => {
+    if (!comparing && !fromGrid) return cycleStart(period)
+    if (Number.isInteger(requestedStart) && requestedStart >= 1 && requestedStart <= 12) return requestedStart
+    const common = cycleStart(selected[0]?.filters.coverage)
+    return selected.every(v => cycleStart(v.filters.coverage) === common) ? common : 1
+  })
+  const today = $derived(now.getFullYear() - (now.getMonth() + 1 < start ? 1 : 0))
+  const ranges = $derived((comparing ? selected : period ? [view] : []).map(v => ({
+    view: v, first: cycleYear(v.filters.coverage.from, start), last: cycleYear(v.filters.coverage.to, start),
+  })))
+  const first = $derived(ranges.length ? Math.min(...ranges.map(r => r.first)) : 1000)
+  const last = $derived(ranges.length ? Math.max(...ranges.map(r => r.last)) : 9999)
 
   function initialYear() {
     const requested = Number(query.get('year'))
@@ -30,7 +47,8 @@
     if (!comparing) return period ? first : today
     // The current year can fall between two disjoint saved ranges.
     let nearest
-    for (const { year: candidate } of recurring) {
+    for (const range of ranges) {
+      const candidate = Math.max(range.first, Math.min(range.last, today))
       if (!nearest || Math.abs(candidate - today) < Math.abs(nearest - today)) nearest = candidate
     }
     return nearest ?? today
@@ -43,8 +61,24 @@
   let onlyGaps = $state(query.has('gaps'))
   let initialMonth = $state(Number(query.get('month')))
   const validYear = $derived(Number.isInteger(year) && year >= first && year <= last)
-  const settings = $derived(`&year=${year}&basis=${basis}${onlyGaps ? '&gaps=1' : ''}`)
-  const inYear = $derived(recurring.filter(v => year >= v.first && year <= v.last))
+  const settings = $derived(`&year=${year}&basis=${basis}&start_month=${start}${ids ? `&ids=${selected.map(v => v.id).join(',')}` : ''}${onlyGaps ? '&gaps=1' : ''}`)
+  const inYear = $derived(ranges.filter(r => year >= r.first && year <= r.last))
+
+  function applySelection(event) {
+    event.preventDefault()
+    const params = new URLSearchParams(`recurring=all${settings}`)
+    if (choices.length === recurring.length) params.delete('ids')
+    else params.set('ids', choices.join(','))
+    if (!query.has('start_month')) params.delete('start_month')
+    choosing = false
+    go(`#/views?${params}`, { replace: true })
+  }
+
+  function changeStart(event) {
+    const params = new URLSearchParams(`recurring=all${settings}`)
+    params.set('start_month', event.currentTarget.value)
+    go(`#/views?${params}`, { replace: true })
+  }
 
   function adjust(nextYear, nextBasis, gaps = onlyGaps) {
     year = nextYear
@@ -63,7 +97,7 @@
 {#snippet contents()}
   <header>
     {#if fromGrid || (tablet.current && period)}
-      <a class="link" href={scopedHash(`#/views?${back}`)}><Icon name="left" size={16} />{t('views.compareAll')}</a>
+      <a class="link" href={scopedHash(`#/views?${back}`)}><Icon name="left" size={16} />{title}</a>
     {:else if !tablet.current}
       <a class="link" href={scopedHash('#/views')}><Icon name="left" size={16} />{t('views.back')}</a>
     {/if}
@@ -79,8 +113,9 @@
     <div class="panel">
       <div class="heading">
         <div>
-          <h2 dir="auto">{comparing ? t('views.compareAll') : view.name}</h2>
+          <h2 dir="auto">{comparing ? title : view.name}</h2>
           {#if period}<p>{t('views.coverageRange', period)}</p>{/if}
+          {#if validYear && start !== 1}<p>{cycleLabel(year, start)}</p>{/if}
         </div>
         <div class="controls">
           {#if first === last}
@@ -93,6 +128,15 @@
               <button aria-label={t('views.nextYear')} disabled={!validYear || year === last} onclick={() => adjust(year + 1, basis)}><Icon name="chev" /></button>
             </div>
           {/if}
+          {#if comparing}
+            <label><span>{t('views.yearStart')}</span>
+              <select class="input" aria-label={t('views.yearStart')} value={start} onchange={changeStart}>
+                {#each Array(12) as _, i}
+                  <option value={i + 1}>{formatDate(new Date(2025, i, 1), { month: 'long' })}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
           <label><span>{t('views.coverageBasis')}</span>
             <select class="input" value={basis} aria-label={t('views.coverageBasis')} onchange={e => adjust(year, e.currentTarget.value)}>
               {#if comparing}<option value="saved">{t('views.savedBasis')}</option>{/if}
@@ -103,7 +147,26 @@
           </label>
         </div>
       </div>
-      {#if !validYear}
+      {#if comparing}
+        <button class="link" aria-expanded={choosing} onclick={() => choosing = !choosing}>
+          {t('views.choose')} <Icon name="chev" size={14} />
+        </button>
+        {#if choosing}
+          <form onsubmit={applySelection}>
+            <div class="choices">
+              {#each recurring as item (item.id)}
+                <label><input type="checkbox" bind:group={choices} value={item.id} /><bdi>{item.name}</bdi></label>
+              {/each}
+            </div>
+            <button class="btn sm primary" disabled={!choices.length}>{t('views.compareSelected', { count: choices.length })}</button>
+            <button type="button" class="link" onclick={() => choices = recurring.map(v => v.id)}>{t('views.selectAll')}</button>
+            <button type="button" class="link" onclick={() => choices = []}>{t('views.clearSelection')}</button>
+          </form>
+        {/if}
+      {/if}
+      {#if comparing && !selected.length}
+        <p role="status">{t('views.unavailableSelection')}</p>
+      {:else if !validYear}
         <p role="status">{t('views.coverageYearHint', { first, last })}</p>
       {:else if comparing}
         <div class="options">
@@ -113,17 +176,17 @@
         <div class="matrix">
           <div class="months" aria-hidden="true">
             <span></span>
-            {#each Array(12) as _, i}<span>{formatDate(new Date(year, i, 1), { month: 'short' })}</span>{/each}
+            {#each Array(12) as _, i}<span>{formatDate(new Date(year, start - 1 + i, 1), { month: 'short' })}</span>{/each}
           </div>
-          {#each inYear as item (item.id)}
-            <ViewMonths view={item} {year} {basis} {onlyGaps} compare="&compare=1{settings}" />
+          {#each inYear as item (item.view.id)}
+            <ViewMonths view={item.view} {year} {start} {basis} {onlyGaps} compare="&compare=1{settings}" />
           {/each}
           <p class="empty" role="status">{t(onlyGaps ? 'views.noGaps' : 'views.outside')}</p>
         </div>
       {:else}
-        <ViewMonths {view} {year} {basis}>
+        <ViewMonths {view} {year} {start} {basis}>
           {#snippet children(data, strip)}
-            <ViewChecklist id={view.id} {year} {basis} {data} {strip} {initialMonth} />
+            <ViewChecklist id={view.id} {year} {start} {basis} {data} {strip} {initialMonth} />
           {/snippet}
         </ViewMonths>
         <p class="note">{t(basis === 'document' ? 'views.coverageSource' : 'views.coverageAccepted')}</p>
@@ -150,12 +213,17 @@
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
   }
   header { margin-bottom: 10px; flex-wrap: wrap; }
-  button, .link { border: 0; background: none; padding: 0; }
+  .years button, .link { border: 0; background: none; padding: 0; }
+  .link[aria-expanded=true] :global(svg) { transform: rotate(90deg); }
+  form { display: flex; flex-wrap: wrap; gap: 10px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .choices { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); max-height: 35vh; overflow: auto; }
+  .choices label { cursor: pointer; justify-content: start; min-height: 36px; color: var(--ink); overflow-wrap: anywhere; }
+  .choices input { flex: none; accent-color: var(--accent); }
   .link { gap: 5px; font-size: .85rem; min-height: 34px; text-decoration: none; font-weight: 570; color: var(--accent); }
   .panel { padding: 20px 22px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); container-type: inline-size; }
   .heading { margin-bottom: 16px; flex-wrap: wrap; gap: 14px; }
   h2 { font-size: 1.2rem; overflow-wrap: anywhere; letter-spacing: -.02em; }
-  .controls { min-width: 0; font-size: .87rem; gap: 16px; }
+  .controls { min-width: 0; font-size: .87rem; gap: 16px; flex-wrap: wrap; }
   .years { flex: none; border: 1px solid var(--line-strong); border-radius: 9px; gap: 0; }
   .years button { display: grid; place-items: center; width: 32px; min-height: 34px; }
   button:disabled { color: var(--faint); cursor: default; }

@@ -258,7 +258,12 @@ requests counts only as a tracker comes into view, for the year nearest today
 in its range. `#/views?recurring=all` compares windows intersecting the selected
 year. Each row uses its saved basis unless the user chooses a common one.
 `#/views?recurring=<id>` opens one checklist from Views, Dashboard or Omnibox;
-comparison links carry the year, basis, gap filter and optional month. The
+comparison links carry the year, start month, basis, gap filter and optional
+month. `ids` limits the comparison to a comma-separated selection of visible
+recurring views. The SPA requests only those rows, using one timeline without
+changing their saved windows. Without an explicit start month, whole-year
+windows start in their first month; other windows and mixed comparisons
+start in January. The
 same checklist appears in a native dialog on tablets. Only finished months in
 the saved range can be gaps. Selecting a match or unknown month loads one page
 of documents. The server applies the View and visibility rules before aggregation.

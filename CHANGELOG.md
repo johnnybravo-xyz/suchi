@@ -4,6 +4,11 @@ Notable user-visible changes to Suchi are recorded here.
 
 ## [Unreleased]
 
+### Added
+
+- Choose which recurring views to compare and bookmark the selection.
+  Start the year in any month for a checklist or comparison.
+
 ### Changed
 
 - In Views, **New recurring view** is at the top right of Recurring Documents.

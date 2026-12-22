@@ -9,8 +9,11 @@
   import { scopedHash } from './systems.svelte.js'
   import Icon from './Icon.svelte'
 
-  let { view, year, basis = 'saved', compare = '', onlyGaps = false, children } = $props()
+  import { cycleStart, cycleLabel } from './viewCycle.js'
+
+  let { view, year, start, basis = 'saved', compare = '', onlyGaps = false, children } = $props()
   const period = $derived(view.filters.coverage)
+  const firstMonth = $derived(start ?? cycleStart(period))
   const now = new Date()
   const current = now.getFullYear()
   const shownYear = $derived(year ?? view.year)
@@ -33,15 +36,17 @@
   const summary = $derived.by(() => {
     retry
     if (!visible && !children) return
-    return savedViewCoverage(view.id, { year: shownYear, basis: date }, getAbortSignal())
+    return savedViewCoverage(view.id, { year: shownYear, basis: date, start_month: firstMonth }, getAbortSignal())
   })
 
   function describe(counts) {
     const months = counts.months.map((count, i) => {
-      const key = `${shownYear}-${String(i + 1).padStart(2, '0')}`
-      const outside = period && (key < period.from || key > period.to)
-      const finished = !outside && (shownYear < current || (shownYear === current && i < now.getMonth()))
-      return { number: i + 1, count, outside, finished, gap: finished && !count }
+      const number = (firstMonth - 1 + i) % 12 + 1
+      const year = number < firstMonth ? shownYear + 1 : shownYear
+      const key = `${year}-${String(number).padStart(2, '0')}`
+      const outside = period && (year < 1000 || year > 9999 || key < period.from || key > period.to)
+      const finished = !outside && (year < current || (year === current && number <= now.getMonth()))
+      return { year, number, count, outside, finished, gap: finished && !count }
     })
     const active = months.filter(m => !m.outside)
     const gaps = active.filter(m => m.gap)
@@ -51,7 +56,7 @@
   }
 
   function monthName(month, length) {
-    return formatDate(new Date(shownYear, month.number - 1, 1), { month: length })
+    return formatDate(new Date(month.year, month.number - 1, 1), { month: length })
   }
 </script>
 
@@ -69,7 +74,7 @@
     {#if !compare}<Icon name="chev" size={15} />{/if}
   </span>
   <small class="meta">
-    <span>{shownYear} · {dateLabel}{#if view.shared} · {t('views.shared')}{/if}</span>
+    <span>{cycleLabel(shownYear, firstMonth)} · {dateLabel}{#if view.shared} · {t('views.shared')}{/if}</span>
     {#if data}
       <span class="status" class:attention={data.gaps.length} class:complete={data.finished && !data.gaps.length}>
         {#if !data.finished}

@@ -3601,7 +3601,7 @@ test('checks missing documents by sender, type and month range across years', as
   await page.route('**/api/saved_views/31/coverage?*', route => {
     const params = new URL(route.request().url()).searchParams
     const months = Array(12).fill(0)
-    if (params.get('year') === '2025' && params.get('basis') === 'service') months[11] = 2
+    if (params.get('year') === '2025' && params.get('basis') === 'service') months[12 - Number(params.get('start_month') || 1)] = 2
     return route.fulfill({ json: { months, unknown: 1 } })
   })
   await page.goto('/#/views')
@@ -3634,6 +3634,17 @@ test('checks missing documents by sender, type and month range across years', as
   await expect(page.getByLabel('Sender', { exact: true })).toHaveValue('Acme "East"')
   await expect(page.getByLabel('Document type or tag')).toHaveValue('7')
   await expect(page.getByLabel('Last month')).toHaveValue('2026-02')
+  const original = JSON.parse(savedViews[0].filter_json)
+  await page.getByLabel('Year starts in').selectOption('4')
+  await page.locator('button[form="view-editor-form"]').click()
+  await expect(page.getByRole('button', { name: 'February 2026 No match' })).toBeVisible()
+  expect(JSON.parse(savedViews[0].filter_json)).toEqual({
+    ...original, coverage: { ...original.coverage, start_month: 4 },
+  })
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'January 2026 No match' })).toBeVisible()
+  await page.getByText('Matched months (1)').click()
+  await expect(page.getByRole('button', { name: 'December 2025 2 documents' })).toBeVisible()
 })
 
 test('reopens custom-field presence views and keeps browser navigation stable', async ({ page }) => {
