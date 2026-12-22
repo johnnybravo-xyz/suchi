@@ -55,6 +55,9 @@ func TestSavedViewCoverage(t *testing.T) {
 	}
 	for path, want := range map[string]viewCoverage{
 		"1/coverage?year=2026&basis=any":               {Months: [12]int{2: 1, 3: 1}, Unknown: 1},
+		"1/coverage?year=2025&basis=any&start_month=4": {Months: [12]int{11: 1}, Unknown: 1},
+		"1/coverage?year=2026&basis=any&start_month=4": {Months: [12]int{0: 1}, Unknown: 1},
+		"1/coverage?year=2025&basis=any&start_month=7": {Months: [12]int{8: 1, 9: 1}, Unknown: 1},
 		"1/coverage?year=2026&basis=issued":            {Months: [12]int{3: 1}, Unknown: 1},
 		"1/coverage?year=2026&basis=service":           {Months: [12]int{2: 1}, Unknown: 1},
 		"1/coverage?year=2026&basis=document":          {Months: [12]int{2: 1}, Unknown: 1},
@@ -91,6 +94,12 @@ func TestSavedViewCoverage(t *testing.T) {
 	get("1/coverage?year=2026&basis=added", http.StatusBadRequest, nil)
 	get("1/coverage?year=2026&basis=any&month=13", http.StatusBadRequest, nil)
 	get("1/coverage?year=0&basis=any", http.StatusBadRequest, nil)
+	get("1/coverage?year=2026&basis=any&start_month=0", http.StatusBadRequest, nil)
+	var march struct{ Results []coverageDocument }
+	get("1/coverage?year=2025&basis=any&start_month=4&month=3", http.StatusOK, &march)
+	if len(march.Results) != 1 || march.Results[0].ID != 101 {
+		t.Fatalf("March of following year: %+v", march.Results)
+	}
 	get("1/coverage?year=2026&basis=any&q=invoice", http.StatusBadRequest, nil)
 
 	// Check the same archive without a View. Hidden, trashed and foreign

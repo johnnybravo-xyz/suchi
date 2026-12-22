@@ -433,7 +433,20 @@ func NormalizeSavedViewFilterJSON(raw string) (string, error) {
 			basis, _ := window["basis"].(string)
 			_, startErr := time.Parse("2006-01", from)
 			_, endErr := time.Parse("2006-01", to)
-			if len(window) != 3 || startErr != nil || endErr != nil || from < "1000-01" || from > to || !validCoverageBasis(basis) {
+			for field, raw := range window {
+				switch field {
+				case "from", "to", "basis":
+				case "start_month":
+					number, _ := raw.(json.Number)
+					month, err := number.Int64()
+					if err != nil || month < 1 || month > 12 {
+						return "", &savedViewFilterError{message: "coverage start_month must be an integer from 1 to 12"}
+					}
+				default:
+					return "", &savedViewFilterError{message: "unknown coverage field: " + field}
+				}
+			}
+			if startErr != nil || endErr != nil || from < "1000-01" || from > to || !validCoverageBasis(basis) {
 				return "", &savedViewFilterError{message: "coverage requires ordered YYYY-MM months from and to, and a date basis"}
 			}
 			continue

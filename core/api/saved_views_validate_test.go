@@ -22,6 +22,7 @@ func TestValidateFilterJSON_Allowed(t *testing.T) {
 		`{"document_ids":[17,28,39]}`,
 		`{"version":"older"}`,
 		`{"coverage":{"from":"2025-12","to":"2026-01","basis":"issued"}}`,
+		`{"coverage":{"from":"2025-12","to":"2026-01","basis":"issued","start_month":12}}`,
 	}
 	for _, c := range cases {
 		if _, err := NormalizeSavedViewFilterJSON(c); err != nil {
@@ -48,6 +49,8 @@ func TestValidateFilterJSON_Rejects(t *testing.T) {
 		{`{"coverage":{"from":"2026-03","to":"2026-02","basis":"issued"}}`, "reversed coverage"},
 		{`{"coverage":{"from":"2026-13","to":"2027-02","basis":"issued"}}`, "invalid month"},
 		{`{"coverage":{"from":"2026-01","to":"2026-02","basis":"paid"}}`, "invalid date basis"},
+		{`{"coverage":{"from":"2026-01","to":"2026-02","basis":"issued","start_month":13}}`, "invalid cycle"},
+		{`{"coverage":{"from":"2026-01","to":"2026-02","basis":"issued","start_month":1.5}}`, "fractional month"},
 	}
 	for _, tc := range cases {
 		if _, err := NormalizeSavedViewFilterJSON(tc.in); err == nil {

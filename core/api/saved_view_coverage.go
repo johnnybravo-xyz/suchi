@@ -35,6 +35,15 @@ func (s *Server) documentCoverage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	start := 1
+	if q.Has("start_month") {
+		n, err := strconv.Atoi(q.Get("start_month"))
+		if err != nil || n < 1 || n > 12 {
+			s.writeError(w, http.StatusBadRequest, "bad_start_month", "start_month must be 1 to 12")
+			return
+		}
+		start = n
+	}
 	year, err := strconv.Atoi(q.Get("year"))
 	if err != nil || year < 1000 || year > 9999 {
 		s.writeError(w, http.StatusBadRequest, "bad_year", "year must be between 1000 and 9999")
@@ -107,6 +116,9 @@ func (s *Server) documentCoverage(w http.ResponseWriter, r *http.Request) {
 	if month != "" {
 		pp := ParsePageParams(r, 20, 100)
 		if bucket != 0 {
+			if bucket < start {
+				year++
+			}
 			bucket += year * 100
 		}
 		// Page the matching documents directly. Several dates can place the
@@ -138,7 +150,7 @@ func (s *Server) documentCoverage(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.DB.Read.QueryContext(r.Context(), `
 		WITH coverage AS (SELECT d.id, `+period+` AS period`+from+`)
 		SELECT period % 100, COUNT(DISTINCT id) FROM coverage
-		WHERE period = 0 OR period BETWEEN ? AND ? GROUP BY period`, append(args, year*100+1, year*100+12)...)
+		WHERE period = 0 OR (period >= ? AND period < ?) GROUP BY period`, append(args, year*100+start, (year+1)*100+start)...)
 	if err != nil {
 		s.serverErr(w, "coverage.count", err)
 		return
@@ -154,7 +166,7 @@ func (s *Server) documentCoverage(w http.ResponseWriter, r *http.Request) {
 		if index == 0 {
 			result.Unknown = count
 		} else {
-			result.Months[index-1] = count
+			result.Months[(index-start+12)%12] = count
 		}
 	}
 	if err := rows.Err(); err != nil {

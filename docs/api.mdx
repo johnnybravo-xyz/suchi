@@ -1614,11 +1614,15 @@ back to bounded taxonomy-prefix suggestions. See
 
 With `documents:read`, choose a visible View, `year=1000` through `9999` and
 `basis=document`, `any` or a [date role](/document-dates). Returns `months`
-(twelve distinct-document counts from January through December) and `unknown`
+(twelve distinct-document counts starting in January by default) and `unknown`
 (documents with no usable month across all years). Document dates use UTC
 creation times distinct from recorded intake; other choices use accepted dates
 with month or day precision. The View's filters, version rules and the reader's
 document access still apply.
+
+Optional `start_month=1` through `12` sets the first month of the requested
+year. With `year=2026&start_month=4`, `months` runs from April 2026 through
+March 2027. `month=3` selects March 2027, not the third slot.
 
 Pass `month=1` through `12` or `month=unknown` to list that bucket instead:
 `results` contains document `id` and `title`, with `has_more` and standard
@@ -1633,6 +1637,8 @@ Pass `month=1` through `12` or `month=unknown` to list that bucket instead:
 `coverage` is an optional display window, for example
 `{"from":"2025-12","to":"2026-02","basis":"issued"}`. Use inclusive,
 ordered `YYYY-MM` months and the same date basis as the coverage endpoint.
+The window can also store `start_month` (an integer from 1 to 12).
+Pass the desired start month explicitly when requesting counts.
 It does not filter out undated documents or change ordinary list results.
 Each user's name uniqueness and 50-view limit apply within the selected system.
 Sharing a View does not share system membership or bypass document ACLs.
