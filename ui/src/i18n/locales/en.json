@@ -2334,7 +2334,7 @@
   "views.anySender": "Any sender",
   "views.checkExample": "Name, e.g. Northwind invoices",
   "views.checkHint": "Save this view to see which months have no matching documents. Choose a tag or sender to narrow the search.",
-  "views.checkMissing": "Create a recurring document view",
+  "views.checkMissing": "New recurring view",
   "views.checkMonths": "Check months for {name}",
   "views.savedViews": "Saved views",
   "views.back": "Back to Views",

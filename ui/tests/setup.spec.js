@@ -3552,7 +3552,7 @@ test('prepares a recurring document view before the first payslip arrives', asyn
     })
   }
   await page.goto('/#/views')
-  await page.getByRole('button', { name: 'Create a recurring document view' }).click()
+  await page.getByRole('button', { name: 'New recurring view' }).click()
   await page.getByLabel('View name').fill('Loan application')
   await page.getByLabel('First month').fill('2031-01')
   await page.getByLabel('Last month').fill('2031-06')
@@ -3605,7 +3605,7 @@ test('checks missing documents by sender, type and month range across years', as
     return route.fulfill({ json: { months, unknown: 1 } })
   })
   await page.goto('/#/views')
-  await page.getByRole('button', { name: 'Create a recurring document view' }).click()
+  await page.getByRole('button', { name: 'New recurring view' }).click()
   await page.getByLabel('View name').fill('Quarterly audit')
   await expect(page.getByRole('option', { name: /^Create (tag|correspondent)$/ })).toHaveCount(0)
   await page.getByLabel('Document type or tag').selectOption('7')

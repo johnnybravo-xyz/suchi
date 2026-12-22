@@ -4,6 +4,11 @@ Notable user-visible changes to Suchi are recorded here.
 
 ## [Unreleased]
 
+### Changed
+
+- In Views, **New recurring view** is at the top right of Recurring Documents.
+  **Compare all** is below the list.
+
 ## [0.8.0] - 2026-12-21
 
 **Before upgrading:** [Back up the whole archive and test a restore](https://docs.suchi.page/backup-restore#upgrade-and-rollback).

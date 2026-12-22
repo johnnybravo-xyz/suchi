@@ -718,7 +718,7 @@
     {/key}
   {:else}
     {#snippet createRecurring()}
-      <button class="check-missing" onclick={() => openPattern('missing')}>
+      <button class={recurring.length ? 'btn primary' : 'check-missing'} onclick={() => openPattern('missing')}>
         <Icon name="plus" size={16} /> {translate('views.checkMissing')}
       </button>
     {/snippet}
@@ -726,7 +726,7 @@
       <section class="recurring" aria-labelledby="recurring-heading">
         <header use:sizeTrackers>
           <h2 id="recurring-heading">{translate('views.coverage')} <small aria-hidden="true">{formatNumber(recurring.length)}</small></h2>
-          <a href={filingHref('#/views?recurring=all')}>{translate('views.compareAll')} <Icon name="chev" size={15} /></a>
+          {@render createRecurring()}
         </header>
         <div class="trackers" id="trackers" style:--columns={Math.min(columns, recurring.length)}>
           {#each trackers as view (view.id)}
@@ -734,7 +734,7 @@
           {/each}
         </div>
         <footer>
-          {@render createRecurring()}
+          <a href={filingHref('#/views?recurring=all')}>{translate('views.compareAll')} <Icon name="chev" size={15} /></a>
           {#if recurring.length > limit}
             <button class="toggle" aria-controls="trackers" aria-expanded={showAll} onclick={() => showAll = !showAll}>
               {showAll ? translate('views.showFewer') : translate('views.showAll', { count: formatNumber(recurring.length) })}
@@ -894,8 +894,7 @@
     text-decoration: none; font-size: .84rem; font-weight: 600; background: none; border: 0;
   }
   .check-missing { width: 100%; padding: 14px 20px; border-bottom: 1px solid var(--line); text-align: start; }
-  .recurring .check-missing { width: auto; border: 0; }
-  .toggle { padding: 12px 20px; }
+  .recurring footer a, .toggle { padding: 12px 20px; overflow-wrap: anywhere; }
   .toggle :global(svg) { transform: rotate(90deg); }
   .toggle[aria-expanded=true] :global(svg) { transform: rotate(-90deg); }
   .check-missing:focus-visible, .toggle:focus-visible { outline-offset: -3px; }
@@ -1029,8 +1028,9 @@
     .date-values { flex: 1; }
   }
   @media (max-width: 520px) {
-    .recurring header { padding: 8px 14px; gap: 0 8px; }
-    .recurring .check-missing, .toggle { width: 100%; justify-content: center; padding: 12px 14px; }
+    .recurring header { padding: 8px 14px; }
+    .recurring header .btn { margin-inline-start: auto; }
+    .recurring footer a, .toggle { width: 100%; justify-content: center; padding: 12px 14px; }
     .toggle { border-top: 1px solid var(--line); }
     .builder-name { padding-left: 14px; padding-right: 14px; }
     .filter-row {
