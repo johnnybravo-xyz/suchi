@@ -12,6 +12,7 @@ test('translates known errors and preserves actionable details and transport met
   const catalog = {
     '_meta.locale': 'fr', '_meta.direction': 'ltr',
     'apiError.forbidden': 'Accès refusé.',
+    'apiError.notFound': 'Élément introuvable.',
     'apiError.server': 'Erreur du serveur.',
     'apiError.unsupportedLocale': 'Langue indisponible.',
   }
@@ -19,7 +20,10 @@ test('translates known errors and preserves actionable details and transport met
     await initializeLocale({ './fr.json': async () => catalog })
     await setLocale('fr', { persist: false })
     for (const [status, code, error, expected] of [
-      [403, 'forbidden', 'admin role required', 'Accès refusé.'],
+      [403, 'forbidden', 'admin role required', 'admin role required'],
+      [404, 'not_found', 'email account not found', 'email account not found'],
+      [403, 'forbidden', undefined, 'Accès refusé.'],
+      [404, 'not_found', undefined, 'Élément introuvable.'],
       [400, 'unsupported_locale', 'locale is not available', 'Langue indisponible.'],
       [409, 'conflict', 'Name already in use', 'Name already in use'],
       [503, 'approvals_disabled', 'Configure approvals first', 'Configure approvals first'],

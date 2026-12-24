@@ -18,15 +18,13 @@ export function resetSessionRequests() {
   demoUpgrade = null
 }
 
-// Translate codes with a stable meaning. Validation and conflict responses
-// can carry field names, limits or other details that only the server knows.
+// Translate only specific codes. Generic codes like forbidden and not_found
+// can carry the required role or the item that was missing.
 const errorKeys = {
   __proto__: null,
   unauthorized: 'apiError.unauthorized',
   unauthenticated: 'apiError.unauthorized',
   session_required: 'apiError.unauthorized',
-  forbidden: 'apiError.forbidden',
-  not_found: 'apiError.notFound',
   system_unavailable: 'systems.unavailable',
   chat_rate_limited: 'apiError.rateLimited',
   email_taken: 'apiError.emailTaken',
@@ -37,11 +35,11 @@ const errorKeys = {
 }
 
 const statusKeys = {
-  401: errorKeys.unauthorized,
-  403: errorKeys.forbidden,
-  404: errorKeys.not_found,
+  401: 'apiError.unauthorized',
+  403: 'apiError.forbidden',
+  404: 'apiError.notFound',
   409: 'apiError.conflict',
-  429: errorKeys.chat_rate_limited,
+  429: 'apiError.rateLimited',
 }
 
 class ApiError extends Error {
