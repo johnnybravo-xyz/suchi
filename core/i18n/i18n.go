@@ -43,21 +43,6 @@ type Registry struct {
 	matcher  language.Matcher
 }
 
-// NormalizeLocale converts a browser-style locale tag to a canonical lowercase key.
-func NormalizeLocale(locale string) string {
-	locale = strings.TrimSpace(strings.Split(locale, ",")[0])
-	locale = strings.ReplaceAll(locale, "_", "-")
-	locale = strings.TrimSpace(strings.Split(locale, ";")[0])
-	if locale == "" || locale == "*" {
-		return DefaultLocale
-	}
-	tag, err := language.Parse(locale)
-	if err != nil {
-		return DefaultLocale
-	}
-	return strings.ToLower(tag.String())
-}
-
 // NewRegistry validates and loads every embedded catalog once at startup.
 func NewRegistry(log *slog.Logger) (*Registry, error) {
 	return newRegistry(catalogFS, "strings/*.yaml", log)
@@ -76,7 +61,7 @@ func newRegistry(fsys fs.FS, pattern string, log *slog.Logger) (*Registry, error
 	}
 	loaded := make(map[string]map[string]string, len(paths))
 	for _, path := range paths {
-		locale := strings.ToLower(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+		locale := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		catalog, err := loadCatalog(fsys, path)
 		if err != nil {
 			return nil, err
@@ -87,10 +72,9 @@ func newRegistry(fsys fs.FS, pattern string, log *slog.Logger) (*Registry, error
 	if !ok {
 		return nil, errors.New("english fallback catalog is missing")
 	}
-	keys := sortedKeys(fallback)
 	locales := make([]string, 0, len(loaded))
 	for locale, messages := range loaded {
-		if err := validateCatalog(locale, keys, fallback, messages); err != nil {
+		if err := validateCatalog(locale, fallback, messages); err != nil {
 			return nil, err
 		}
 		locales = append(locales, locale)
@@ -104,8 +88,8 @@ func newRegistry(fsys fs.FS, pattern string, log *slog.Logger) (*Registry, error
 	catalogs := make(map[string]*Catalog, len(locales))
 	for _, locale := range locales {
 		tag, err := language.Parse(locale)
-		if err != nil {
-			return nil, fmt.Errorf("parse catalog locale %q: %w", locale, err)
+		if err != nil || tag.String() != locale {
+			return nil, fmt.Errorf("catalog filename must use a canonical language tag: %q", locale)
 		}
 		tags = append(tags, tag)
 		direction := loaded[locale]["meta.direction"]
@@ -135,29 +119,21 @@ func loadCatalog(fsys fs.FS, path string) (map[string]string, error) {
 	return messages, nil
 }
 
-func validateCatalog(locale string, expectedKeys []string, english, messages map[string]string) error {
-	if len(messages) != len(expectedKeys) {
-		return fmt.Errorf("catalog %s has %d messages; English has %d", locale, len(messages), len(expectedKeys))
-	}
-	for _, key := range expectedKeys {
-		value, ok := messages[key]
-		if !ok || value == "" {
-			return fmt.Errorf("catalog %s is missing %q", locale, key)
+func validateCatalog(locale string, english, messages map[string]string) error {
+	// Missing translations use Catalog.Lookup's English fallback.
+	for key, value := range messages {
+		source, ok := english[key]
+		if !ok {
+			return fmt.Errorf("catalog %s has unknown key %q", locale, key)
 		}
-		if fmtPlaceholders(value) != fmtPlaceholders(english[key]) {
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("catalog %s has empty message %q", locale, key)
+		}
+		if locale != DefaultLocale && fmtPlaceholders(value) != fmtPlaceholders(source) {
 			return fmt.Errorf("catalog %s placeholders differ for %q", locale, key)
 		}
 	}
 	return nil
-}
-
-func sortedKeys(messages map[string]string) []string {
-	keys := make([]string, 0, len(messages))
-	for key := range messages {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func fmtPlaceholders(message string) string {
@@ -206,8 +182,10 @@ func (r *Registry) Resolve(preference string) *Catalog {
 // ForRequest resolves an explicit locale cookie before Accept-Language.
 func (r *Registry) ForRequest(request *http.Request) *Catalog {
 	if request != nil {
-		if cookie, err := request.Cookie(CookieName); err == nil && cookie.Value != "" {
-			return r.Resolve(cookie.Value)
+		if cookie, err := request.Cookie(CookieName); err == nil {
+			if catalog := r.Preferred(cookie.Value); catalog != nil {
+				return catalog
+			}
 		}
 		if preference := request.Header.Get("Accept-Language"); preference != "" {
 			return r.Resolve(preference)
@@ -216,15 +194,22 @@ func (r *Registry) ForRequest(request *http.Request) *Catalog {
 	return r.Resolve(DefaultLocale)
 }
 
-// Supports reports whether an exact or base locale has a catalog.
-func (r *Registry) Supports(locale string) bool {
-	normalized := NormalizeLocale(locale)
-	if _, ok := r.catalogs[normalized]; ok {
-		return true
+// Preferred matches a single account preference exactly or by base language.
+// Unlike Accept-Language negotiation, it must not silently substitute English.
+func (r *Registry) Preferred(locale string) *Catalog {
+	if r == nil {
+		return nil
 	}
-	base, _, ok := strings.Cut(normalized, "-")
-	_, exists := r.catalogs[base]
-	return ok && exists
+	tag, err := language.Parse(strings.ReplaceAll(strings.TrimSpace(locale), "_", "-"))
+	if err != nil {
+		return nil
+	}
+	key := tag.String()
+	if catalog := r.catalogs[key]; catalog != nil {
+		return catalog
+	}
+	base, _, _ := strings.Cut(key, "-")
+	return r.catalogs[base]
 }
 
 // Lookup returns a translated string, falling back to English.

@@ -3,65 +3,51 @@
 package i18n
 
 import (
-	"io"
 	"io/fs"
-	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
 	"testing/fstest"
 )
 
-func TestNormalizeLocale(t *testing.T) {
-	tests := map[string]string{
-		"":               "en",
-		" EN_us ":        "en-us",
-		"pt-BR":          "pt-br",
-		"de-DE,de;q=0.9": "de-de",
-	}
-	for input, want := range tests {
-		if got := NormalizeLocale(input); got != want {
-			t.Errorf("NormalizeLocale(%q) = %q, want %q", input, got, want)
-		}
-	}
-}
-
-func TestRegistryResolvesAvailableFallback(t *testing.T) {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	registry, err := NewRegistry(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := registry.Available(); len(got) != 1 || got[0] != "en" {
-		t.Fatalf("Available() = %v, want [en]", got)
-	}
-	for _, locale := range []string{"en-US", "fr-FR"} {
-		catalog := registry.Resolve(locale)
-		if catalog.Locale != "en" {
-			t.Errorf("Resolve(%q) locale = %q, want en", locale, catalog.Locale)
-		}
-		if catalog.Direction != "ltr" {
-			t.Errorf("Resolve(%q) direction = %q, want ltr", locale, catalog.Direction)
-		}
-		if got := catalog.Msg("auth.login.title"); got != "Sign in" {
-			t.Errorf("Resolve(%q) auth.login.title = %q", locale, got)
-		}
-	}
-}
-
-func TestRegistryNegotiatesRequest(t *testing.T) {
-	registry, err := NewRegistry(nil)
+func TestPartialCatalog(t *testing.T) {
+	registry, err := newRegistry(fstest.MapFS{
+		"en.yaml":    {Data: []byte("meta.direction: ltr\ntitle: Sign in\ncount: '%d files'")},
+		"fr.yaml":    {Data: []byte("meta.direction: ltr\ntitle: Connexion")},
+		"pt-BR.yaml": {Data: []byte("meta.direction: ltr\ntitle: Entrar")},
+	}, "*.yaml", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest("GET", "/", nil)
-	req.Header.Set("Accept-Language", "fr-FR, en;q=0.8")
-	if got := registry.ForRequest(req).Locale; got != "en" {
-		t.Fatalf("ForRequest() = %q, want en", got)
+	req.Header.Set("Accept-Language", "pt-BR, en;q=0.8")
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: "fr-CA"})
+	catalog := registry.ForRequest(req)
+	if catalog.Locale != "fr" || catalog.Msg("title") != "Connexion" || catalog.Msgf("count", 3) != "3 files" {
+		t.Fatalf("expected French title and English count, got %q, %q", catalog.Msg("title"), catalog.Msgf("count", 3))
+	}
+	if got := registry.Preferred("pt_br"); got == nil || got.Locale != "pt-BR" {
+		t.Fatalf("regional preference = %v", got)
+	}
+	if got := registry.Resolve("de-DE").Locale; got != "en" {
+		t.Fatalf("unsupported browser language resolved to %q", got)
 	}
 }
 
-func TestRegistryDiscoversCompleteGermanFixture(t *testing.T) {
+func TestRejectsInvalidTranslations(t *testing.T) {
+	for _, invalid := range []string{"unknown: Bonjour", "title: '  '", "title: '%s'", "title: Bonjour"} {
+		_, err := newRegistry(fstest.MapFS{
+			"en.yaml": {Data: []byte("meta.direction: ltr\ntitle: 'Document %d'")},
+			"fr.yaml": {Data: []byte("meta.direction: ltr\n" + invalid)},
+		}, "*.yaml", nil)
+		if err == nil {
+			t.Errorf("accepted invalid translation %q", invalid)
+		}
+	}
+}
+
+func TestRegistryDiscoversGermanFixture(t *testing.T) {
 	english, err := fs.ReadFile(catalogFS, "strings/en.yaml")
 	if err != nil {
 		t.Fatal(err)

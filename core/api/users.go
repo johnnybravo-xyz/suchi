@@ -148,11 +148,12 @@ func (s *Server) PatchSelf(w http.ResponseWriter, r *http.Request) {
 	if body.Locale != nil {
 		requested := strings.TrimSpace(*body.Locale)
 		if requested != "" && requested != "auto" {
-			if s.Catalogs == nil || !s.Catalogs.Supports(requested) {
+			catalog := s.Catalogs.Preferred(requested)
+			if catalog == nil {
 				s.writeError(w, http.StatusBadRequest, "unsupported_locale", "locale is not available")
 				return
 			}
-			locale = s.Catalogs.Resolve(requested).Locale
+			locale = catalog.Locale
 		}
 	}
 

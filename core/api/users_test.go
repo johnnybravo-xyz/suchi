@@ -81,7 +81,7 @@ func TestPatchSelf_PersistsSupportedLocale(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Server{DB: d, Log: slog.New(slog.NewTextHandler(os.Stderr, nil)), Catalogs: catalogs}
-	code, self := doPatchSelf(t, s, `{"locale":"en-US"}`, memberPrincipal(1))
+	code, self := doPatchSelf(t, s, `{"locale":"en"}`, memberPrincipal(1))
 	if code != 200 || self.Locale != "en" {
 		t.Fatalf("locale patch status=%d self=%+v", code, self)
 	}
@@ -92,8 +92,10 @@ func TestPatchSelf_PersistsSupportedLocale(t *testing.T) {
 	if locale != "en" {
 		t.Fatalf("stored locale = %q, want en", locale)
 	}
-	if code, _ := doPatchSelf(t, s, `{"locale":"de"}`, memberPrincipal(1)); code != 400 {
-		t.Fatalf("unsupported locale status=%d, want 400", code)
+	for _, body := range []string{`{"locale":"qaa"}`, `{"locale":"en,fr"}`} {
+		if code, _ := doPatchSelf(t, s, body, memberPrincipal(1)); code != 400 {
+			t.Fatalf("unsupported locale %s status=%d, want 400", body, code)
+		}
 	}
 	if code, self := doPatchSelf(t, s, `{"locale":""}`, memberPrincipal(1)); code != 200 || self.Locale != "" {
 		t.Fatalf("automatic locale patch status=%d self=%+v", code, self)

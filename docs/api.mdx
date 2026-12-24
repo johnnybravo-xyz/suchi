@@ -496,8 +496,9 @@ Update your display name, language, or both. Omitted fields are unchanged.
 ```
 
 `display_name` is trimmed and must contain 1–120 Unicode code points.
-`locale` accepts a supported language; `auto` or an empty string restores
-browser negotiation. An unsupported language returns `400 unsupported_locale`,
+`locale` accepts one language tag. Suchi saves the matching catalog's tag,
+falling back to the base language if available. `auto` or an empty string restores
+browser negotiation. An invalid or unsupported tag returns `400 unsupported_locale`,
 unknown fields such as `email` return `400 bad_json`, and `{}` returns
 `400 no_fields`. Success returns the updated `UserSelf` and records
 `user.display_name_changed` or `user.locale_changed` for each supplied field.
