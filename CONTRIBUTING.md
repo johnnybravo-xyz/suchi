@@ -106,6 +106,16 @@ Tests should cover the contract being changed: authorization and refusal cases
 for handlers, validated input and output for pipeline steps, and live reload or
 restart behavior for configuration changes.
 
+## Translations
+
+Add `ui/src/i18n/locales/<locale>.json` and `core/i18n/strings/<locale>.yaml`
+together, using the same language tag (for example `fr` or `pt-BR`) and text
+direction. Follow the English catalogs for keys and placeholders. Translate
+what you can review; omit untranslated messages rather than copying English.
+Run `go test ./core/i18n` and, from `ui/`, `bun test src/lib/i18n.test.js`.
+See [Localization](docs/spa-architecture.mdx#localization) for plural forms
+and browser checks.
+
 ## Commits and documentation
 
 Use a short [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/)
