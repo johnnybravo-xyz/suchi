@@ -233,4 +233,5 @@ licensed under the [Apache License 2.0](plugin-api/LICENSE), so third-party
 plugins may be released under any license, including proprietary ones.
 
 Third-party components and their terms are listed in [NOTICE](NOTICE).
-Contributions are accepted under the [Contributor License Agreement](CLA.md).
+[Sign the Contributor License Agreement once](CLA.md#how-to-sign) to contribute
+to both Suchi and Suchi Companion, including translations.

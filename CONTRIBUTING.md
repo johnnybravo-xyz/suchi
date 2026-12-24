@@ -141,10 +141,9 @@ See [the release process](docs/release-process.mdx) for tagging and publishing.
 
 Suchi is dual-licensed: AGPL-3.0 for everyone, and a commercial license for
 users who cannot accept its terms. So that your work can ship in both, sign
-the [Contributor License Agreement](CLA.md) before your first pull request is
-merged, by adding yourself to `CONTRIBUTORS.md` in that same pull request. You
-keep your copyright; the CLA grants the project the right to license your
-contribution under both licenses.
+the [Contributor License Agreement](CLA.md#how-to-sign) before your first pull
+request is merged. One signature covers Suchi and Suchi Companion, including
+translations. You keep your copyright.
 
 Identify third-party code or assets, disclose their license, and preserve their
 upstream notices. Record anything newly bundled in [NOTICE](NOTICE).
