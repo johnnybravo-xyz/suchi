@@ -11,16 +11,11 @@ export const session = $state({
 
 export async function refreshSession() {
   const user = session.user
-  try {
-    const current = await whoami()
-    if (session.user !== user) return
-    await setLocale(current.locale || 'auto')
-    if (session.user !== user) return
-    session.user = current
-  } catch {
-    if (session.user !== user) return
-    session.user = null
-  }
+  const current = await whoami().catch(() => null)
+  if (session.user !== user) return
+  if (current) await setLocale(current.locale || 'auto')
+  if (session.user !== user) return
+  session.user = current
   session.checked = true
 }
 

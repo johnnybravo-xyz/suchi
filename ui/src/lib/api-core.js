@@ -18,19 +18,38 @@ export function resetSessionRequests() {
   demoUpgrade = null
 }
 
+// Translate codes with a stable meaning. Validation and conflict responses
+// can carry field names, limits or other details that only the server knows.
+const errorKeys = {
+  __proto__: null,
+  unauthorized: 'apiError.unauthorized',
+  unauthenticated: 'apiError.unauthorized',
+  session_required: 'apiError.unauthorized',
+  forbidden: 'apiError.forbidden',
+  not_found: 'apiError.notFound',
+  system_unavailable: 'systems.unavailable',
+  chat_rate_limited: 'apiError.rateLimited',
+  email_taken: 'apiError.emailTaken',
+  missing_name: 'apiError.missingName',
+  empty_display_name: 'apiError.emptyDisplayName',
+  display_name_too_long: 'apiError.displayNameTooLong',
+  unsupported_locale: 'apiError.unsupportedLocale',
+}
+
+const statusKeys = {
+  401: errorKeys.unauthorized,
+  403: errorKeys.forbidden,
+  404: errorKeys.not_found,
+  409: 'apiError.conflict',
+  429: errorKeys.chat_rate_limited,
+}
+
 class ApiError extends Error {
   constructor(status, code, data) {
-    const key = status === 401 ? 'apiError.unauthorized'
-      : status === 403 ? 'apiError.forbidden'
-        : status === 404 ? 'apiError.notFound'
-          : status === 409 ? 'apiError.conflict'
-            : status === 429 ? 'apiError.rateLimited'
-              : status >= 500 ? 'apiError.server'
-                : 'apiError.requestFailed'
-    // Server text is actionable (validation paths, 503 setup hints). For 500
-    // and 502 the server sends only generic text, so the localized
-    // status text replaces it.
-    super(status !== 500 && status !== 502 && (data?.error || data?.message) || t(key, { status }))
+    const translated = errorKeys[code]
+    const detail = status !== 500 && status !== 502 && (data?.error || data?.message)
+    const fallback = status >= 500 ? 'apiError.server' : statusKeys[status] || 'apiError.requestFailed'
+    super(translated ? t(translated) : detail || t(fallback, { status }))
     this.status = status
     this.code = code
     this.data = data

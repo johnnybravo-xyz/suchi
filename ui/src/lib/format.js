@@ -64,8 +64,10 @@ export function plural(key, count, values = {}) {
   const category = formatter('plural', () => new Intl.PluralRules(localeState.locale)).select(count)
   const messageKey = `${key}.${category}`
   const parameters = { ...values, count }
-  const message = t(messageKey, parameters)
-  return message === messageKey ? t(`${key}.other`, parameters) : message
+  const catalog = localeRuntimeState.catalogs.get(localeState.locale)
+  if (catalog[messageKey]) return t(messageKey, parameters, catalog)
+  // A missing translation needs English grammar too (e.g. French treats 0 as singular).
+  return t(`${key}.${Math.abs(count) === 1 ? 'one' : 'other'}`, parameters, localeRuntimeState.fallback)
 }
 
 export function formatList(values, options = {}) {

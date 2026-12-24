@@ -14,6 +14,12 @@ Notable user-visible changes to Suchi are recorded here.
 - In Views, **New recurring view** is at the top right of Recurring Documents.
   **Compare all** is below the list.
 
+### Fixed
+
+- The profile language picker lists all bundled languages. Missing translations
+  fall back to English, and a failed language download no longer interrupts
+  sign-in. Common account and permission errors use the selected language.
+
 ## [0.8.0] - 2026-12-21
 
 **Before upgrading:** [Back up the whole archive and test a restore](https://docs.suchi.page/backup-restore#upgrade-and-rollback).

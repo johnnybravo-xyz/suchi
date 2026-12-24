@@ -2,12 +2,40 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-// Transport-only tests run without Svelte compilation. Browser regressions
-// exercise the reactive account/system lifecycle with the real compiled module.
-globalThis.$state = value => value
-const { askArchive, changeMyEmail, enableTwoFactor, login, logout, uploadDocument, uploadDocumentVersion, exportTaxonomy, cancelMobilePairing, getDemoMode, whoami } = await import('./api.js')
-const { systems, resetSystems } = await import('./systems.svelte.js')
-delete globalThis.$state
+import { initializeLocale } from './locale-runtime.js'
+import { localeRuntimeState, setLocale } from './i18n.svelte.js'
+import { askArchive, changeMyEmail, enableTwoFactor, login, logout, uploadDocument, uploadDocumentVersion, exportTaxonomy, cancelMobilePairing, getDemoMode, whoami } from './api.js'
+import { systems, resetSystems } from './systems.svelte.js'
+
+test('translates known errors and preserves actionable details and transport metadata', async () => {
+  const originalFetch = globalThis.fetch
+  const catalog = {
+    '_meta.locale': 'fr', '_meta.direction': 'ltr',
+    'apiError.forbidden': 'Accès refusé.',
+    'apiError.server': 'Erreur du serveur.',
+    'apiError.unsupportedLocale': 'Langue indisponible.',
+  }
+  try {
+    await initializeLocale({ './fr.json': async () => catalog })
+    await setLocale('fr', { persist: false })
+    for (const [status, code, error, expected] of [
+      [403, 'forbidden', 'admin role required', 'Accès refusé.'],
+      [400, 'unsupported_locale', 'locale is not available', 'Langue indisponible.'],
+      [409, 'conflict', 'Name already in use', 'Name already in use'],
+      [503, 'approvals_disabled', 'Configure approvals first', 'Configure approvals first'],
+      [500, 'internal', 'database error', 'Erreur du serveur.'],
+    ]) {
+      globalThis.fetch = async () => Response.json({ code, error }, { status })
+      await assert.rejects(whoami(), err => err.message === expected && err.status === status &&
+        err.code === code && err.data.error === error)
+    }
+  } finally {
+    globalThis.fetch = originalFetch
+    await setLocale('en', { persist: false })
+    localeRuntimeState.loaders.clear()
+    localeRuntimeState.catalogs.delete('fr')
+  }
+})
 
 test('shows client-error text from the server while preserving transport details', async () => {
   const originalFetch = globalThis.fetch

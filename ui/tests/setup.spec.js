@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
 test('shows password-unlocked status in lists, grids and detail', async ({ page }) => {
@@ -791,6 +792,7 @@ async function mockAPI(page, options = {}) {
     if (path === '/api/demo/mode') body = { enabled: !!options.demoMode }
     else if (path === '/api/whoami') body = {
       user_id: options.userID ?? (options.demoSession === 'anon' ? 0 : 1),
+      locale: options.locale,
       email: options.userEmail || (options.demoSession ? 'visitor@demo.local' : 'admin@example.test'),
       display_name: options.demoSession ? 'Demo visitor' : 'Admin',
       role: options.userRole || (options.demoSession ? 'member' : 'admin'),
@@ -5711,6 +5713,7 @@ test.describe('regional formats', () => {
 
   test('use the browser region even with English messages', async ({ page }) => {
     await mockAPI(page, {
+      locale: 'en',
       searchByQuery: { bill: { count: 1234, results: [
         { id: 42, title: 'Rechnung', created_at: Date.UTC(2026, 8, 14, 12) / 1000 },
       ] } },
@@ -5906,12 +5909,22 @@ test('saves the profile language without requiring a display name', async ({ pag
   await page.goto('/#/settings')
   const save = page.getByRole('button', { name: 'Save profile', exact: true })
   await expect(save).toBeDisabled()
-  await page.getByLabel('Language', { exact: true }).selectOption('en')
+  const language = page.getByLabel('Language', { exact: true })
+  const catalogs = readdirSync(new URL('../src/i18n/locales/', import.meta.url))
+    .filter(file => file.endsWith('.json')).map(file => file.slice(0, -5))
+  expect(await language.locator('option').evaluateAll(options => options.map(o => o.value).sort()))
+    .toEqual(['', ...catalogs.sort()])
+  await language.selectOption('en')
   await save.click()
   await expect(page.getByRole('status').filter({ hasText: 'Profile saved' })).toBeVisible()
   await expect(save).toBeDisabled()
-  await expect(page.getByLabel('Language', { exact: true })).toHaveValue('en')
-  expect(changes).toEqual([{ locale: 'en' }])
+  await page.reload()
+  await expect(language).toHaveValue('en')
+  await language.selectOption('')
+  await save.click()
+  await expect(page.getByRole('status').filter({ hasText: 'Profile saved' })).toBeVisible()
+  await expect(language).toHaveValue('')
+  expect(changes).toEqual([{ locale: 'en' }, { locale: '' }])
 })
 
 test('changes a password-managed sign-in email through focused reauthentication', async ({ page }) => {

@@ -3,14 +3,7 @@
 import { DEFAULT_LOCALE, localeRuntimeState, localeState } from './i18n.svelte.js'
 
 const COOKIE_NAME = 'suchi_locale'
-const loaders = typeof import.meta.glob === 'function'
-  ? import.meta.glob('../i18n/locales/*.json')
-  : {}
-
-for (const path of Object.keys(loaders)) {
-  const match = path.match(/\/([^/]+)\.json$/)
-  if (match) localeRuntimeState.available.add(match[1])
-}
+const { loaders, catalogs, fallback } = localeRuntimeState
 
 function normalizeTag(value) {
   const raw = String(value || '').trim().replaceAll('_', '-')
@@ -21,9 +14,9 @@ function normalizeTag(value) {
 function resolveLocale(value) {
   const exact = normalizeTag(value)
   if (!exact) return ''
-  if (localeRuntimeState.available.has(exact)) return exact
+  if (loaders.has(exact)) return exact
   const base = exact.split('-')[0]
-  return localeRuntimeState.available.has(base) ? base : ''
+  return loaders.has(base) ? base : ''
 }
 
 function cookieLocale() {
@@ -45,41 +38,24 @@ function browserLocale() {
   return DEFAULT_LOCALE
 }
 
-async function loadCatalog(locale) {
-  if (localeRuntimeState.catalogs.has(locale)) return localeRuntimeState.catalogs.get(locale)
-  const entry = Object.entries(loaders).find(([path]) => path.endsWith(`/${locale}.json`))
-  if (!entry) throw new Error(`locale catalog is not available: ${locale}`)
-  const module = await entry[1]()
-  const catalog = module.default || module
-  validateCatalog(locale, catalog)
-  localeRuntimeState.catalogs.set(locale, catalog)
-  return catalog
-}
-
-function validateCatalog(locale, catalog) {
+export function validateCatalog(locale, catalog) {
   if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) {
     throw new Error(`invalid locale catalog: ${locale}`)
   }
   if (catalog['_meta.locale'] !== locale) throw new Error(`locale metadata mismatch: ${locale}`)
   const direction = catalog['_meta.direction']
   if (direction !== 'ltr' && direction !== 'rtl') throw new Error(`invalid locale direction: ${locale}`)
-  const english = localeRuntimeState.fallback
-  const englishKeys = Object.keys(english).filter((key) => !key.startsWith('_meta.')).sort()
-  for (const key of englishKeys) {
-    if (typeof catalog[key] !== 'string' || catalog[key] === '') throw new Error(`locale catalog is incomplete: ${locale}`)
-    if (!samePlaceholders(english[key], catalog[key])) {
-      throw new Error(`locale placeholders differ: ${locale}:${key}`)
+  for (const key of Object.keys(catalog)) {
+    if (key === '_meta.locale' || key === '_meta.direction') continue
+    const value = catalog[key]
+    if (typeof value !== 'string' || !value.trim()) throw new Error(`empty locale message: ${locale}:${key}`)
+    let source = fallback[key]
+    if (!Object.hasOwn(fallback, key)) {
+      const group = key.match(/^(.*)\.(zero|two|few|many)$/)?.[1]
+      if (!group || !fallback[`${group}.one`]) throw new Error(`unknown locale message: ${locale}:${key}`)
+      source = fallback[`${group}.other`]
     }
-  }
-  for (const key of Object.keys(catalog).filter((key) => !key.startsWith('_meta.') && !Object.hasOwn(english, key))) {
-    const match = key.match(/^(.*)\.(zero|two|few|many)$/)
-    const fallback = match && english[`${match[1]}.other`]
-    if (!fallback || typeof catalog[key] !== 'string' || catalog[key] === '') {
-      throw new Error(`locale catalog has unsupported message: ${locale}:${key}`)
-    }
-    if (!samePlaceholders(fallback, catalog[key])) {
-      throw new Error(`locale placeholders differ: ${locale}:${key}`)
-    }
+    if (!samePlaceholders(source, value)) throw new Error(`locale placeholders differ: ${locale}:${key}`)
   }
 }
 
@@ -93,7 +69,19 @@ function placeholders(message) {
   return [...new Set([...String(message).matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map((match) => match[1]))].sort()
 }
 
-function applyLocaleState(locale, catalog) {
+async function applyLocale(locale) {
+  let catalog = catalogs.get(locale)
+  if (!catalog) {
+    try {
+      catalog = await loaders.get(locale)()
+      validateCatalog(locale, catalog)
+      catalogs.set(locale, catalog)
+    } catch {
+      // A missing chunk must not invalidate the session or its saved preference.
+      locale = DEFAULT_LOCALE
+      catalog = fallback
+    }
+  }
   localeState.locale = locale
   localeState.direction = catalog['_meta.direction']
   if (typeof document !== 'undefined') {
@@ -102,23 +90,19 @@ function applyLocaleState(locale, catalog) {
   }
 }
 
-export async function initializeLocale(preference = '') {
-  const requested = preference === 'auto' || preference === ''
-    ? resolveLocale(cookieLocale()) || browserLocale()
-    : resolveLocale(preference)
-  const locale = requested || DEFAULT_LOCALE
-  try {
-    applyLocaleState(locale, await loadCatalog(locale))
-  } catch {
-    applyLocaleState(DEFAULT_LOCALE, localeRuntimeState.fallback)
+// Vite expands the glob at build time. Bun tests supply their own lazy modules.
+export function initializeLocale(modules = import.meta.glob('../i18n/locales/*.json', { import: 'default' })) {
+  for (const [path, load] of Object.entries(modules)) {
+    const locale = path.slice(path.lastIndexOf('/') + 1, -'.json'.length)
+    loaders.set(locale, load)
   }
-  return locale
+  return applyLocale(resolveLocale(cookieLocale()) || browserLocale())
 }
 
 export async function setLocale(preference, { persist = true, reload = false } = {}) {
   const requested = preference === 'auto' || preference === '' ? browserLocale() : resolveLocale(preference)
   const locale = requested || DEFAULT_LOCALE
-  applyLocaleState(locale, await loadCatalog(locale))
+  await applyLocale(locale)
   if (persist && typeof document !== 'undefined') {
     if (preference === 'auto' || preference === '') {
       document.cookie = `${COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax`
@@ -127,12 +111,5 @@ export async function setLocale(preference, { persist = true, reload = false } =
     }
   }
   if (reload && typeof location !== 'undefined') location.reload()
-  return locale
-}
-
-export function registerCatalogForTest(locale, catalog) {
-  const normalized = normalizeTag(locale)
-  validateCatalog(normalized, catalog)
-  localeRuntimeState.catalogs.set(normalized, catalog)
-  localeRuntimeState.available.add(normalized)
+  return localeState.locale
 }

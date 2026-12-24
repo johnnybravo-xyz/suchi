@@ -228,20 +228,29 @@ Import shared values instead of duplicating them. Update the owning feature guid
 
 Browser messages live in `ui/src/i18n/locales/<locale>.json`; server-rendered
 bootstrap, sign-in, setup, and share-page messages live in
-`core/i18n/strings/<locale>.yaml`. `core/i18n.Registry` negotiates persisted user
-preference, `suchi_locale`, and `Accept-Language` for server pages. The SPA uses
-the same persisted preference, then the locale cookie and browser languages.
-An unsupported locale falls back to English. A missing translated browser
-message falls back to its English entry, then to the stable message key.
+`core/i18n/strings/<locale>.yaml`. Use the same canonical tag (e.g. `pt-BR`)
+in both filenames and in the browser's `_meta.locale`. Set `_meta.direction`
+(JSON) and `meta.direction` (YAML) to the same `ltr` or `rtl` value.
+
+The server uses `suchi_locale` before `Accept-Language`. The SPA starts with
+that cookie or the browser languages, then applies the account preference
+from `whoami`. Automatic clears the cookie. Missing translations fall back
+per message to English. A failed catalog download uses English without
+changing the account preference or ending the session.
 
 Keys use `<feature>.<lowerCamelName>`. Keep an existing key stable when English
 wording changes. Count-sensitive messages add CLDR category suffixes such as
 `.one` and `.other`; locale-only `.zero`, `.two`, `.few`, and `.many` entries
-are allowed when that language requires them. Placeholders are named, not
-positional, and every locale must preserve the English placeholder set.
+are allowed when that language requires them. Preserve browser `{name}`
+placeholders and the order and types of server format verbs (`%s`, `%d`).
+Omit untranslated keys. Empty values, obsolete keys and mismatched
+placeholders are errors.
 
 `lib/i18n.svelte.js` owns reactive locale state and interpolation.
-`lib/locale-runtime.js` discovers, validates and applies deferred catalogs.
+`lib/locale-runtime.js` discovers catalogs through Vite's lazy imports
+and loads and validates only the selected translation.
+`lib/api-core.js` translates common error codes and preserves specific
+server details for validation failures and conflicts.
 `lib/format.js` owns `Intl` date, number, list, collation, and plural helpers.
 Dates, numbers and sorting follow the browser region. Dates stay Gregorian
 to match the calendar grid. Relative time, lists and plurals use the message
@@ -251,10 +260,10 @@ Catalog metadata supplies `ltr` or `rtl`; applying a locale updates both
 fragments, lowercase translated labels to make grammar fit, or choose English
 plural suffixes in components.
 
-Adding a locale requires a complete browser catalog and matching server catalog.
-Run `bun test src/lib/i18n.test.js` for catalog parity, placeholder, fallback,
-plural, and locale-format checks; use a real browser smoke run to verify the
-profile selector and document root attributes.
+Run `go test ./core/i18n` and, from `ui/`, `bun test src/lib/i18n.test.js`
+for catalog validation, parity, fallback, plurals and regional formats.
+Use `PLAYWRIGHT_PRODUCTION=1 bun run e2e --grep 'profile language'` to check
+discovery in the built app, saving a preference and returning to Automatic.
 
 ## Security
 
