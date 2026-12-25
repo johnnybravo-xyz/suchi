@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script>
   import { t as translate } from '../lib/i18n.svelte.js'
-  import { availableLocales, displayLanguage } from '../lib/locale-options.js'
+  import { availableLocales, languageOption } from '../lib/locale-options.js'
   import { systems, scopedHash as filingHref } from '../lib/systems.svelte.js'
   import { route, go } from '../lib/router.svelte.js'
   import { onDestroy, tick, untrack } from 'svelte'
@@ -472,7 +472,7 @@
           <select id="p-language" class="input" bind:value={profile.locale} disabled={demoVisitor || profileBusy}>
             <option value="">{translate('language.automatic')}</option>
             {#each availableLocales() as locale}
-              <option value={locale}>{displayLanguage(locale)}</option>
+              <option value={locale} dir="auto">{languageOption(locale)}</option>
             {/each}
           </select>
           <span class="sub">{translate('language.help')}</span>

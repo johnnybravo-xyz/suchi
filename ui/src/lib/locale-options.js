@@ -21,6 +21,15 @@ export function displayLanguage(locale, displayLocale = localeState.locale) {
   } catch { return locale }
 }
 
+// Keep a recognizable name even when the current interface is unreadable.
+export function languageOption(locale) {
+  const label = displayLanguage(locale)
+  if (locale === localeState.locale) return label
+  const native = displayLanguage(locale, locale)
+  if (native === locale || native === label) return label
+  return label === locale ? native : `${native} · ${label}`
+}
+
 // Display translated names without changing the model IDs sent to OCR.
 export function ocrOption(code) {
   const base = code.replace(/_(vert|old)$/, '')

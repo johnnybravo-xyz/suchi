@@ -7,7 +7,7 @@ import english from '../i18n/locales/en.json' with { type: 'json' }
 import german from '../testdata/locales/de.js'
 import { localeRuntimeState, localeState, setLocale, t } from './i18n.svelte.js'
 import { initializeLocale, validateCatalog } from './locale-runtime.js'
-import { availableLocales } from './locale-options.js'
+import { availableLocales, languageOption } from './locale-options.js'
 import { refreshSession, session } from './session.svelte.js'
 import { formatDate, formatNumber, plural } from './format.js'
 
@@ -28,8 +28,14 @@ test('every selectable language has a matching server catalog and valid translat
 
 test('switches message and plural language without changing regional formats', async () => {
   await initializeLocale({ './en.json': async () => english, './de.json': async () => german })
-  await setLocale('de-DE', { persist: false })
   try {
+    await setLocale('en', { persist: false })
+    assert.equal(languageOption('de'), 'Deutsch · German')
+    assert.equal(languageOption('en'), 'English')
+    await setLocale('de-DE', { persist: false })
+    assert.equal(languageOption('de'), 'Deutsch')
+    assert.equal(languageOption('en'), 'English · Englisch')
+    assert.equal(languageOption('zz'), 'zz')
     assert.equal(localeState.locale, 'de')
     assert.equal(localeState.direction, 'ltr')
     assert.equal(t('language.label'), 'Sprache')

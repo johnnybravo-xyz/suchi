@@ -16,10 +16,10 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Fixed
 
-- The profile language picker lists all bundled languages. Missing translations
-  fall back to English, and a failed language download no longer interrupts
-  sign-in. Common account errors use the selected language without hiding
-  specific permission requirements.
+- The profile language picker lists all bundled languages by their own names
+  alongside translated names. Missing messages fall back to English, and a
+  failed language download no longer interrupts sign-in. Common account errors
+  use the selected language without hiding specific permission requirements.
 
 ## [0.8.0] - 2026-12-21
 
