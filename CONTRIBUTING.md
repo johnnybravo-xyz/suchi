@@ -108,13 +108,22 @@ restart behavior for configuration changes.
 
 ## Translations
 
-Add `ui/src/i18n/locales/<locale>.json` and `core/i18n/strings/<locale>.yaml`
-together, using the same language tag (for example `fr` or `pt-BR`) and text
-direction. Follow the English catalogs for keys and placeholders. Translate
-what you can review; omit untranslated messages rather than copying English.
-Run `go test ./core/i18n` and, from `ui/`, `bun test src/lib/i18n.test.js`.
-See [Localization](docs/spa-architecture.mdx#localization) for plural forms
-and browser checks.
+Add two files with the same language tag (for example `fr` or `pt-BR`):
+
+- `ui/src/i18n/locales/<locale>.json` for the web app. Set `_meta.locale` to
+  the tag and `_meta.direction` to `ltr` or `rtl`.
+- `core/i18n/strings/<locale>.yaml` for sign-in, setup and shared pages. Set
+  `meta.direction` to the same direction.
+
+Use the English keys and preserve placeholders. Omit untranslated messages
+rather than copying English; Suchi falls back to English for missing keys.
+See [Localization](docs/spa-architecture.mdx#localization) for plural forms.
+
+Run `make i18n-check` to validate both files without building the app.
+`make i18n-report` also lists coverage, missing keys and English wording
+changes in your working tree since `HEAD`. To review changes since a previous
+translation, pass its commit or tag, e.g. `make i18n-report I18N_BASE=v0.8.0`.
+Review the listed translations even if their keys haven't changed.
 
 ## Commits and documentation
 

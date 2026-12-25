@@ -260,10 +260,15 @@ Catalog metadata supplies `ltr` or `rtl`; applying a locale updates both
 fragments, lowercase translated labels to make grammar fit, or choose English
 plural suffixes in components.
 
-Run `go test ./core/i18n` and, from `ui/`, `bun test src/lib/i18n.test.js`
-for catalog validation, parity, fallback, plurals and regional formats.
-Use `PLAYWRIGHT_PRODUCTION=1 bun run e2e --grep 'profile language'` to check
-discovery in the built app, saving a preference and returning to Automatic.
+`make i18n-check` runs the catalog, parity, fallback, plural and regional
+format tests included in `make check`. `make i18n-report` also lists missing
+translations per locale and flags English wording changes since `HEAD` or
+`I18N_BASE`. Coverage counts English message keys, not metadata or extra
+plural forms.
+
+From `ui/`, run `PLAYWRIGHT_PRODUCTION=1 bun run e2e --grep 'profile language'`
+to check discovery in the built app, saving a preference and returning to
+Automatic.
 
 ## Security
 

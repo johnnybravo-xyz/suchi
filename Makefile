@@ -1,5 +1,6 @@
 .PHONY: help build build-prebuilt test vet lint fmt fmt-check license-check tidy check security-check run clean smoke smoke-ingest smoke-asn smoke-mail install-hooks ui ui-deps ui-dev ui-diagnostics ui-check ui-verify ui-tracked-check ui-e2e ui-clean docs-dev docs-metadata-check docs-check bench-check
 .PHONY: release release-check release-preflight release-test release-test-api release-test-rest
+.PHONY: i18n-check i18n-report
 
 .DEFAULT_GOAL := help
 
@@ -45,6 +46,8 @@ help:
 	  '  ui-verify       Verify that generated SPA assets match current sources.' \
 	  '  ui-e2e          Run the Playwright browser suite.' \
 	  '  ui-clean        Remove UI dependencies and generated assets.' \
+	  '  i18n-check      Validate web and server translations.' \
+	  '  i18n-report     List missing keys and English wording changes since I18N_BASE (default HEAD).' \
 	  '  docs-dev        Run the Mintlify documentation server.' \
 	  '  docs-check      Check documentation for broken links.' \
 	  '  docs-metadata-check Check documented versions and image channels.' \
@@ -115,6 +118,14 @@ license-check:
 	  wrong="$$( grep -rl 'SPDX-License-Identifier: Apache' --include='*.go' core distro plugins hack || true )"; \
 	  test -z "$$wrong" || { printf '%s\n' "$$wrong" '' 'Only plugin-api/ is Apache-2.0; the rest is AGPL-3.0-or-later.' >&2; exit 1; }; \
 	  printf 'license-check: every source file declares a licence\n'
+
+# A focused subset of check: ui-check and test already run these suites.
+i18n-check:
+	@GOWORK=off go test $(TEST_FLAGS) ./core/i18n
+	@cd ui && bun test src/lib/i18n.test.js
+
+i18n-report: i18n-check
+	@bun hack/i18n-report.js
 
 check: fmt-check license-check ui-check vet test lint
 
