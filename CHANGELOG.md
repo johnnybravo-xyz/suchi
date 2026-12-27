@@ -16,6 +16,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Fixed
 
+- First-time setup and sign-in over HTTP on a LAN no longer fail with
+  “cross-site request refused” when opened at the server's own address.
 - The profile language picker lists all bundled languages by their own names
   alongside translated names. Missing messages fall back to English, and a
   failed language download no longer interrupts sign-in. Common account errors

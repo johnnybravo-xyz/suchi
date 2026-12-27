@@ -33,6 +33,23 @@ func TestSecurityHeadersAllowsOIDCAuthorizationOriginOnlyForSPA(t *testing.T) {
 	}
 }
 
+func TestSecurityHeadersPreserveOriginOnSignInPages(t *testing.T) {
+	handler := SecurityHeaders("")(http.NotFoundHandler())
+	for path, want := range map[string]string{
+		"/bootstrap": "same-origin",
+		"/login":     "same-origin",
+		"/app/":      "same-origin",
+		"/s/token":   "no-referrer",
+		"/preview/1": "no-referrer",
+	} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://10.10.10.9:8000"+path, nil))
+		if got := rec.Header().Get("Referrer-Policy"); got != want {
+			t.Errorf("%s: Referrer-Policy %q, want %q", path, got, want)
+		}
+	}
+}
+
 func TestSecurityHeadersProtectAPIWithoutDisablingAssetCaching(t *testing.T) {
 	handler := SecurityHeaders("")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

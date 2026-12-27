@@ -65,7 +65,8 @@ func SecurityHeaders(spaFormActionURL string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h := w.Header()
-			if isSPAPath(r.URL.Path) {
+			spaPath := isSPAPath(r.URL.Path)
+			if spaPath {
 				h.Set("Content-Security-Policy", spa)
 			} else {
 				h.Set("Content-Security-Policy", strict)
@@ -76,7 +77,13 @@ func SecurityHeaders(spaFormActionURL string) Middleware {
 				h.Set("Cache-Control", "no-store")
 			}
 			h.Set("X-Content-Type-Options", "nosniff")
-			h.Set("Referrer-Policy", "no-referrer")
+			// Plain HTTP on a LAN lacks Fetch Metadata. With no-referrer,
+			// even a same-origin form POST would send Origin: null.
+			if spaPath || r.URL.Path == "/bootstrap" || r.URL.Path == "/login" {
+				h.Set("Referrer-Policy", "same-origin")
+			} else {
+				h.Set("Referrer-Policy", "no-referrer")
+			}
 			h.Set("X-Frame-Options", "DENY")
 			h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
 			next.ServeHTTP(w, r)

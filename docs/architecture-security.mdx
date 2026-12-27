@@ -166,9 +166,13 @@ These gates remain distinct:
   membership/ACL only. Lists/counts/search/similarity filter system and visibility
   in SQL before pagination.
 - **Browser origin:** cookie mutations reject sibling-origin `same-site` and
-  `cross-site` Fetch Metadata requests. Headerless anonymous form logins require
-  a same-host `Origin`; headerless JSON credential routes require
-  `application/json`. Account-email and two-factor management POSTs additionally
+  `cross-site` Fetch Metadata requests. Setup, login and the web app use
+  `Referrer-Policy: same-origin` so form posts retain their `Origin` even on
+  LAN HTTP, where browsers omit Fetch Metadata. Other responses default to
+  `no-referrer`. Without Fetch Metadata, anonymous setup and login require a
+  same-host `Origin`. Only JSON credential endpoints accept an absent `Origin`
+  with `application/json`; an explicit `null` origin is rejected.
+  Account-email and two-factor management POSTs additionally
   require exact same-origin provenance and a live browser session, with no
   bearer-header exemption. CORS alone is insufficient.
   The SPA CSP admits only the discovered OIDC authorization endpoint's HTTP(S)

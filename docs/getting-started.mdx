@@ -27,6 +27,10 @@ image by its published digest. On a NAS, use local persistent storage for
 
 ## Create the first administrator
 
+For LAN access, open the same address and port you set in `PUBLIC_URL`.
+Setup and sign-in work over HTTP, but use HTTPS to protect the setup token,
+password and session cookie in transit.
+
 1. Open `http://127.0.0.1:8000` or your configured `PUBLIC_URL`. Use the
    latest `token` from the `localauth.setup.token_minted` log entry. If the
    server is still starting, repeat the logs command. Keep the token private:

@@ -100,6 +100,7 @@ func TestSecFetchSiteDemoHeaderDoesNotExemptOtherCookies(t *testing.T) {
 }
 
 func TestSecFetchSiteRejectsAnonymousCrossSiteSessionCreation(t *testing.T) {
+	const lan = "http://10.10.10.9:8000"
 	h := SecFetchSite(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	for _, tc := range []struct {
 		name, path, site, origin, contentType string
@@ -113,7 +114,12 @@ func TestSecFetchSiteRejectsAnonymousCrossSiteSessionCreation(t *testing.T) {
 		{"same-site setup", "/setup", "same-site", "", "application/json", http.StatusForbidden},
 		{"same-origin metadata", "/login", "same-origin", "", "", http.StatusNoContent},
 		{"headerless form", "/login", "", "", "application/x-www-form-urlencoded", http.StatusForbidden},
-		{"headerless same-origin form", "/login", "", "http://example.com", "application/x-www-form-urlencoded", http.StatusNoContent},
+		{"LAN setup", lan + "/bootstrap", "", lan, "application/x-www-form-urlencoded", http.StatusNoContent},
+		{"LAN login", lan + "/login", "", lan, "application/x-www-form-urlencoded", http.StatusNoContent},
+		{"LAN API login", lan + "/api/login", "", lan, "application/json", http.StatusNoContent},
+		{"different port", lan + "/bootstrap", "", "http://10.10.10.9:9000", "application/x-www-form-urlencoded", http.StatusForbidden},
+		{"null origin form", "/bootstrap", "", "null", "application/x-www-form-urlencoded", http.StatusForbidden},
+		{"null origin JSON", "/api/login", "", "null", "application/json", http.StatusForbidden},
 		{"headerless cross-origin form", "/login", "", "https://evil.example", "application/x-www-form-urlencoded", http.StatusForbidden},
 		{"headerless JSON login", "/api/login", "", "", "application/json; charset=utf-8", http.StatusNoContent},
 		{"headerless form login API", "/api/login", "", "", "application/x-www-form-urlencoded", http.StatusForbidden},
