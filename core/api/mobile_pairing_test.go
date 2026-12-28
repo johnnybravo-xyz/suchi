@@ -101,6 +101,25 @@ func TestMobilePairingCreatesLocalQRAndStoresOnlyDigest(t *testing.T) {
 		link.Query().Get("server") != "https://archive.example" || link.Query().Get("code") != out.Code || len(link.Query()) != 3 {
 		t.Fatal("pairing link must bind code to configured canonical origin")
 	}
+	checkPairingQR(t, out)
+	var hash, name string
+	var expires int64
+	if err := s.DB.Read.QueryRow(`SELECT code_hash, name, expires_at FROM mobile_pairings WHERE user_id=1`).Scan(&hash, &name, &expires); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(out.Code))
+	if hash != hex.EncodeToString(sum[:]) || hash == out.Code || name != out.Name || expires != out.ExpiresAt {
+		t.Fatal("stored pairing does not match one-way digest and metadata")
+	}
+	for _, secret := range []string{out.Code, out.PairingURL, out.QRDataURL} {
+		if strings.Contains(logs.String(), secret) {
+			t.Fatal("pairing secret was logged")
+		}
+	}
+}
+
+func checkPairingQR(t *testing.T, out mobilePairingResponse) {
+	t.Helper()
 	qr, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(out.QRDataURL, "data:image/png;base64,"))
 	if err != nil {
 		t.Fatal(err)
@@ -123,19 +142,21 @@ func TestMobilePairingCreatesLocalQRAndStoresOnlyDigest(t *testing.T) {
 	if err != nil || decoded.GetText() != out.PairingURL {
 		t.Fatalf("QR roundtrip failed: %v", err)
 	}
-	var hash, name string
-	var expires int64
-	if err := s.DB.Read.QueryRow(`SELECT code_hash, name, expires_at FROM mobile_pairings WHERE user_id=1`).Scan(&hash, &name, &expires); err != nil {
+}
+
+func TestMobilePairingPinsConfiguredCertificate(t *testing.T) {
+	s, _ := newMobilePairingServer(t)
+	s.MobilePairingCertSHA256 = strings.Repeat("ab", 32)
+	out := createMobilePairing(t, s)
+	checkPairingQR(t, out)
+	link, err := url.Parse(out.PairingURL)
+	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte(out.Code))
-	if hash != hex.EncodeToString(sum[:]) || hash == out.Code || name != out.Name || expires != out.ExpiresAt {
-		t.Fatal("stored pairing does not match one-way digest and metadata")
-	}
-	for _, secret := range []string{out.Code, out.PairingURL, out.QRDataURL} {
-		if strings.Contains(logs.String(), secret) {
-			t.Fatal("pairing secret was logged")
-		}
+	params := link.Query()
+	if params.Get("v") != "2" || params.Get("cert_sha256") != s.MobilePairingCertSHA256 ||
+		params.Get("server") != "https://archive.example" || params.Get("code") != out.Code || len(params) != 4 {
+		t.Fatal("pinned link must bind the configured certificate and origin to the one-time code")
 	}
 }
 

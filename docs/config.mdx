@@ -218,6 +218,26 @@ HTTP. For proxy-less installs, set both:
 See [Public sharing](/public-sharing) for isolated Tailscale Funnel and
 Cloudflare Tunnel examples.
 
+### Private certificates for Companion
+
+Leave `MOBILE_PAIRING_CERT_SHA256` unset for ordinary HTTPS. For a self-signed
+or private-CA certificate, set `PUBLIC_URL` to the HTTPS address the phone
+uses and choose one of the following:
+
+- **Suchi serves TLS:** set `MOBILE_PAIRING_CERT_SHA256=auto` to use the
+  leaf certificate loaded from `TLS_CERT_FILE`.
+- **A proxy serves TLS:** set `MOBILE_PAIRING_CERT_SHA256` to the 64 hex
+  digits of the proxy's **leaf** certificate, not its CA or private key.
+  Read it from the certificate file on the proxy:
+
+  ```sh
+  openssl x509 -in cert.pem -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :
+  ```
+
+Restart Suchi and [pair the phone](/companion).
+After renewal, update any explicit fingerprint, restart and pair again.
+An existing pairing never switches certificates automatically.
+
 ## Local auth
 
 No config needed. On first boot with no admin user, suchi prints a

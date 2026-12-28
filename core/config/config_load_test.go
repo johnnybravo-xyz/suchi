@@ -44,6 +44,29 @@ func TestPublicURLValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestMobilePairingCertificate(t *testing.T) {
+	isolateConfigEnv(t)
+	t.Setenv("PUBLIC_URL", "https://archive.test")
+	pin := strings.Repeat("ab", 32)
+	t.Setenv("MOBILE_PAIRING_CERT_SHA256", strings.ToUpper(pin))
+	cfg, err := Load()
+	if err != nil || cfg.MobilePairingCertSHA256 != pin {
+		t.Fatalf("proxy certificate fingerprint not normalized: %v", err)
+	}
+	for _, raw := range []string{"auto", pin[2:], pin + "00", strings.Repeat("xx", 32)} {
+		t.Setenv("MOBILE_PAIRING_CERT_SHA256", raw)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "MOBILE_PAIRING_CERT_SHA256") {
+			t.Errorf("fingerprint %q without direct TLS: %v", raw, err)
+		}
+	}
+	t.Setenv("PUBLIC_URL", "http://localhost:8000")
+	t.Setenv("MOBILE_PAIRING_CERT_SHA256", pin)
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "HTTPS") {
+		t.Errorf("HTTP pairing with fingerprint: %v", err)
+	}
+}
+
 func TestShareListenerConfigValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -93,7 +116,7 @@ func TestDemoGlobalRPSDefaultAndDisable(t *testing.T) {
 	t.Setenv("PUBLIC_URL", "http://localhost")
 	for _, key := range []string{
 		"OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET",
-		"OIDC_CLIENT_SECRET_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE",
+		"OIDC_CLIENT_SECRET_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE", "MOBILE_PAIRING_CERT_SHA256",
 	} {
 		t.Setenv(key, "")
 	}
@@ -133,7 +156,7 @@ func TestTrustedProxyCIDRs(t *testing.T) {
 	t.Setenv("TRUSTED_PROXY_CIDRS", "10.0.0.7/8, 2001:db8::1/48")
 	for _, key := range []string{
 		"OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET",
-		"OIDC_CLIENT_SECRET_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE",
+		"OIDC_CLIENT_SECRET_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE", "MOBILE_PAIRING_CERT_SHA256",
 	} {
 		t.Setenv(key, "")
 	}
@@ -168,7 +191,7 @@ func TestLLMConfidenceThreshold(t *testing.T) {
 	t.Setenv("PUBLIC_URL", "http://localhost")
 	for _, key := range []string{
 		"OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET",
-		"OIDC_CLIENT_SECRET_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE",
+		"OIDC_CLIENT_SECRET_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE", "MOBILE_PAIRING_CERT_SHA256",
 	} {
 		t.Setenv(key, "")
 	}

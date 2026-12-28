@@ -229,6 +229,11 @@ Creation binds the short-lived code to configured `PUBLIC_URL`, never forwarded
 hosts. The server permits HTTPS or its narrow local-HTTP pairing boundary
 (localhost/loopback/private literal IPs, excluding broader local DNS/link-local
 egress allowances); Companion permits that HTTP subset only in debug builds.
+For opt-in HTTPS pinning, `distro/app` supplies the SHA-256 of the loaded
+listener leaf or the operator's explicit proxy fingerprint. No network probe
+or request header selects the certificate. Companion gets the pin from a
+trusted pairing link, not from the first connection. It applies to that
+origin for the life of the pairing, including background transfers.
 Origin validation runs before replacing pending state; storage keeps only the
 code digest, owner/system, fallback
 name and expiry. Exchange validates optional device naming before consumption,

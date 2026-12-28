@@ -6,6 +6,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- Pair Companion with a self-signed or private-CA HTTPS server using
+  `MOBILE_PAIRING_CERT_SHA256`. Requires a Companion build that supports
+  pinned pairing links.
 - Choose which recurring views to compare and bookmark the selection.
   Start the year in any month for a checklist or comparison.
 

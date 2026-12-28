@@ -598,6 +598,11 @@ func Run(ctx context.Context, opts Options) error {
 		log.Error("main.api.new", "err", err.Error())
 		return fmt.Errorf("main.api.new: %w", err)
 	}
+	tlsConfig, pairingPin, err := listenerTLS(cfg)
+	if err != nil {
+		return err
+	}
+	apiSrv.MobilePairingCertSHA256 = pairingPin
 	apiSrv.PublicURL = cfg.PublicURL
 	apiSrv.Catalogs = catalogs
 	apiSrv.SharePublicURL = cfg.SharePublicURL
@@ -827,7 +832,7 @@ func Run(ctx context.Context, opts Options) error {
 		shareMux.HandleFunc("/", http.NotFound)
 		shareHandler = buildShareHTTPHandler(shareMux, cfg, m, log)
 	}
-	endpoints, err := bindHTTPEndpoints(ctx, cfg, mainHandler, shareHandler)
+	endpoints, err := bindHTTPEndpoints(ctx, cfg, tlsConfig, mainHandler, shareHandler)
 	if err != nil {
 		log.Error("main.listen.bind_failed", "err", err)
 		return fmt.Errorf("main.listen.bind_failed: %w", err)

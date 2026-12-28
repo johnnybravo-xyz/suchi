@@ -19,6 +19,14 @@ once. See [Web app pairing](/web-app-account#pair-a-mobile-app) and the
 Profile and release builds require an HTTPS server. Debug builds alone accept
 HTTP on localhost or a private literal IP for explicit local development.
 
+For self-signed or private-CA HTTPS, [configure the certificate](/config#private-certificates-for-companion)
+and use a new QR code or pairing link from a trusted Suchi session. Check the
+server address and SHA-256 fingerprint against the administrator's certificate
+before confirming. This trusts only that certificate for that server, not the
+whole CA. Older Companion versions won't accept these codes. If the certificate
+changes, verify the replacement and pair again. Revoke the old device entry
+if it's still listed.
+
 One Companion installation keeps one active pairing. The account screen displays
 the filing system bound to it. Captures, shared files, uploads, saved searches,
 and responses remain inside that server, user, and filing system. To use another

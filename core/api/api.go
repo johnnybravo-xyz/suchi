@@ -138,6 +138,8 @@ type Server struct {
 	trash          *trash.Service
 	PublicURL      string // validated main-listener origin, wired from config at boot
 	SharePublicURL string // validated share-only origin; empty disables public-link creation
+	// Optional SHA-256 of the HTTPS leaf certificate presented to Companion.
+	MobilePairingCertSHA256 string
 	// Build identity is injected by the executable, not frontend package metadata.
 	BuildVersion  string
 	BuildRevision string

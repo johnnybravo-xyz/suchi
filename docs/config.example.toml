@@ -78,6 +78,10 @@ audit_retention_days = 20
 # tls_cert_file = "/etc/suchi/cert.pem"
 # tls_key_file  = "/etc/suchi/key.pem"
 
+# Optional: pin a private HTTPS certificate in new Companion pairing links.
+# Use "auto" for direct TLS or the proxy leaf certificate's 64 hex SHA-256 digits.
+# mobile_pairing_cert_sha256 = "auto"
+
 # --------------------------------------------------------------------
 # OCR + ingest limits
 # --------------------------------------------------------------------

@@ -7,6 +7,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -70,8 +71,9 @@ type Config struct {
 	AdminEmail       string
 
 	// TLS (optional; empty => plain HTTP behind a proxy)
-	TLSCertFile string
-	TLSKeyFile  string
+	TLSCertFile             string
+	TLSKeyFile              string
+	MobilePairingCertSHA256 string
 
 	// IngestIMAPOAuthClientIDMicrosoft is the operator's Entra public-client
 	// application ID for Outlook / M365 device-code auth. Empty uses Suchi's
@@ -205,6 +207,7 @@ func Load() (*Config, error) {
 		AdminEmail:                       env("ADMIN_EMAIL", ""),
 		TLSCertFile:                      env("TLS_CERT_FILE", ""),
 		TLSKeyFile:                       env("TLS_KEY_FILE", ""),
+		MobilePairingCertSHA256:          strings.ToLower(strings.TrimSpace(env("MOBILE_PAIRING_CERT_SHA256", ""))),
 		IngestIMAPOAuthClientIDMicrosoft: env("INGEST_IMAP_OAUTH_CLIENT_ID_MICROSOFT", ""),
 		IngestIMAPOAuthScopesMicrosoft:   env("INGEST_IMAP_OAUTH_SCOPES_MICROSOFT", ""),
 		DevMode:                          env("SUCHI_DEV", "") == "1",
@@ -416,6 +419,18 @@ func Load() (*Config, error) {
 	}
 	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
 		return nil, errors.New("TLS_CERT_FILE and TLS_KEY_FILE must both be set or both unset")
+	}
+	if pin := c.MobilePairingCertSHA256; pin != "" {
+		if !strings.HasPrefix(strings.ToLower(c.PublicURL), "https://") {
+			return nil, errors.New("MOBILE_PAIRING_CERT_SHA256 requires an HTTPS PUBLIC_URL")
+		}
+		if pin == "auto" {
+			if c.TLSCertFile == "" {
+				return nil, errors.New("MOBILE_PAIRING_CERT_SHA256=auto requires TLS_CERT_FILE")
+			}
+		} else if digest, err := hex.DecodeString(pin); err != nil || len(digest) != 32 {
+			return nil, errors.New("MOBILE_PAIRING_CERT_SHA256 must be auto or 64 hexadecimal digits")
+		}
 	}
 	if c.OIDCIssuerURL != "" {
 		if c.OIDCClientID == "" || c.OIDCClientSecret == "" {

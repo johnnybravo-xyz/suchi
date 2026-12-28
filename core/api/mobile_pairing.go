@@ -83,9 +83,12 @@ func (s *Server) CreateMobilePairing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := hex.EncodeToString(raw[:])
-	link := url.URL{Scheme: "suchi", Host: "pair", RawQuery: url.Values{
-		"v": {"1"}, "server": {origin}, "code": {code},
-	}.Encode()}
+	params := url.Values{"v": {"1"}, "server": {origin}, "code": {code}}
+	if s.MobilePairingCertSHA256 != "" {
+		params.Set("v", "2")
+		params.Set("cert_sha256", s.MobilePairingCertSHA256)
+	}
+	link := url.URL{Scheme: "suchi", Host: "pair", RawQuery: params.Encode()}
 	matrix, err := qrcode.NewQRCodeWriter().Encode(link.String(), gozxing.BarcodeFormat_QR_CODE, 320, 320, nil)
 	if err != nil {
 		// Encoder errors can contain the input. Never log a pairing secret.

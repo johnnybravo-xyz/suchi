@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -24,23 +25,32 @@ type httpEndpoint struct {
 	listener  net.Listener
 }
 
-func bindHTTPEndpoints(ctx context.Context, cfg *config.Config, mainHandler, shareHandler http.Handler) ([]httpEndpoint, error) {
+// Derive the pin from the exact certificate loaded for the listener, not
+// a second read of a file that might have rotated.
+func listenerTLS(cfg *config.Config) (*tls.Config, string, error) {
+	pin := cfg.MobilePairingCertSHA256
+	if cfg.TLSCertFile == "" {
+		return nil, pin, nil
+	}
+	certificate, err := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile)
+	if err != nil {
+		return nil, "", fmt.Errorf("load HTTP TLS certificate: %w", err)
+	}
+	if pin == "auto" {
+		pin = fmt.Sprintf("%x", sha256.Sum256(certificate.Certificate[0]))
+	}
+	return &tls.Config{
+		Certificates: []tls.Certificate{certificate},
+		MinVersion:   tls.VersionTLS12,
+	}, pin, nil
+}
+
+func bindHTTPEndpoints(ctx context.Context, cfg *config.Config, tlsConfig *tls.Config, mainHandler, shareHandler http.Handler) ([]httpEndpoint, error) {
 	if cfg == nil || mainHandler == nil {
 		return nil, errors.New("bind HTTP endpoints: main configuration and handler are required")
 	}
 	if (cfg.ShareListenAddr == "") != (cfg.SharePublicURL == "") {
 		return nil, errors.New("bind HTTP endpoints: share address and public URL must both be set")
-	}
-	var tlsConfig *tls.Config
-	if cfg.TLSCertFile != "" {
-		certificate, err := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile)
-		if err != nil {
-			return nil, fmt.Errorf("load HTTP TLS certificate: %w", err)
-		}
-		tlsConfig = &tls.Config{
-			Certificates: []tls.Certificate{certificate},
-			MinVersion:   tls.VersionTLS12,
-		}
 	}
 
 	type endpointSpec struct {

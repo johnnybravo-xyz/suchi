@@ -4,15 +4,49 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/johnnybravo-xyz/suchi/core/config"
 )
+
+func TestListenerPinUsesServedLeafOnlyWhenRequested(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+	key, err := x509.MarshalPKCS8PrivateKey(server.TLS.Certificates[0].PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	cfg := &config.Config{TLSCertFile: filepath.Join(dir, "cert.pem"), TLSKeyFile: filepath.Join(dir, "key.pem")}
+	leaf := server.Certificate().Raw
+	for path, block := range map[string]*pem.Block{
+		cfg.TLSCertFile: {Type: "CERTIFICATE", Bytes: leaf},
+		cfg.TLSKeyFile:  {Type: "PRIVATE KEY", Bytes: key},
+	} {
+		if err := os.WriteFile(path, pem.EncodeToMemory(block), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, pin, err := listenerTLS(cfg); err != nil || pin != "" {
+		t.Fatalf("unexpected default pin %q, error %v", pin, err)
+	}
+	cfg.MobilePairingCertSHA256 = "auto"
+	if _, pin, err := listenerTLS(cfg); err != nil || pin != fmt.Sprintf("%x", sha256.Sum256(leaf)) {
+		t.Fatalf("wrong leaf pin %q, error %v", pin, err)
+	}
+}
 
 func TestBindHTTPEndpointsRejectsAliasedAddressesAtomically(t *testing.T) {
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
@@ -30,7 +64,7 @@ func TestBindHTTPEndpointsRejectsAliasedAddressesAtomically(t *testing.T) {
 		SharePublicURL:  "https://share.example.test",
 	}
 	handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
-	if _, err := bindHTTPEndpoints(t.Context(), cfg, handler, handler); err == nil || !strings.Contains(err.Error(), "bind share listener") {
+	if _, err := bindHTTPEndpoints(t.Context(), cfg, nil, handler, handler); err == nil || !strings.Contains(err.Error(), "bind share listener") {
 		t.Fatalf("bind error=%v", err)
 	}
 
@@ -53,7 +87,7 @@ func TestRunHTTPEndpointsStopsSiblingOnListenerFailure(t *testing.T) {
 		_, _ = io.WriteString(w, "ok")
 	})
 	ctx, cancel := context.WithCancel(t.Context())
-	endpoints, err := bindHTTPEndpoints(ctx, cfg, handler, handler)
+	endpoints, err := bindHTTPEndpoints(ctx, cfg, nil, handler, handler)
 	if err != nil {
 		t.Fatal(err)
 	}
