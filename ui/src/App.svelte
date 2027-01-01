@@ -42,7 +42,10 @@
     const key = hash.slice(2).split(/[/?]/, 1)[0] || 'dashboard'
     const target = key === 'inbox' ? 'documents' : key
     if (Object.hasOwn(lazyRoutes, target)) lazyRoutes[target]().catch(() => {})
-    if (key === 'settings' && hash.includes('tab=archive')) lazyRoutes.archive().catch(() => {})
+    if (key === 'settings') {
+      const loadTab = hash.includes('tab=archive') ? lazyRoutes.archive : lazyRoutes.account
+      loadTab().catch(() => {})
+    }
   }
 
   function preload(event) {
@@ -859,7 +862,7 @@
           <div class="upload-wrap">
             <Lazy load={lazyRoutes.upload} props={{ initialFiles: uploadFiles, onInitialFilesConsumed: () => (uploadFiles = []), openQueue }} />
           </div>
-        {:else if page === 'settings'}<Lazy load={lazyRoutes.settings} props={{ loadArchive: lazyRoutes.archive, notify: scopedNotify, accountNotify: notify, initialTab: route.query.get('tab'), initialSection: route.query.get('section'), initialPeople: route.query.get('people'), initialMetadata: route.query.get('metadata'), archiveSetup, setupNeeded, setupError, onRetrySetup: refreshSetupState, onTaxonomyChanged: handleArchiveTaxonomyChanged }} />
+        {:else if page === 'settings'}<Lazy load={lazyRoutes.settings} props={{ loadAccount: lazyRoutes.account, loadArchive: lazyRoutes.archive, notify: scopedNotify, accountNotify: notify, initialTab: route.query.get('tab'), initialSection: route.query.get('section'), initialPeople: route.query.get('people'), initialMetadata: route.query.get('metadata'), archiveSetup, setupNeeded, setupError, onRetrySetup: refreshSetupState, onTaxonomyChanged: handleArchiveTaxonomyChanged }} />
         {:else if page === 'trash'}<Lazy load={lazyRoutes.trash} props={{ notify: scopedNotify }} />
         {:else if page === 'views'}<Lazy load={lazyRoutes.views} props={{ notify: scopedNotify, canShare: canShareViews, startCreate: route.query.get('new') === '1', createQuery: route.query.get('q') || '', createDocumentIDs: route.query.get('ids') || '', jdCategories }} />
         {:else if page === 'calendar'}

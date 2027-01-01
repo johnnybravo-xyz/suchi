@@ -37,6 +37,104 @@ async function archive(page, documents, hits = []) {
   return previews
 }
 
+for (const accept of [true, false]) {
+  test(`OCR review ${accept ? 'accepts new' : 'keeps original'} text after revealing the full comparison`, async ({ page }) => {
+    const original = 'Original line\n'.repeat(400) + 'Original end'
+    const proposed = 'New line\n'.repeat(600) + 'New end'
+    const doc = { sensitivity: 'restricted', content: original, ocr_review_id: 7, archive_blob: 'archive' }
+    await archive(page, { 42: doc })
+    const writes = []
+    let reads = 0
+    await page.route('**/api/documents/42/ocr-review', route => {
+      if (route.request().method() === 'GET') {
+        reads++
+        return route.fulfill({ json: { id: 7, content: proposed } })
+      }
+      writes.push(route.request().postDataJSON())
+      if (accept) doc.content = proposed
+      delete doc.ocr_review_id
+      return route.fulfill({ status: 204 })
+    })
+    await page.goto('/#/doc/42')
+    const review = page.getByRole('region', { name: 'New OCR text ready for review' })
+    await expect(review).toBeVisible()
+    expect(reads).toBe(0)
+    await review.getByRole('button', { name: 'Reveal' }).click()
+    await review.getByRole('button', { name: 'Compare text' }).click()
+    await expect(review).toContainText('Original end')
+    await expect(review).toContainText('New end')
+    await page.getByRole('button', { name: 'Hide', exact: true }).click()
+    await expect(review).not.toContainText('New end')
+    await expect(review).not.toContainText('Original end')
+    await review.getByRole('button', { name: 'Reveal' }).click()
+    const current = review.getByRole('region', { name: 'Current text' })
+    await current.focus()
+    await page.keyboard.press('Tab')
+    await expect(review.getByRole('region', { name: 'Vision OCR proposal' })).toBeFocused()
+    await page.getByRole('button', { name: 'Document 42', exact: true }).click()
+    const title = page.getByRole('textbox', { name: 'Document title' })
+    await title.fill('Unsaved title')
+    await page.getByRole('tab', { name: 'Notes' }).click()
+    const note = page.getByRole('textbox', { name: 'Add a note' })
+    await note.fill('Unsaved note')
+    await review.getByRole('button', { name: accept ? 'Accept new text' : 'Keep current text' }).click()
+    await expect(review).toHaveCount(0)
+    await expect(title).toHaveValue('Unsaved title')
+    await expect(note).toHaveValue('Unsaved note')
+    expect(writes).toEqual([{ id: 7, accept }])
+    await expect(page.getByRole('region', { name: 'Extracted text', exact: true })).toContainText(accept ? 'New line' : 'Original line')
+    await expect(page.getByText(/PDF preview ·/)).toBeVisible()
+  })
+}
+
+test('OCR review keeps the comparison open when processing starts before acceptance', async ({ page }) => {
+  const doc = { content: 'Current', ocr_review_id: 7 }
+  await archive(page, { 42: doc })
+  await page.route('**/api/documents/42/ocr-review', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { id: 7, content: 'Proposal' } })
+    doc.processing = true
+    return route.fulfill({ status: 409, json: { code: 'document_processing', error: 'Processing' } })
+  })
+  await page.goto('/#/doc/42')
+  await page.getByRole('button', { name: 'Compare text' }).click()
+  const accept = page.getByRole('button', { name: 'Accept new text' })
+  await accept.click()
+  await expect(accept).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Keep current text' })).toBeEnabled()
+})
+
+test('OCR review never offers a decision on a superseded comparison', async ({ page }) => {
+  const doc = { content: 'Original', ocr_review_id: 7 }
+  await archive(page, { 42: doc })
+  await page.route('**/api/documents/42/ocr-review', route => {
+    doc.ocr_review_id = 8
+    return route.fulfill({ json: { id: 8, content: 'Replacement' } })
+  })
+  await page.goto('/#/doc/42')
+  const compare = page.getByRole('button', { name: 'Compare text' })
+  await compare.click()
+  await expect(compare).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Accept new text' })).toHaveCount(0)
+  await compare.click()
+  await expect(page.getByText('Replacement', { exact: true })).toBeVisible()
+})
+
+test('OCR review refreshes after a conflicting decision without applying the old proposal', async ({ page }) => {
+  const doc = { content: 'Original text', ocr_review_id: 7 }
+  await archive(page, { 42: doc })
+  await page.route('**/api/documents/42/ocr-review', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { id: 7, content: 'Obsolete proposal' } })
+    delete doc.ocr_review_id
+    doc.content = 'Other editor’s text'
+    return route.fulfill({ status: 409, json: { error: 'Review changed' } })
+  })
+  await page.goto('/#/doc/42')
+  await page.getByRole('button', { name: 'Compare text' }).click()
+  await page.getByRole('button', { name: 'Accept new text' }).click()
+  await expect(page.getByRole('region', { name: 'Extracted text', exact: true })).toContainText('Other editor’s text')
+  await expect(page.getByText('Obsolete proposal')).toHaveCount(0)
+})
+
 test('search passage opens the ranked occurrence, steps across matches and returns to the same results page', async ({ page }) => {
   const hits = Array.from({ length: 25 }, (_, i) => ({ id: i + 1, title: `Result ${i + 1}` }))
   hits.push({ id: 42, title: 'Water bill', snippet: '…Total <mark>BILLS</mark> paid <img src=x>…' },

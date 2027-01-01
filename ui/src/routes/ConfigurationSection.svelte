@@ -5,7 +5,7 @@
   import { tick, untrack, onDestroy } from 'svelte'
   import { adminListUsers,
            getLLMSettings, saveLLMSettings, testLLMSettings, subscriptionLoginAction, getSubscriptionModels, saveSubscriptionModel,
-           saveResearchContextMode, saveClassificationAutoApply, saveArchiveMatchingSettings,
+           saveResearchContextMode, saveClassificationAutoApply, saveSuggestionsEnabled, saveArchiveMatchingSettings,
            getVisionOCRSettings, saveVisionOCRSettings,
            getPreferences, savePreferences, getScanSettings, saveScanSettings, getIngestSettings, saveIngestSettings } from '../lib/api.js'
   import { isLocalEndpoint } from '../lib/net.js'
@@ -25,7 +25,7 @@
   const LOAD_ERROR_MESSAGES = {
     users: translate("configurationSection.couldNotLoadArchiveUsers"),
     ingest: translate("configurationSection.couldNotLoadWatchedFolderSettings"),
-    llm: translate("configurationSection.couldNotLoadClassificationSettings"),
+    get llm() { return translate(section === 'ai-model' ? "configurationSection.modelLoadError" : "configurationSection.couldNotLoadClassificationSettings") },
     scan: translate("configurationSection.couldNotLoadScanProcessingSettings"),
     preferences: translate("configurationSection.couldNotLoadOcrAndBackupSettings"),
     vision: translate("configurationSection.visionLoadError"),
@@ -39,7 +39,8 @@
       .then(fn)
       .then(() => { loaded = new Set([...loaded, key]) })
       .catch((ex) => {
-        loadErrors = { ...loadErrors, [key]: ex.message || LOAD_ERROR_MESSAGES[key] || translate("configurationSection.couldNotLoadThisConfiguration") }
+        const message = key === 'vision' ? LOAD_ERROR_MESSAGES.vision : ex.message || LOAD_ERROR_MESSAGES[key]
+        loadErrors = { ...loadErrors, [key]: message || translate("configurationSection.couldNotLoadThisConfiguration") }
       })
       .finally(() => {
         const next = new Set(loading)
@@ -269,52 +270,26 @@
     if (llmMode === 'subscription') {
       llm.endpoint_url = ''
       llm.model = st?.subscription_model || st?.model || ''
-      if (st?.subscription_connected) void loadSubscriptionModels()
+      if (section === 'ai-model' && st?.subscription_connected) void loadSubscriptionModels()
     }
   }
   let vision = $state.raw(null)
-  let visionMode = $state('off')
-  let visionURL = $state('')
-  let visionModel = $state('')
-  let visionKey = $state('')
-  let removeKey = $state(false)
-  let visionConsent = $state(false)
-  const useClassifier = $derived(visionMode === 'classifier')
-  const targetURL = $derived(useClassifier ? vision?.classifier?.endpoint_url : visionURL.trim())
-  const targetModel = $derived(useClassifier ? vision?.classifier?.model : visionModel.trim())
-  const hosted = $derived(visionMode !== 'off' && targetURL && !isLocalEndpoint(targetURL))
-  const hasSavedKey = $derived(vision?.mode === 'custom' && vision.has_key && targetURL === vision.endpoint_url)
-  const visionChanged = $derived(visionMode !== vision?.mode || (visionMode !== 'off' && (
-    targetURL !== vision.endpoint_url || targetModel !== vision.model || visionKey || removeKey ||
-    (hosted && visionConsent !== vision.egress_ack) || !vision.active
-  )))
-
-  function resetVisionCredentials() {
-    visionKey = ''
-    removeKey = false
-    visionConsent = false
-    saveErrors.vision = ''
-  }
+  let visionEnabled = $state(false)
+  let autoEmpty = $state(false)
 
   function setVision(current) {
     vision = current
-    visionMode = current.mode
-    visionURL = current.mode === 'custom' ? current.endpoint_url : ''
-    visionModel = current.mode === 'custom' ? current.model : ''
-    resetVisionCredentials()
-    visionConsent = current.egress_ack && targetURL === current.endpoint_url && targetModel === current.model
+    visionEnabled = current.enabled
+    autoEmpty = current.auto_empty
   }
 
-  async function saveVision() {
-    await saveAnd(async () => {
-      const changes = { mode: visionMode }
-      if (visionMode !== 'off') {
-        changes.endpoint_url = targetURL
-        changes.model = targetModel
-        changes.egress_ack = hosted && visionConsent
-        if (!useClassifier && (removeKey || visionKey)) changes.api_key = removeKey ? '' : visionKey
-      }
-      setVision(await saveVisionOCRSettings(changes))
+  function saveVision() {
+    return saveAnd(async () => {
+      setVision(await saveVisionOCRSettings({
+        target: vision.target,
+        enabled: visionEnabled,
+        auto_empty: autoEmpty,
+      }))
     }, translate("configurationSection.visionSaved"), 'vision')
   }
 
@@ -379,6 +354,7 @@
   const requiredLoadKeys = $derived(({
     sources: ['users', 'ingest'],
     llm: ['llm'],
+    'ai-model': ['llm'],
     ocr: ['preferences'],
     backups: ['preferences'],
     'scan-processing': ['scan'],
@@ -409,7 +385,11 @@
       const result = await fn()
       notify?.(typeof label === 'function' ? label(result) : label)
     } catch (ex) {
-      saveErrors[key] = ex.message || translate("configurationSection.theServerRejectedThat")
+      if (key === 'vision') {
+        saveErrors.vision = translate(ex.code === 'bad_vision_ocr' ? "configurationSection.visionInvalid" : "configurationSection.visionSaveError")
+      } else {
+        saveErrors[key] = ex.message || translate("configurationSection.theServerRejectedThat")
+      }
     } finally { busy = false }
   }
 
@@ -445,6 +425,15 @@
       egress_ack: !!llm.egress_ack,
       confidence_threshold: Number(llm.confidence_threshold),
     }
+  }
+
+  function toggleSuggestions(event) {
+    const enabled = event.currentTarget.checked
+    event.currentTarget.checked = llmStatus.suggestions_enabled
+    return saveAnd(async () => {
+      await saveSuggestionsEnabled(enabled)
+      llmStatus.suggestions_enabled = enabled
+    }, translate("configurationSection.suggestionsSaved"))
   }
 
   function saveMatching() {
@@ -490,8 +479,6 @@
   function saveClassifier(enabled) {
     return saveAnd(async () => {
       await saveLLMSettings(llmPayload(enabled))
-      // Re-read the available image provider when returning to OCR settings.
-      loaded = new Set([...loaded].filter(key => key !== 'vision'))
       // Refresh only the saved model, not the independent matching and research drafts.
       const st = await getLLMSettings()
       llmStatus = st
@@ -592,6 +579,13 @@
       <div class="cls-card">
         <div class="cls-head"><h3>{translate("configurationSection.suggestions")}</h3><p>{translate("configurationSection.howSuggestionsAreMadeAndApplied")}</p></div>
         <div class="cls-row">
+          <label class="cls-main">
+            <b><input type="checkbox" checked={llmStatus.suggestions_enabled} disabled={busy} onchange={toggleSuggestions} />
+              {translate("configurationSection.useAiSuggestions")}</b>
+            <small>{translate(llmStatus.active ? "configurationSection.aiSuggestionsHelp" : "configurationSection.needsTheDocumentModel")}</small>
+          </label>
+        </div>
+        <div class="cls-row">
           <div class="apply-mode" role="radiogroup" aria-label={translate("configurationSection.suggestionApplication")} aria-describedby="application-mode-help">
             <label class="apply-opt"><input type="radio" name="application-mode" value="review" checked={!autoApply} disabled={busy} onchange={() => (autoApply = false)} />
               <span><b>{translate("configurationSection.reviewFirst")}</b><small>{translate("configurationSection.everySuggestionWaitsInApprovals")}</small></span></label>
@@ -619,6 +613,12 @@
             {#if Number(llm.archive_review_threshold) >= Number(llm.archive_auto_threshold)}<p role="alert">{translate("configurationSection.theReviewLevelMustBeBelowThe")}</p>{/if}
           </div>
         {/if}
+        <div class="cls-foot"><span class="cls-note">{translate("configurationSection.newDocumentsOnlyUseRescanInDocuments")}</span>
+          <button class="btn primary sm" disabled={busy || Number(llm.archive_review_threshold) >= Number(llm.archive_auto_threshold)}
+                  onclick={() => saveAnd(saveMatching, translate("configurationSection.similarDocumentMatchingSaved"))}>{translate("configurationSection.saveMatchingOptions")}</button></div>
+      </div>
+    {:else if section === 'ai-model'}
+      <div class="cls-card">
         <div class="cls-row">
           <div class="cls-main">
             <b>{translate("configurationSection.documentModel")}{#if llmStatus?.active}<span class="mdot"></span><em>{translate("configurationSection.active")}</em>{/if}</b>
@@ -628,9 +628,6 @@
           <div class="cls-right">{#if llmStatus?.active}<button class="act-link" onclick={() => (modelDialogOpen = true)}>{translate("configurationSection.manage")}</button>
             {:else}<button class="btn sm" onclick={() => (modelDialogOpen = true)}>{translate("configurationSection.setUpModel")}</button>{/if}</div>
         </div>
-        <div class="cls-foot"><span class="cls-note">{translate("configurationSection.newDocumentsOnlyUseRescanInDocuments")}</span>
-          <button class="btn primary sm" disabled={busy || Number(llm.archive_review_threshold) >= Number(llm.archive_auto_threshold)}
-                  onclick={() => saveAnd(saveMatching, translate("configurationSection.similarDocumentMatchingSaved"))}>{translate("configurationSection.saveMatchingOptions")}</button></div>
       </div>
       <div class="cls-card" role="region" aria-label={translate("configurationSection.askYourDocumentsSettings")}>
         <div class="cls-head"><h3 id="research-context-title">{translate("configurationSection.askYourDocuments")}</h3><p>{translate("configurationSection.answersQuestionsFromYourDocuments")}</p><span class="cls-when">{translate("configurationSection.appliesToTheNextQuestion")}</span></div>
@@ -796,7 +793,7 @@
           </div>
           {#if saveErrors.model}<div class="err" role="alert">{saveErrors.model}</div>{/if}
           <div class="mdl-foot modal-actions">
-            <span class="cls-note">{translate("configurationSection.enablingStartsSuggestionsForNewDocuments")}</span>
+            <span class="cls-note">{translate(llmStatus.suggestions_enabled ? "configurationSection.enablingStartsSuggestionsForNewDocuments" : "configurationSection.aiSuggestionsOff")}</span>
             {#if llmStatus?.enabled}<button class="act-link" style="color:var(--muted)" disabled={busy || llmTesting || modelSaving || loginBusy}
                 onclick={() => saveClassifier(false)}>{translate("configurationSection.disableModel")}</button>{/if}
             <button class="btn sm" disabled={busy} onclick={() => (modelDialogOpen = false)}>{translate("common.cancel")}</button>
@@ -915,69 +912,6 @@
         <button class="btn primary sm" disabled={busy || !ocrLanguages.length || !ocrChanged}
                 onclick={savePrefs}>{translate("configurationSection.savePreferences")}</button>
       </div>
-      <section class="ocr-settings vision" aria-labelledby="vision-title">
-        <h3 id="vision-title">{translate("configurationSection.visionTitle")}</h3>
-        {#if loadErrors.vision}
-          <div class="err" role="alert">{loadErrors.vision}</div>
-          <button class="btn sm" onclick={() => retryLoad('vision')}>{translate("common.retry")}</button>
-        {:else if vision}
-          <p class="sub">{translate("configurationSection.visionHelp")}</p>
-          {#if vision.managed}
-            <p>{translate("configurationSection.setByServerConfiguration")}</p>
-            <p class="mono"><bdi>{vision.model}</bdi> <bdi>{vision.endpoint_url}</bdi></p>
-          {:else}
-            <div class="field">
-              <label for="vision-mode">{translate("configurationSection.visionMode")}</label>
-              <select id="vision-mode" class="input" bind:value={visionMode} disabled={busy} onchange={resetVisionCredentials}>
-                <option value="off">{translate("configurationSection.visionOff")}</option>
-                <option value="classifier" disabled={!vision.classifier}>{translate("configurationSection.visionClassifier")}</option>
-                <option value="custom">{translate("configurationSection.visionCustom")}</option>
-              </select>
-            </div>
-            {#if !vision.classifier && visionMode !== 'custom'}
-              <p class="sub">{translate("configurationSection.visionUnavailable")}</p>
-            {/if}
-            {#if visionMode === 'off' && vision.mode !== 'off'}
-              <p class="warning">{translate("configurationSection.visionClear")}</p>
-            {:else if useClassifier && vision.classifier}
-              <p class="mono"><bdi>{targetModel}</bdi> · <bdi>{targetURL}</bdi></p>
-            {:else if visionMode === 'custom'}
-              <div class="field">
-                <label for="vision-url">{translate("configurationSection.visionEndpoint")}</label>
-                <input class="input mono" id="vision-url" type="url" dir="ltr" placeholder="https://example.com/v1/chat/completions"
-                       bind:value={visionURL} disabled={busy} oninput={resetVisionCredentials} />
-              </div>
-              <div class="field">
-                <label for="vision-model">{translate("configurationSection.model")}</label>
-                <input class="input mono" id="vision-model" dir="ltr" bind:value={visionModel} disabled={busy} spellcheck="false" />
-              </div>
-              <div class="field">
-                <label for="vision-key">{translate("configurationSection.visionKey")}</label>
-                <input class="input" id="vision-key" type="password" autocomplete="new-password" bind:value={visionKey}
-                       disabled={busy || removeKey} placeholder={hasSavedKey && !removeKey ? translate("configurationSection.storedKeyLeaveBlankToKeep") : ''} />
-              </div>
-              {#if hasSavedKey}
-                <label class="wiz-check"><input type="checkbox" bind:checked={removeKey} disabled={busy} onchange={() => visionKey = ''} />
-                  {translate("configurationSection.visionRemoveKey")}</label>
-              {/if}
-            {/if}
-            {#if hosted}
-              <label class="wiz-check attn"><input type="checkbox" bind:checked={visionConsent} disabled={busy} />
-                {translate("configurationSection.visionConsent")}</label>
-            {/if}
-            {#if saveErrors.vision}<div class="err" role="alert">{saveErrors.vision}</div>{/if}
-            <div class="toolbar">
-              <button class="btn sm" onclick={saveVision}
-                      disabled={busy || !visionChanged || (visionMode !== 'off' && (!targetURL || !targetModel || (hosted && !visionConsent)))}>
-                {translate("configurationSection.visionSave")}
-              </button>
-            </div>
-          {/if}
-          {#if !vision.active && vision.mode !== 'off' && vision.mode === visionMode}
-            <p class="warning">{translate("configurationSection.visionInactive")}</p>
-          {/if}
-        {/if}
-      </section>
     {:else if section === 'backups'}
       <h3>{translate("configuration.backups.label")}</h3>
       <div class="field"><label for="p-bk">{translate("configurationSection.databaseSnapshotIntervalHours0Disables")}</label>
@@ -992,6 +926,37 @@
       </div>
     {/if}
   {/if}
+  {#if section === 'ocr'}
+      <section class="ocr-settings vision" aria-labelledby="vision-title">
+        <h3 id="vision-title">{translate("configurationSection.visionTitle")}</h3>
+        {#if loadErrors.vision}
+          <div class="err" role="alert">{loadErrors.vision}</div>
+          <button class="btn sm" onclick={() => retryLoad('vision')}>{translate("common.retry")}</button>
+        {:else if vision}
+          {#if !vision.target}
+            <p class="sub">{translate(vision.subscription ? "configurationSection.visionSubscription" : "configurationSection.visionUnavailable")}</p>
+          {:else}
+            <p class="sub">{translate("configurationSection.visionHelp")}</p>
+            <label class="wiz-check">
+              <input type="checkbox" bind:checked={visionEnabled} disabled={busy}
+                     onchange={() => { autoEmpty = false }} />
+              {translate("configurationSection.visionConsent", { model: vision.model })}
+            </label>
+            <label class="wiz-check">
+              <input type="checkbox" bind:checked={autoEmpty} disabled={busy || !visionEnabled} />
+              {translate("configurationSection.visionAutoEmpty")}
+            </label>
+            {#if saveErrors.vision}<div class="err" role="alert">{saveErrors.vision}</div>{/if}
+            <div class="toolbar">
+              <button class="btn sm" onclick={saveVision}
+                      disabled={busy || (vision.enabled === visionEnabled && vision.auto_empty === autoEmpty)}>
+                {translate("configurationSection.visionSave")}
+              </button>
+            </div>
+          {/if}
+        {/if}
+      </section>
+  {/if}
   </div>
 
 <style>
@@ -999,7 +964,7 @@
   .ocr-settings { margin: 16px 0; font-size: .84rem; overflow-wrap: anywhere; }
   .ocr-settings p, .ocr-settings .field { margin: 6px 0; }
   .vision { border-block: 1px solid var(--line); padding-block: 16px; }
-  .vision .field, .vision .wiz-check { margin-block: 12px; }
+  .vision .wiz-check { margin-block: 12px; }
   .ocr-options { max-height: min(16rem, 36dvh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--r-sm); }
   .ocr-option { display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; min-height: 44px; padding: 7px 12px; }
   .ocr-option + .ocr-option { border-top: 1px solid var(--line); }
@@ -1054,7 +1019,7 @@
   .cls-head h3 { margin: 0; font-size: .95rem } .cls-head p { margin: 0; color: var(--muted); font-size: .8rem }
   .cls-when { margin-left: auto; color: var(--faint); font-size: .76rem }
   .cls-row { display: flex; align-items: center; gap: 14px; padding: 13px 20px; border-top: 1px solid var(--line) }
-  .cls-row:nth-child(2) { border-top: 0 }
+  .cls-row:first-child, .cls-head + .cls-row { border-top: 0 }
   .cls-main { min-width: 0 } .cls-main b { display: flex; align-items: center; gap: 8px; font-size: .9rem }
   .cls-main small { display: block; color: var(--muted); font-size: .78rem; margin-top: 2px }
   .cls-main em { font-style: normal; font-size: .76rem; font-weight: 600; color: var(--ok) }

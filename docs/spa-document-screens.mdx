@@ -144,8 +144,11 @@ selected primary sender or clears sender roles with ID `0`, preserves other role
 relations in local state, and rejects late responses through the same generation
 guard.
 Documents and Detail share `RescanDialog.svelte`. On **Rescan** it checks
-language choices and Vision OCR availability before opening. With fewer than
-two languages and no Vision option it submits archive defaults immediately.
+language choices and Vision OCR eligibility for the selected IDs. If the
+lookup fails, nothing is submitted. With fewer than two languages and no
+Vision option it submits archive defaults immediately. Otherwise one radio
+group offers archive settings, language selection and Vision where available.
+Any rejected ID disables Vision for the selection and shows the reason.
 Vision excludes language overrides and requires confirmation for hosted
 images. It submits the discovered `target` as `vision_target` so a stale
 dialog cannot send pages to a different endpoint. Changing the selection or leaving the document
@@ -161,6 +164,16 @@ repeat clicks cannot create duplicate work and the processing indicators update
 without waiting for the next poll. Late responses cannot alter a different
 document or filing-system scope; the shared processing bus refreshes the
 completed document without resetting open editors.
+
+When a rescan proposes replacement text, editors see **New OCR text ready for
+review** at the top of Document Detail. **Compare text** loads the full current
+text and the **Vision OCR proposal**. Tab to either pane to scroll it with the
+keyboard. Sensitive documents require **Reveal** first. **Accept new text**
+replaces the text used for search and starts reprocessing the document.
+While processing, you can still choose **Keep current text** to discard the
+proposal. Both choices preserve unsaved title and note edits. If another rescan replaces the
+proposal, compare it again before deciding. The PDF preview is separate from
+the text used for search.
 
 Archive serial number editing is detail-owned state with the same route
 generation guard. The browser accepts only decimal safe positive integers or an
@@ -263,8 +276,10 @@ latest 12 finished months in range. The strip omits months outside the range.
 `#/views?recurring=all` compares windows intersecting the selected
 year. Each row uses its saved basis unless the user chooses a common one.
 `#/views?recurring=<id>` opens one checklist from Views, Dashboard or Omnibox;
-comparison links carry the year, start month, basis, gap filter and optional
-month. `ids` limits the comparison to a comma-separated selection of visible
+without a year, it opens the current cycle or the nearest saved cycle.
+An explicit `start_month` overrides the saved cycle. Comparison links carry
+the year, any explicit start month, basis, gap filter and optional month.
+`ids` limits the comparison to a comma-separated selection of visible
 recurring views. The SPA requests only those rows, using one timeline without
 changing their saved windows. Without an explicit start month, whole-year
 windows start in their first month; other windows and mixed comparisons

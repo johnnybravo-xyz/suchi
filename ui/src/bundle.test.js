@@ -73,7 +73,8 @@ test('production chunks group document controls without pulling lazy screens int
   for (const path of [
     '/routes/Documents.svelte', '/routes/DocumentDetail.svelte', '/routes/Search.svelte',
     '/routes/Calendar.svelte', '/routes/Tasks.svelte', '/routes/Trash.svelte',
-    '/routes/Settings.svelte', '/routes/ArchiveSettings.svelte', '/routes/FilingTreeSettings.svelte',
+    '/routes/Settings.svelte', '/routes/AccountSettings.svelte', '/routes/ArchiveSettings.svelte',
+    '/routes/FilingTreeSettings.svelte',
     '/lib/EmailAccounts.svelte', '/lib/ArchiveChat.svelte', '/lib/UploadBox.svelte',
   ]) {
     const chunk = owner(path)
@@ -81,8 +82,19 @@ test('production chunks group document controls without pulling lazy screens int
     assert.ok(!initialFiles.has(chunk.fileName), `${path} was bundled into the initial page`)
     dependencies(chunk)
   }
+  const settings = dependencies(owner('/routes/Settings.svelte'))
+  const account = owner('/routes/AccountSettings.svelte')
+  const archive = owner('/routes/ArchiveSettings.svelte')
+  for (const [selected, other] of [[account, archive], [archive, account]]) {
+    assert.ok(!settings.has(other.fileName) && !dependencies(selected).has(other.fileName),
+      `Settings loads the inactive tab ${other.fileName}`)
+  }
+  const rescan = owner('/lib/RescanDialog.svelte')
+  assert.ok(rescan)
   for (const route of ['Documents', 'DocumentDetail']) {
-    const files = [...dependencies(owner(`/routes/${route}.svelte`))].filter(name => !initialFiles.has(name))
+    const required = dependencies(owner(`/routes/${route}.svelte`))
+    assert.ok(!required.has(rescan.fileName), `${route} loads the rescan dialog before it opens`)
+    const files = [...required].filter(name => !initialFiles.has(name))
     assert.ok(files.length <= 2, `${route} requires ${files.length} additional JavaScript requests`)
   }
 })

@@ -6,10 +6,16 @@
   import { ocrOption } from './locale-options.js'
   import { rescanLanguages } from './api.js'
 
-  let { count, onConfirm, onClose, notify } = $props()
+  let { documents, onConfirm, onClose, notify } = $props()
   let dialog
   let vision = $state.raw(null)
-  let engine = $state('archive')
+  const blocked = $derived(documents.filter(doc => vision?.issues?.[doc.id]))
+  const reasons = {
+    locked: 'documents.rescanVisionLocked',
+    unsupported_format: 'documents.rescanVisionFormat',
+    forbidden: 'documents.rescanVisionForbidden',
+    unavailable: 'documents.rescanVisionUnavailable',
+  }
   let confirmed = $state(false)
   let mode = $state('archive')
   let options = $state.raw([])
@@ -18,7 +24,7 @@
 
   onMount(() => {
     const request = new AbortController()
-    rescanLanguages(request.signal).then(async ({ available, vision: model }) => {
+    rescanLanguages(documents.map(doc => doc.id), request.signal).then(async ({ available, vision: model }) => {
       if (request.signal.aborted) return
       if (!model && available.length < 2) {
         onConfirm({})
@@ -41,12 +47,12 @@
     }
   })
 
-  const canStart = $derived(engine === 'vision'
-    ? !vision.hosted || confirmed
+  const canStart = $derived(mode === 'vision'
+    ? !blocked.length && (!vision.hosted || confirmed)
     : mode === 'archive' || selected.length > 0)
 
   function start() {
-    if (engine === 'vision') onConfirm({ ocr_engine: 'vision', vision_target: vision.target })
+    if (mode === 'vision') onConfirm({ ocr_engine: 'vision', vision_target: vision.target })
     else onConfirm(mode === 'custom' ? { ocr_languages: selected } : {})
   }
 
@@ -58,23 +64,39 @@
 </script>
 
 <dialog bind:this={dialog} class="modal filing-dialog" aria-labelledby="rescan-title" onclose={onClose}>
-  <div class="modal-head"><h3 id="rescan-title">{plural('documents.rescanCount', count)}</h3></div>
-  {#if vision}
-    <fieldset>
-      <legend>{translate('documents.rescanEngine')}</legend>
+  <div class="modal-head"><h3 id="rescan-title">{plural('documents.rescanCount', documents.length)}</h3></div>
+  <fieldset>
+    <legend>{translate('documents.rescanEngine')}</legend>
+    <label>
+      <input type="radio" name="ocr-mode" value="archive" bind:group={mode} onchange={() => confirmed = false} />
+      {translate('documents.rescanArchive')}
+    </label>
+    {#if options.length}
       <label>
-        <input type="radio" name="ocr-engine" value="archive" bind:group={engine} onchange={() => confirmed = false} />
-        {translate('documents.rescanArchive')}
+        <input type="radio" name="ocr-mode" value="custom" bind:group={mode} onchange={() => confirmed = false} />
+        {translate('documents.rescanChoose')}
       </label>
+    {/if}
+    {#if vision}
       <label>
-        <input type="radio" name="ocr-engine" value="vision" bind:group={engine} />
+        <input type="radio" name="ocr-mode" value="vision" bind:group={mode} disabled={blocked.length > 0}
+               aria-describedby={blocked.length ? 'vision-issues' : undefined} />
         <span>{translate('documents.rescanVision')}
           <small><bdi>{vision.model}</bdi> · {vision.hosted ? translate('documents.rescanVisionHosted') : translate('documents.rescanVisionLocal')}</small>
         </span>
       </label>
-    </fieldset>
-  {/if}
-  {#if engine === 'vision'}
+    {/if}
+  </fieldset>
+  {#if blocked.length}
+    <div id="vision-issues" class="disclosure">
+      <p>{translate('documents.rescanVisionBlocked')}</p>
+      <ul>
+        {#each blocked as doc (doc.id)}
+          <li><bdi>{doc.title || `#${doc.id}`}</bdi> — {translate(reasons[vision.issues[doc.id]])}</li>
+        {/each}
+      </ul>
+    </div>
+  {:else if mode === 'vision'}
     {#if vision.hosted}
       <div class="disclosure">
         <p id="vision-warning" class="sub">{translate('documents.rescanVisionWarning')}</p>
@@ -83,18 +105,11 @@
           {translate('documents.rescanVisionConsent')}
         </label>
       </div>
+    {:else}
+      <p class="sub">{translate('documents.rescanVisionLocalTransfer')}</p>
     {/if}
-  {:else if options.length}
-    <fieldset>
-      <legend>{translate('documents.rescanLanguage')}</legend>
-      <label>
-        <input type="radio" name="ocr-mode" value="archive" bind:group={mode} />
-        {vision ? translate('documents.rescanArchiveLanguages') : translate('documents.rescanArchive')}
-      </label>
-      <label><input type="radio" name="ocr-mode" value="custom" bind:group={mode} /> {translate('documents.rescanChoose')}</label>
-    </fieldset>
   {/if}
-  {#if engine === 'archive' && mode === 'custom'}
+  {#if mode === 'custom'}
     {#if options.length > 8}
       <input class="input" type="search" dir="auto" bind:value={query} autocapitalize="none" spellcheck="false"
              aria-label={translate('configurationSection.ocrSearch')} placeholder={translate('configurationSection.ocrSearch')} />
@@ -123,7 +138,7 @@
   dialog { width:min(500px,94vw); margin:auto; color:var(--ink); overscroll-behavior:contain; overflow-wrap:anywhere }
   dialog::backdrop { background:rgba(0,0,0,.45) }
   fieldset { min-width:0; margin:0; padding:0; border:0 }
-  fieldset + fieldset { margin-top:10px }
+  ul { margin:6px 0; padding-inline-start:20px; max-height:20dvh; overflow-y:auto; font-size:.85rem }
   fieldset small { margin-inline-start:6px }
   .disclosure { margin-top:10px; padding:12px 12px 4px; border-radius:var(--r-sm); background:var(--warn-soft) }
   .disclosure p { color:var(--ink); margin:0 0 4px }

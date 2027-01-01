@@ -15,7 +15,6 @@ export const ARCHIVE_SETTINGS_GROUPS = [
   {
     name: 'structure',
     get label() { return t('configuration.structure.label') },
-    get description() { return t('configuration.structure.description') },
     items: [
       {
         name: 'users', get label() { return t('configuration.users.label') }, icon: 'shield',
@@ -32,7 +31,6 @@ export const ARCHIVE_SETTINGS_GROUPS = [
   {
     name: 'intake',
     get label() { return t('configuration.intake.label') },
-    get description() { return t('configuration.intake.description') },
     items: [
       {
         name: 'sources', get label() { return t('configuration.sources.label') }, icon: 'upload',
@@ -49,8 +47,12 @@ export const ARCHIVE_SETTINGS_GROUPS = [
   {
     name: 'processing',
     get label() { return t('configuration.processing.label') },
-    get description() { return t('configuration.processing.description') },
     items: [
+      {
+        name: 'ai-model', get label() { return t('configurationSection.documentModel') }, icon: 'zap',
+        get description() { return t('configuration.aiModel.description') },
+        href: '#/settings?tab=archive&section=ai-model',
+      },
       {
         name: 'scan-processing', get label() { return t('configuration.scanProcessing.label') }, icon: 'upload',
         get description() { return t('configuration.scanProcessing.description') },
@@ -71,7 +73,6 @@ export const ARCHIVE_SETTINGS_GROUPS = [
   {
     name: 'advanced',
     get label() { return t('configuration.advanced.label') },
-    get description() { return t('configuration.advanced.description') },
     items: [
       {
         name: 'folder-layouts', get label() { return t('configuration.folderLayouts.label') }, icon: 'docs',

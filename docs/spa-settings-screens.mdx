@@ -123,8 +123,9 @@ late login, catalog, and test results. Connecting still requires explicit egress
 acknowledgement, a successful test, and **Enable model**; tokens remain
 server-side. Verify with `bun run e2e --grep 'Account subscription'`.
 
-The Classification summary uses the server's active model and mode, not the
-connection draft. Model tests and saves omit the independent matching fields.
+**AI model** owns the connection draft. **Classification** controls AI
+suggestions independently of the model's availability for other features.
+Model tests and saves omit the independent matching fields.
 The Suggestion application radio group defaults to **Apply when confident** and
 saves independently through **Save application mode**, using a standalone
 `auto_apply` PATCH. **Review first** disables automatic application. Local thresholds
@@ -164,7 +165,12 @@ an unavailable check leaves the selection editable. Local availability does
 not filter HTTP engine codes. The editor searches language names and model
 codes, keeps selection order, and posts only changed, unmanaged fields. See
 [Additional OCR languages](/formats#additional-ocr-languages). Verify both
-browser layouts with `cd ui && bun run e2e --grep 'OCR settings'`.
+browser layouts with `cd ui && bun run e2e --grep 'OCR settings|Vision OCR'`.
+
+**Vision OCR** loads and retries `/api/admin/settings/vision-ocr` independently
+of language preferences. The editor sends the active AI model target,
+image permission and first-import fallback choice, never credentials. See
+[OCR settings](/web-app-configuration) for when automatic fallback applies.
 
 `Automations.svelte` lists rules in run order. Drag and keyboard moves PATCH
 the numeric order. Starter patterns seed ordinary drafts. An administrator's

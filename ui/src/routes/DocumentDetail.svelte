@@ -5,6 +5,7 @@
   import { rememberDocument } from '../lib/recentDocuments.js'
   import { onDestroy, tick, untrack } from 'svelte'
   import { listIntelligence, getDocument, patchDocument, deleteDocument, restoreDocument, permanentlyDeleteDocument, documentVersions, documentBacklinks, documentEmailAttachments, uploadDocumentVersion, setDocumentCustomField, clearDocumentCustomField, createDocumentNote, updateDocumentNote, deleteDocumentNote, createShareLink, listShareLinks, deleteShareLink, previewPath, downloadPath, similarDocs, listGrants, putGrant, deleteGrant, listAllTags, listCorrespondents, listCustomFields, listDocuments, bulkEdit } from '../lib/api.js'
+  import { getOcrReview, resolveOcrReview } from '../lib/api.js'
   import { go, route } from '../lib/router.svelte.js'
   import { SENSITIVITY_OPTIONS, compareLocalized, customFieldLabel, documentTagName, fmtDate, fmtBytes, formatDaysAway, formatLabel, isHighSensitivity, plural, sensDot, sensitivityLabel, textPrefix } from '../lib/format.js'
   import { displayLanguage, languageCode, languageNames } from '../lib/locale-options.js'
@@ -22,7 +23,6 @@
   import { copyPendingText, copyText } from '../lib/clipboard.js'
   import LinkQR from '../lib/LinkQR.svelte'
   import Lazy from '../lib/Lazy.svelte'
-  import RescanDialog from '../lib/RescanDialog.svelte'
   import ShareLinkForm from '../lib/ShareLinkForm.svelte'
   import { markUploaded } from '../lib/upload_bus.svelte.js'
   import { processingBus, requestStatusRefresh } from '../lib/processing_bus.svelte.js'
@@ -32,6 +32,7 @@
   import { parseDocumentReference } from '../lib/documentReferences.js'
 
   const loadDocumentLink = () => import('../lib/DocumentLinkDialog.svelte')
+  const loadRescan = () => import('../lib/RescanDialog.svelte')
   let { opening, results, openResult, notify, jdCategories = [], canViewDates = false } = $props()
   const id = $derived(opening.id)
   const position = $derived(results?.id === Number(id) ? results.ids.indexOf(Number(id)) : -1)
@@ -70,6 +71,9 @@
   let revealed = $state(false)
   let fullText = $state(false)
   let loadingText = $state(false)
+  let review = $state.raw(null)
+  let reviewBusy = $state(false)
+  let reviewError = $state('')
   let finding = $state(null)
   let findButton = $state()
   let textCopyFallback = $state(false)
@@ -173,6 +177,7 @@
   const highSensitivity = $derived(isHighSensitivity(doc?.sensitivity))
   const blurred = $derived(highSensitivity && !revealed)
   const trashed = $derived(doc?.trashed_at != null)
+  const reviewID = $derived(trashed ? null : doc?.ocr_review_id)
   // A rename or sensitivity change also changes what Recent may display.
   $effect(() => {
     if (!doc || trashed) return
@@ -291,17 +296,27 @@
     } catch {}
   }
 
-  async function refreshProcessed() {
+  async function refreshProcessed(afterReview = false) {
+    const pending = reviewID
     const version = loadVersion
     const scope = captureScope()
     const documentID = id
     try {
       const fresh = await getDocument(documentID, { signal: reads.signal })
-      if (version !== loadVersion || !scopeCurrent(scope) || !doc) return
+      if (version !== loadVersion || !scopeCurrent(scope) || !doc || pending !== reviewID) return
+      if (pending !== fresh.ocr_review_id) {
+        review = null
+        reviewError = ''
+      }
       doc = editingTitle ? { ...fresh, title: doc.title } : fresh
+      if (afterReview && fresh.processing) requestStatusRefresh()
       if (!editingTitle) titleDraft = fresh.title
       if (!fresh.processing && startedTabs.has('similar')) void loadSimilarDocuments()
-    } catch {}
+    } catch (ex) {
+      if (afterReview && version === loadVersion && scopeCurrent(scope) && pending === reviewID) {
+        reviewError = ex.message || translate("documentDetail.couldNotLoadThisDocument")
+      }
+    }
   }
 
   async function load(request) {
@@ -316,6 +331,9 @@
     doc = null
     fullText = false
     loadingText = false
+    review = null
+    reviewBusy = false
+    reviewError = ''
     finding = null
     textCopyFallback = false
     textCopyStatus = ''
@@ -1483,9 +1501,48 @@
     reportShareCopy(copied)
   }
 
+  async function handleReview(accept) {
+    if (!reviewID || blurred || reviewBusy || (accept && doc.processing)) return
+    const version = loadVersion
+    const scope = captureScope()
+    const pending = reviewID
+    const current = () => version === loadVersion && scopeCurrent(scope) && reviewID === pending
+    reviewBusy = true
+    reviewError = ''
+    try {
+      if (accept === undefined) {
+        const proposal = await getOcrReview(id, reads.signal)
+        if (!current() || blurred) return
+        if (proposal.id === pending) {
+          review = proposal
+          return
+        }
+        notify?.(translate("documentDetail.ocrReviewChanged"))
+      } else {
+        if (review?.id !== pending) return
+        await resolveOcrReview(id, pending, accept)
+      }
+      if (current()) await refreshProcessed(true)
+    } catch (ex) {
+      if (!current()) return
+      if (ex.status === 409 && ex.code === 'document_processing') {
+        doc.processing = true
+        requestStatusRefresh()
+      } else if (ex.status === 404 || ex.status === 409) {
+        notify?.(translate("documentDetail.ocrReviewChanged"))
+        await refreshProcessed(true)
+      } else {
+        reviewError = ex.message
+      }
+    } finally {
+      if (version === loadVersion) reviewBusy = false
+    }
+  }
+
   async function withFullText(action) {
     if (blurred || loadingText) return
     if (!doc.content_truncated) return action()
+    const pending = reviewID
     const version = loadVersion
     const scope = captureScope()
     loadingText = true
@@ -1495,6 +1552,12 @@
       if (isHighSensitivity(fresh.sensitivity) && !highSensitivity) {
         doc.sensitivity = fresh.sensitivity
         revealed = false
+        return
+      }
+      if (pending && pending !== reviewID) return
+      if (pending && pending !== fresh.ocr_review_id) {
+        notify?.(translate("documentDetail.ocrReviewChanged"))
+        await refreshProcessed(true)
         return
       }
       // A processing refresh may already have supplied newer text. Never
@@ -1773,6 +1836,30 @@
     </div>
 
     <div class="detail-sidebar">
+      {#if reviewID}
+        <section class="card ocr-review" aria-label={translate("documentDetail.ocrReview")}>
+          <h3>{translate("documentDetail.ocrReview")}</h3>
+          {#if blurred}
+            <button class="btn sm" onclick={() => (revealed = true)}>{translate("documentDetail.reveal")}</button>
+          {:else if review?.id === reviewID}
+            <strong id="ocr-current">{translate("documentDetail.ocrCurrent")}</strong>
+            <section class="extracted" dir="auto" aria-labelledby="ocr-current" tabindex="0">{doc.content}</section>
+            <strong id="ocr-proposed">{translate("documentDetail.ocrProposed")}</strong>
+            <section class="extracted" dir="auto" aria-labelledby="ocr-proposed" tabindex="0">{review.content}</section>
+            <p class="sub" role="status">{doc.processing ? translate("documentDetail.ocrProcessing") : translate("documentDetail.ocrReprocess")}</p>
+            <div class="review-actions">
+              <button class="btn primary sm" disabled={reviewBusy || doc.processing} onclick={() => handleReview(true)}>{translate("documentDetail.ocrAccept")}</button>
+              <button class="btn sm" disabled={reviewBusy} onclick={() => handleReview(false)}>{translate("documentDetail.ocrKeep")}</button>
+              <button class="btn sm" disabled={reviewBusy} onclick={() => (review = null)}>{translate("common.close")}</button>
+            </div>
+          {:else}
+            <button class="btn sm" disabled={reviewBusy || loadingText} onclick={() => withFullText(() => handleReview())}>
+              {reviewBusy || loadingText ? translate("common.loading") : translate("documentDetail.ocrCompare")}
+            </button>
+          {/if}
+          {#if reviewError}<p class="err" role="alert">{reviewError}</p>{/if}
+        </section>
+      {/if}
       <div class="card">
         {#if trashed}
           <h2 dir="auto" style="font-size:1.15rem;overflow-wrap:anywhere">{doc.title || translate("documentDetail.documentValue", { "id": doc.id })}</h2>
@@ -1890,9 +1977,7 @@
           </dd>
           {#if doc.archive_blob}
             <dt>{translate("documentDetail.archive")}</dt>
-            <dd title={doc.content ? translate("documentDetail.fullTextSearchableOcrExtractionPopulatedDocumentsContent") : translate("documentDetail.pdfWrapperOnlyNoOcrLayerInstallTesseract")}>
-              {doc.content ? translate("documentDetail.searchablePdf") : translate("documentDetail.pdfPreviewNoOcr")} · {fmtBytes(doc.archive_size)}
-            </dd>
+            <dd>{translate("documentDetail.pdfPreview")} · {fmtBytes(doc.archive_size)}</dd>
           {/if}
           <dt>{translate("documentDetail.tags")}</dt>
           <dd class="document-tags">
@@ -2593,7 +2678,7 @@
 {/if}
 
 {#if rescanOpen && doc && canRescan && !doc.processing}
-  <RescanDialog count={1} {notify} onConfirm={rescanDocument} onClose={() => (rescanOpen = false)} />
+  <Lazy load={loadRescan} props={{ documents: [doc], notify, onConfirm: rescanDocument, onClose: () => (rescanOpen = false) }} />
 {/if}
 
 {#if documentLinkOpen && doc && !trashed}
@@ -2770,6 +2855,9 @@
   }
   .detail-sidebar { display:flex; flex-direction:column; gap:14px; }
   .detail-sidebar > .card { flex:none; }
+  .ocr-review { display:grid; grid-template-columns:minmax(0, 1fr); gap:10px; }
+  .ocr-review > button { justify-self:start; }
+  .review-actions { display:flex; flex-wrap:wrap; gap:8px; }
   @media (min-width: 1001px) {
     .document-view { display:flex; flex-direction:column; height:100%; min-height:0; }
     .document-view > .toolbar, .document-view > .trash-notice { flex:none; }

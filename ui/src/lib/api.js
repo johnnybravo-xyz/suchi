@@ -25,6 +25,8 @@ export function login(email, password, twoFactorCode = '') {
 
 export const listDocumentFolders = (signal) => api.get('/api/documents/folders', { signal })
 export const patchDocument = (id, body) => api.patch(`/api/documents/${id}`, body)
+export const getOcrReview = (id, signal) => api.get(`/api/documents/${id}/ocr-review`, { signal })
+export const resolveOcrReview = (documentID, id, accept) => api.post(`/api/documents/${documentID}/ocr-review`, { id, accept })
 export const deleteDocument = (id) => api.del(`/api/documents/${id}`)
 export const restoreDocument = (id) => api.post(`/api/documents/${id}/restore`)
 export const documentVersions = (id, params, signal) => api.get(`/api/documents/${id}/versions/${qs(params)}`, { signal })
@@ -88,7 +90,7 @@ export const listTrash = (params, signal) => api.get(`/api/trash/${qs(params)}`,
 export const permanentlyDeleteDocument = (id) => api.del(`/api/trash/${id}`)
 export const emptyTrash = () => api.del('/api/trash/')
 
-export const rescanLanguages = (signal) => api.get('/api/documents/rescan-languages', { signal })
+export const rescanLanguages = (ids, signal) => api.get(`/api/documents/rescan-languages?documents=${ids.join(',')}`, { signal })
 export const bulkEdit = (documents, method, parameters) =>
   api.post('/api/documents/bulk_edit', { documents, method, parameters })
 
@@ -235,6 +237,8 @@ export const saveResearchContextMode = (research_context_mode) =>
   api.patch('/api/admin/settings/llm', { research_context_mode })
 export const saveClassificationAutoApply = (auto_apply) =>
   api.patch('/api/admin/settings/llm', { auto_apply })
+export const saveSuggestionsEnabled = (suggestions_enabled) =>
+  api.patch('/api/admin/settings/llm', { suggestions_enabled })
 export const testLLMSettings = (b) => api.post('/api/admin/settings/llm/test', b)
 export const getPreferences = (params) => api.get(`/api/admin/settings/preferences${qs(params)}`)
 export const savePreferences = (b) => api.post('/api/admin/settings/preferences', b)

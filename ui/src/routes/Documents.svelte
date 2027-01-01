@@ -17,7 +17,7 @@
   import QuickLook from '../lib/QuickLook.svelte'
   import ConfirmDialog from '../lib/ConfirmDialog.svelte'
   import CompactDialog from '../lib/CompactDialog.svelte'
-  import RescanDialog from '../lib/RescanDialog.svelte'
+  import Lazy from '../lib/Lazy.svelte'
   import TypeaheadPicker from '../lib/TypeaheadPicker.svelte'
   import { createQueryAssistant } from '../lib/queryAssist.js'
   import { copyPendingText, copyText } from '../lib/clipboard.js'
@@ -73,15 +73,20 @@
   let loadingFacets = false
   let facetError = $state('')
   const fQuery = $derived(route.query.get('q') || '')
-  // The processing marker's list (is:processing) refreshes as documents
-  // finish; other lists ignore the signal.
+  // A rescan can finish before the stats poll ever observes it running.
+  // Refresh on an idle poll too, but only while this page has unfinished work.
   const listsProcessing = $derived(/(^|\s)is:processing(\s|$)/.test(fQuery))
   let seenFinished = processingBus.finished
+  let seenRevision = processingBus.revision
   $effect(() => {
     const finished = processingBus.finished
-    if (finished === seenFinished) return
+    const revision = processingBus.revision
+    if (revision === seenRevision) return
+    seenRevision = revision
+    untrack(() => {
+      if ((listsProcessing && finished !== seenFinished) || docs.some(d => d.processing)) void load()
+    })
     seenFinished = finished
-    untrack(() => { if (listsProcessing) void load() })
   })
   const fTag = $derived(route.query.get('tags__id__in') || '')
   const fCorr = $derived(route.query.get('correspondents__id__in') || '')
@@ -473,6 +478,7 @@
   const selectedHighSensitivity = $derived(docs.some(doc => sel.has(doc.id) && isHighSensitivity(doc.sensitivity)))
   let lastIdx = $state(-1)      // anchor for shift-range and j/k cursor
   let bulkBusy = $state(false)
+  const loadRescan = () => import('../lib/RescanDialog.svelte')
   let rescanSelection = $state.raw(null)
   let shareURL = $state('')
   let bulkShareOpen = $state(false)
@@ -586,18 +592,31 @@
     bulkBusy = true
     const ids = [...sel]
     const undoEdits = reverse?.(ids)
+    const selection = sel
     try {
       const res = await bulkEdit(ids, method, parameters)
-      const failed = (res?.results || []).filter(r => !r.ok).length
+      const failures = (res?.results || []).filter(r => !r.ok)
+      const failed = failures.length
+      if (failed && method === 'rescan_enqueue' && selection === sel) {
+        sel = new Set(failures.map(row => row.id))
+        lastIdx = -1
+      }
       const undo = !failed && undoEdits ? async () => {
         for (const edit of undoEdits) await bulkEditOrThrow(...edit)
         await load()
       } : null
-      notify?.(failed ? translate("documents.valueValueDoneValueFailed", { "label": label, "applied": res.applied, "failed": failed }) : plural("documents.bulkResultCount", res?.applied ?? ids.length, { label }), { undo })
-    } catch (ex) { notify?.(ex.message || translate("documents.valueFailed", { "label": label })) }
-    bulkBusy = false
-    clearSel()
-    load()
+      if (failed && parameters?.ocr_engine === 'vision') {
+        notify?.(translate("documents.rescanVisionRejected"))
+      } else {
+        notify?.(failed ? translate("documents.valueValueDoneValueFailed", { "label": label, "applied": res.applied, "failed": failed }) : plural("documents.bulkResultCount", res?.applied ?? ids.length, { label }), { undo })
+      }
+      if (selection === sel) clearSel()
+      if (res.applied) load()
+    } catch (ex) {
+      notify?.(ex.message || translate("documents.valueFailed", { "label": label }))
+    } finally {
+      bulkBusy = false
+    }
   }
   async function bulkEditOrThrow(ids, method, parameters) {
     const res = await bulkEdit(ids, method, parameters)
@@ -871,7 +890,7 @@
 {/if}
 
 {#if rescanSelection === sel && !bulkBusy}
-  <RescanDialog count={sel.size} {notify} onConfirm={bulkRescan} onClose={() => (rescanSelection = null)} />
+  <Lazy load={loadRescan} props={{ documents: docs.filter(doc => sel.has(doc.id)), notify, onConfirm: bulkRescan, onClose: () => (rescanSelection = null) }} />
 {/if}
 
 {#if bulkShareOpen}
@@ -1022,6 +1041,12 @@
   {/if}
 {/if}
 
+{#snippet reviewMarker(d)}
+  {#if d.ocr_review_id}
+    <span class="chip" id="review-{d.id}">{translate("documents.reviewVisionOCR")}</span>
+  {/if}
+{/snippet}
+
 {#if (loading || refreshing) && !docs.length}
   <div class="index">{#each Array(6) as _}<div class="irow"><div class="skel" style="width:60%"></div></div>{/each}</div>
 {:else if docs.length === 0 && !err}
@@ -1055,10 +1080,12 @@
                    aria-label={translate("documents.selectValue", { "id": d.title || 'document ' + d.id })} />
             <a class="grid-document-link" href={filingHref(`#/doc/${d.id}`)}
                onclick={event => followResult(event, d.id)}
-               aria-label={d.title || translate("documents.documentValue", { "id": d.id })}>
+               aria-label={d.title || translate("documents.documentValue", { "id": d.id })}
+               aria-describedby={d.ocr_review_id ? `review-${d.id}` : undefined}>
               <span class="grid-document-title">
                 {#if d.archive_serial_number != null}<span class="chip">{translate("common.asnValue", { value: String(d.archive_serial_number) })}</span>{/if}
                 <span class="title" dir="auto">{d.title || translate("documents.documentValue2", { "id": d.id })}</span>
+                {@render reviewMarker(d)}
                 <DocumentUnlockStatus state={d.encryption_state} />
               </span>
               <span class="document-meta">
@@ -1083,11 +1110,13 @@
         {@render thumbnail(d, i, false)}
         <a class="document-row-link" href={filingHref(`#/doc/${d.id}`)}
            onclick={event => followResult(event, d.id)}
-           aria-label={d.title || translate("documents.documentValue", { "id": d.id })}>
+           aria-label={d.title || translate("documents.documentValue", { "id": d.id })}
+           aria-describedby={d.ocr_review_id ? `review-${d.id}` : undefined}>
           <span class="dot {sensDot(d.sensitivity)}" class:accent={!d.sensitivity}></span>
           {#if !singleCategory}<span class="filing-code filing-code-column" title={translate("documents.valueValue2", { "jd_category_name": d.jd_category_name, "jd_area_name": d.jd_area_name })}>{d.jd_address || d.jd_category_code || ''}</span>{/if}
           {#if d.archive_serial_number != null}<span class="chip">{translate("common.asnValue", { value: String(d.archive_serial_number) })}</span>{/if}
           <span class="title grow" dir="auto">{d.title || translate("documents.documentValue2", { "id": d.id })}</span>
+          {@render reviewMarker(d)}
           <DocumentUnlockStatus state={d.encryption_state} />
           {#if d.tags?.length}
             {#each d.tags.slice(0, 3) as slug}
