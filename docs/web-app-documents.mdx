@@ -29,11 +29,19 @@ selection. This affects OCR for that run only, not the archive defaults
 or your language labels. It does not force OCR on pages with usable text.
 
 For hard-to-read photos and scans, choose [Vision OCR](/formats#manual-vision-ocr)
-if your administrator enabled it. Select only images or unlocked PDFs. A
-hosted model receives page images and may charge for each request. Confirm
-before sending. Usable native PDF text and accepted device text still take
-precedence. A successful transcription replaces **Extracted text**; a failed
-transcription leaves it unchanged. The original file never changes.
+if your administrator enabled it. Select only supported images or unlocked
+PDFs. The dialog lists documents that prevent Vision OCR from starting.
+Deselect them and try again. If any document becomes ineligible before you
+submit, none go to the model. Documents that didn't start stay selected.
+
+Local models receive page images on this server or over your local network.
+Hosted providers receive page images and may charge for each request. Confirm
+before sending. Explicit Vision rescans also work on PDFs with a text layer
+and on accepted phone OCR. If **Extracted text** already exists, compare it
+with the proposed transcription on the document and choose which to keep.
+A new proposal replaces any pending one. Empty documents receive the text
+directly. A failed transcription leaves the previous text unchanged.
+The original file never changes.
 
 Unlock password-protected documents before rescanning. While a document is
 processing, **Rescan** is disabled. Check the [document queue](/web-app-filing#document-queue)

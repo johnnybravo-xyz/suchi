@@ -11,7 +11,7 @@ section while the status badges are still loading.
 | ------------------------ | -------------------------------------------------- |
 | **People and access**    | **People**, **Metadata**                            |
 | **Document intake**      | **Watched folder**, **Email intake**                |
-| **Processing**           | **Scan processing**, **OCR**, **Classification**                |
+| **Processing**           | **AI model**, **Scan processing**, **OCR**, **Classification** |
 | **Advanced**             | **Folder layouts**, **Backups** |
 
 **Filing tree** is next to **Overview**, above the grouped sections.
@@ -82,14 +82,13 @@ administrator role; it does not find or merge a returning account.
 
 ### Additional access
 
-Admins have all capabilities except **Browse** by default. Manage individual
-choices in **People > Users > Additional access**:
+Admins have all capabilities. Manage individual member permissions in
+**People > Users > Additional access**:
 
 | Interface label             | Stored key             |
 | --------------------------- | ---------------------- |
 | **Ask your documents**      | `archive_chat`         |
 | **Manage document dates**   | `archive_intelligence` |
-| **Browse**                  | `browse_folders`       |
 | **Manage mailboxes**        | `mailboxes`            |
 | **Create share links**      | `share_links`          |
 | **Share saved views**       | `share_views`          |
@@ -131,6 +130,13 @@ manage only their own under **My account > Mailboxes**.
 
 ## Processing
 
+### AI model
+
+The [AI model](/llm-classifier) is optional. Set up the provider, model,
+credentials and permission to send text here. **Active** shows the model
+currently in use, not unsaved edits. Chat and automation questions use this
+connection. Local OCR and similar-document matching work without it.
+
 ### Scan processing
 
 **Processing > Scan processing** controls retained ASN QR handling for future PDF
@@ -146,31 +152,26 @@ and which selected packs are missing. Search by name or code and check the
 languages in the order you want OCR to use them. See [Installing OCR language
 packs](/formats#additional-ocr-languages) for server setup and rescanning.
 
-Under **Vision OCR**, choose **Use the classifier** to reuse its active API
-endpoint, model and credentials. The model must accept images. Account
-subscriptions aren't supported. If the classifier changes model or endpoint,
-review the new destination and save again before using Vision OCR.
+Under **Vision OCR**, check **Send page images** for the active AI model
+to enable [manual rescans](/formats#manual-vision-ocr). The model must
+accept images through an API connection. ChatGPT subscriptions don't
+support this option. Changing the model or endpoint clears image permission.
 
-Choose **Custom endpoint** to enter a full Chat Completions URL, model ID
-and optional API key. When changing the URL, enter a new key if required.
-For a hosted provider, approve sending full page images separately from
-text classification. Choose **Save Vision OCR**. No restart is needed.
-
-This only adds a [manual Rescan option](/formats#manual-vision-ocr). Saving
-**Off** removes the saved Vision OCR settings and its separate key, not the
-classifier. Server-configured Vision OCR is read-only.
+**Also try on new documents with no text** lets Suchi send images across
+the archive without asking each time, only on first import when local OCR
+finds nothing. Provider charges may apply. Ordinary rescans never use this
+fallback. For garbled text, choose Vision OCR manually and review the result.
 
 ### Classification
 
-**Classification** keeps its controls in separate cards. Under **Suggestions**,
+Turn off AI suggestions to keep using the model for chat, automations and
+Vision OCR without asking it to classify documents. Under **Suggestions**,
 choose **Review first** or **Apply when confident**, then use **Save application
 mode**. **Similar documents** and its review/automatic thresholds expand under
 **Adjust** and use **Save matching options**.
 
 Similar documents uses model-free matching against already-filed documents; it
-does not send text outside the archive. **Document model** opens its own setup
-dialog. **Active** shows the model currently in use, not unsaved edits. If a
-save fails, correct the settings and retry in the dialog.
+does not send text outside the archive.
 The default model/date **Model confidence** threshold is `0.70`; local
 automatic and review-suggestion thresholds default to `0.90` and `0.50`.
 Explicit rules remain independent, and changing these settings does not accept

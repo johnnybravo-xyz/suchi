@@ -4,11 +4,18 @@ Notable user-visible changes to Suchi are recorded here.
 
 ## [Unreleased]
 
+**Upgrade:** This release upgrades schema 7 to 8. Before starting it, back up
+the database, blobs, `.decrypt-key` and configuration together. To roll back,
+restore that backup with the previous binary. Do not point an older binary at
+the upgraded database.
+
 ### Added
 
 - Choose **Vision OCR** during Rescan for difficult scans and photos. It
-  stays off by default and requires separate consent for hosted models.
-  In **Processing > OCR**, reuse the classifier or configure a separate model.
+  stays off by default and requires image consent even for local models.
+  In **Processing > OCR**, allow sending page images to the shared AI model.
+  Compare proposed replacements before accepting. Optionally try Vision on
+  new imports when local OCR finds no text.
 - Pair Companion with a self-signed or private-CA HTTPS server using
   `MOBILE_PAIRING_CERT_SHA256`. Requires a Companion build that supports
   pinned pairing links.
@@ -17,8 +24,21 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Changed
 
-- Archive configuration groups **Scan processing**, **OCR** and **Classification** under **Processing**. Find **Backups** under **Advanced** and **Automations** in the main sidebar.
-
+- **Browse** beside **Index** is available to everyone. It shows only documents
+  you can already read. Remove `browse_folders` from user-management API requests.
+- **Breaking (MCP):** Use `get_recurring_view` instead of `get_view_coverage`
+  and `recurring` instead of `coverage` in MCP View parameters. `start_month`
+  defaults to January. The REST API is unchanged for recurring Views.
+- Recurring checklists open the current saved cycle by default. Comparison
+  filters preserve the selection. Links from MCP use the requested months.
+- Pinned mobile pairing links show the certificate fingerprint to verify.
+- Failed Vision transcriptions no longer retry automatically. Ineligible
+  selections stay selected, and failed settings reads no longer silently
+  start ordinary OCR. Vision OCR is unavailable in demo mode.
+- **Processing** starts with the optional **AI model**, followed by
+  **Scan processing**, **OCR** and **Classification**. Turn off AI suggestions
+  without disabling chat, automation questions or Vision OCR. Find **Backups**
+  under **Advanced** and **Automations** in the main sidebar.
 - In Views, **New recurring view** is at the top right of Recurring Documents.
   **Compare all** is below the list.
 

@@ -102,8 +102,9 @@ the shared configuration link inventory; other shared dependencies use normal
 chunking.
 The shared password-unlock indicator belongs to this group and reads the
 existing encryption state exposed by document list and detail responses.
-The QR encoder remains a separate on-demand import. My account defers archive configuration and loads
-mailbox code only for members who can manage mailboxes.
+The QR encoder and rescan dialog load only on demand. Settings warms and loads
+only the selected tab, so opening Archive configuration skips My account and
+vice versa. My account loads mailbox code only for members who can manage mailboxes.
 Keep the entry script and its static dependencies (the shell) within **40 KiB
 gzip**. The **90 KiB gzip** startup budget includes that shell, the English
 fallback catalog, the locale runtime and their static dependencies. Both

@@ -28,7 +28,7 @@ compiled into Suchi and can be enabled or reconfigured from the web interface.
 
 ## Configure in the web app
 
-Open **Settings > Archive configuration > Classification** during or after
+Open **Settings > Archive configuration > Processing > AI model** during or after
 setup and choose:
 
 - **Local model** for Ollama or another service on the trusted network
@@ -37,8 +37,9 @@ setup and choose:
 
 For Local or Hosted model, enter the **Model service URL**, model name, and
 optional API key. For Account subscription, connect the selected provider.
-Both flows configure a model, confidence threshold, and enabled state. The same
-screen controls local archive matching and its automatic/review thresholds.
+In **Processing > Classification**, turn AI suggestions on or off separately
+from chat, automation questions and Vision OCR. Local archive matching and
+its automatic/review thresholds do not depend on the model.
 **Automatically apply high-confidence suggestions** is on by default; turn it
 off for review-first behavior. **Save application mode** saves that choice
 independently. Hosted models require both HTTPS and acknowledgement that
