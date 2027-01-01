@@ -49,6 +49,22 @@ func TestStableCatalogAndBetaAdoption(t *testing.T) {
 		}
 	})
 
+	t.Run("upgrade removes only the obsolete Browse grant", func(t *testing.T) {
+		d := openAdoptionDB(t, filepath.Join(t.TempDir(), "suchi.db"))
+		if err := db.Migrate(t.Context(), d, stable[:7], log); err != nil {
+			t.Fatal(err)
+		}
+		execMigrationFixture(t, d, `INSERT INTO users(id,email,display_name,role,capabilities,created_at,updated_at) VALUES
+			(1,'a@test','a','admin','["browse_folders"]',0,0),
+			(2,'b@test','b','member','["mailboxes","browse_folders","share_views"]',0,0),
+			(3,'c@test','c','member','[]',0,0)`)
+		if err := migrations.Prepare(t.Context(), d, log); err != nil {
+			t.Fatal(err)
+		}
+		assertMigrationScalar(t, d, `SELECT count(*) FROM users WHERE id IN (1,3) AND capabilities='[]'`, 2)
+		assertMigrationScalar(t, d, `SELECT count(*) FROM users WHERE id=2 AND capabilities='["mailboxes","share_views"]'`, 1)
+	})
+
 	for sourceVersion := 1; sourceVersion < db.StableSchemaVersion; sourceVersion++ {
 		t.Run(fmt.Sprintf("stable schema %d upgrades in place", sourceVersion), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "suchi.db")

@@ -25,12 +25,12 @@ import (
 
 const (
 	// StableSchemaVersion is the current core schema version in the stable-v1 lineage.
-	StableSchemaVersion = 7
+	StableSchemaVersion = 8
 
 	stableLineage    = "stable-v1"
 	finalBetaLineage = "final-beta-schema-3"
 
-	stableFingerprint               = "507dcb075f4ba2ee7d59569b5922e9c061c12b29e6fe744fceb1e6e4098494a4"
+	stableFingerprint               = "bd0c8355fc791f3185a8b8df697f5678bfdf8b2067f4157e91517f2233ee5bea"
 	preIdentityStableFingerprint    = "5d6ac98308eb644b030092178792a46f36e6f8f5041411f020ed2dcf216f46c2"
 	betaOneFingerprint              = "68089660de648a4fcc136bcefc105edc5d29dc4de59dad482124914ea626fb2b"
 	betaTwoFingerprint              = "a341b731c93a7270e3440a18f58911df80b2289bf44cd3baeecff4a2b2b0071c"
@@ -48,6 +48,7 @@ var priorStableFingerprints = [...]string{
 	"360611dcca51a4ce23d0114e58c82b5208ce72e7575afa25e0c350be7d3100b4",
 	"8f13f6a89fc56a04e027b0cdb19156a405445b8ee6bf6a80629f32e54c1e3d04",
 	"22fd1d01a3725950eff0dd4f33317d21588c241dd2722e577506a94992fadb9b",
+	"507dcb075f4ba2ee7d59569b5922e9c061c12b29e6fe744fceb1e6e4098494a4",
 }
 
 type schemaState struct {

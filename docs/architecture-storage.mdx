@@ -207,9 +207,9 @@ automatic SQLite snapshot catalog. Backup and restore sync the inventory
 before publication. Except on Windows they also sync the top-level directories
 before renaming the private stage, then sync its parent.
 
-`ocr.vision` in `settings` stores the approved endpoint, model, consent and
-optional sealed custom key together. Classifier reuse never copies its key.
-Full backup verification checks the key and clone isolation deletes the row.
+Vision OCR stores only the approved endpoint/model fingerprint and the
+empty-import preference. It uses the active AI model's credentials.
+Clone isolation clears image consent.
 
 `recovery.go` checks the database and authenticates sealed credentials, including
 subscription tokens and API keys, before optionally stripping access in `clone.go`.
@@ -226,7 +226,7 @@ Run `go test ./core/backup` and the [recovery drill](/backup-restore#full-archiv
 ## Schema migrations
 
 The active catalog in `core/db/migrations/` starts from the immutable stable
-schema 1 baseline (v0.1.0) and reaches schema 7. v0.2.0 added namespaced type
+schema 1 baseline (v0.1.0) and reaches schema 8. v0.2.0 added namespaced type
 tags, version-family currentness and classifier-backed automation questions;
 v0.3.0 added title ownership and revision tracking; v0.4.0 added two-factor
 sign-in, source labels and no-op search-index guards. v0.5.0 added durable
@@ -236,6 +236,11 @@ added `device_folders` for folders reported by paired apps and
 `jd_systems.processing_paused` for the document queue. v0.8.0 uses the
 same schema. Deleting a pairing token removes its folders. Each filing
 system starts unpaused and retains its pause setting across restarts.
+Schema 8 removes the obsolete `browse_folders` grant from user records and
+adds `ocr_reviews` for one pending OCR result per document. The
+document's text remains authoritative until acceptance. Replacing a result
+assigns a new review ID. Changing the text or original blob, or deleting the
+document, removes its pending result.
 The one-row `schema_lineage = 'stable-v1'` identity is unchanged.
 
 Frozen pre-v0.1.0 SQL and the final account-identity rebuild live separately as
@@ -252,7 +257,7 @@ are translated at the importer boundary; no native type schema or API remains.
 
 `migrations.Prepare` delegates admission to `db.PrepareStable`, which classifies
 the database before writing. Empty databases receive all active migrations. An
-exact current schema-7 database is a no-op. Exact stable schemas 1–6 first pass
+exact current schema-8 database is a no-op. Exact stable schemas 1–7 first pass
 integrity and foreign-key checks, then apply their remaining active migrations
 and must match the current manifest. Every accepted pre-stable state must match
 its complete canonical `sqlite_schema` fingerprint and lineage, not merely a
@@ -274,7 +279,7 @@ metadata; moves the singular correspondent into the role-bearing junction; and
 preserves primary keys, revision values and dependent references. It also
 resolves watched-folder ownership to a numeric user ID, drops the empty obsolete
 `plugin_kv` table and redundant ACL index, and removes successful jobs older
-than seven days. Final integrity, foreign keys and the canonical schema-7
+than seven days. Final integrity, foreign keys and the canonical schema-8
 fingerprint must match a fresh archive; failures roll back while retaining the
 snapshot and restoring foreign-key enforcement.
 Extension objects created after `_suchi_extension_migrations` are outside the
