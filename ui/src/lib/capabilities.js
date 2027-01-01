@@ -2,7 +2,7 @@
 import { t } from './i18n.svelte.js'
 
 
-const USER_CAPABILITIES = Object.freeze([
+export const USER_CAPABILITIES = Object.freeze([
   Object.freeze({
     key: 'archive_chat',
     get label() { return t('capabilities.archiveChat.label') },
@@ -12,11 +12,6 @@ const USER_CAPABILITIES = Object.freeze([
     key: 'archive_intelligence',
     get label() { return t('capabilities.archiveIntelligence.label') },
     get description() { return t('capabilities.archiveIntelligence.description') },
-  }),
-  Object.freeze({
-    key: 'browse_folders',
-    get label() { return t('capabilities.browseFolders.label') },
-    get description() { return t('capabilities.browseFolders.description') },
   }),
   Object.freeze({
     key: 'mailboxes',
@@ -35,13 +30,6 @@ const USER_CAPABILITIES = Object.freeze([
   }),
 ])
 
-const ADMIN_OPTIONS = USER_CAPABILITIES.filter(cap => cap.key === 'browse_folders')
-
-export function capabilityOptions(role) {
-  return role === 'admin' ? ADMIN_OPTIONS : USER_CAPABILITIES
-}
-
 export function hasCapability(user, capability) {
-  return (user?.role === 'admin' && capability !== 'browse_folders') ||
-    user?.capabilities?.includes(capability) === true
+  return user?.role === 'admin' || user?.capabilities?.includes(capability) === true
 }

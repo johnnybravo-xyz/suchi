@@ -14,7 +14,7 @@
   import UserCreateForm from '../lib/UserCreateForm.svelte'
   import AdminTwoFactorResetDialog from '../lib/AdminTwoFactorResetDialog.svelte'
   import Icon from '../lib/Icon.svelte'
-  import { capabilityOptions } from '../lib/capabilities.js'
+  import { USER_CAPABILITIES } from '../lib/capabilities.js'
   import { session } from '../lib/session.svelte.js'
 
   let { notify, view = 'people', initialPeople = '', initialMetadata = '' } = $props()
@@ -94,7 +94,6 @@
     try {
       const updated = await adminPatchUser(u.id, { capabilities: newCaps })
       u.capabilities = updated.capabilities
-      if (u.id === session.user?.user_id) session.user.capabilities = updated.capabilities
       notify?.(has ? translate("peopleSettings.revokedValueFromValue", { "label": cap.label, "email": u.email }) : translate("peopleSettings.grantedValueToValue", { "label": cap.label, "email": u.email }))
     } catch (ex) { notify?.(ex.message || translate("peopleSettings.couldNotUpdateCapabilities")) }
     finally { userBusy = false }
@@ -616,20 +615,22 @@
                         onclick={() => u.disabled ? toggleDisabled(u) : (disableUser = u)}></button>
               </span>
             </div>
-            <details class="user-access">
-              <summary>{translate("peopleSettings.additionalAccess")} <span class="quiet">{translate("peopleSettings.valueGranted", { "length": (u.capabilities || []).length })}</span></summary>
-              <div class="access-options">
-                {#each capabilityOptions(u.role) as cap (cap.key)}
-                  <label class="access-option">
-                    <span><b>{cap.label}</b><small>{cap.description}</small></span>
-                    <button type="button" class="switch" role="switch"
-                            aria-checked={(u.capabilities || []).includes(cap.key)}
-                            aria-label={translate("peopleSettings.valueCapabilityForValue", { "label": cap.label, "email": u.email })} disabled={userBusy}
-                            onclick={() => toggleUserCap(u, cap)}></button>
-                  </label>
-                {/each}
-              </div>
-            </details>
+            {#if u.role === 'member'}
+              <details class="user-access">
+                <summary>{translate("peopleSettings.additionalAccess")} <span class="quiet">{translate("peopleSettings.valueGranted", { "length": (u.capabilities || []).length })}</span></summary>
+                <div class="access-options">
+                  {#each USER_CAPABILITIES as cap (cap.key)}
+                    <label class="access-option">
+                      <span><b>{cap.label}</b><small>{cap.description}</small></span>
+                      <button type="button" class="switch" role="switch"
+                              aria-checked={(u.capabilities || []).includes(cap.key)}
+                              aria-label={translate("peopleSettings.valueCapabilityForValue", { "label": cap.label, "email": u.email })} disabled={userBusy}
+                              onclick={() => toggleUserCap(u, cap)}></button>
+                    </label>
+                  {/each}
+                </div>
+              </details>
+            {/if}
           </div>
         {/each}
       </div>

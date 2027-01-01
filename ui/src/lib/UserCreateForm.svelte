@@ -2,14 +2,13 @@
 <script>
   import { t as translate } from "./i18n.svelte.js";
   import { adminCreateUser } from './api.js'
-  import { capabilityOptions } from './capabilities.js'
+  import { USER_CAPABILITIES } from './capabilities.js'
   import { systems } from './systems.svelte.js'
   import Icon from './Icon.svelte'
 
   let { notify, onCreated, onSkip } = $props()
-  let user = $state({ email: '', display_name: '', password: '', role: 'member', capabilities: [] })
-  const options = $derived(capabilityOptions(user.role))
-  const selected = $derived(user.capabilities.filter(key => options.some(cap => cap.key === key)))
+  const newUser = () => ({ email: '', display_name: '', password: '', role: 'member', capabilities: [] })
+  let user = $state(newUser())
   let busy = $state(false)
   let error = $state('')
 
@@ -25,9 +24,9 @@
     busy = true
     error = ''
     try {
-      await adminCreateUser({ ...user, capabilities: selected })
+      await adminCreateUser({ ...user, capabilities: user.role === 'admin' ? [] : user.capabilities })
       notify?.(translate("userCreateForm.createdValue", { "email": user.email }))
-      user = { email: '', display_name: '', password: '', role: 'member', capabilities: [] }
+      user = newUser()
       await onCreated?.()
     } catch (ex) { error = ex.message || translate("userCreateForm.couldNotCreateTheUser") }
     finally { busy = false }
@@ -58,17 +57,19 @@
         {#if systems.introduced}{translate("userCreateForm.theyAlsoNeedAccessToTheDocument")}{/if}
       {/if}
     </p>
-    <details class="additional-access">
-      <summary>{translate("userCreateForm.additionalAccess")} <span>{selected.length ? translate("userCreateForm.valueSelected", { "length": selected.length }) : translate("userCreateForm.optional")}</span></summary>
-      <div class="capability-options">
-        {#each options as cap (cap.key)}
-          <label class="capability-option">
-            <input type="checkbox" checked={selected.includes(cap.key)} onchange={() => toggleCapability(cap.key)} />
-            <span><b>{cap.label}</b><small>{cap.description}</small></span>
-          </label>
-        {/each}
-      </div>
-    </details>
+    {#if user.role === 'member'}
+      <details class="additional-access">
+        <summary>{translate("userCreateForm.additionalAccess")} <span>{user.capabilities.length ? translate("userCreateForm.valueSelected", { "length": user.capabilities.length }) : translate("userCreateForm.optional")}</span></summary>
+        <div class="capability-options">
+          {#each USER_CAPABILITIES as cap (cap.key)}
+            <label class="capability-option">
+              <input type="checkbox" checked={user.capabilities.includes(cap.key)} onchange={() => toggleCapability(cap.key)} />
+              <span><b>{cap.label}</b><small>{cap.description}</small></span>
+            </label>
+          {/each}
+        </div>
+      </details>
+    {/if}
     {#if error}<p class="err" role="alert">{error}</p>{/if}
     <div class="form-actions">
       {#if onSkip}<button type="button" class="btn" onclick={onSkip}>{translate("userCreateForm.justMeForNow")}</button>{/if}

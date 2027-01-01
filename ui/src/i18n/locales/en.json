@@ -512,8 +512,6 @@
   "capabilities.archiveChat.label": "Ask your documents",
   "capabilities.archiveIntelligence.description": "Extract dates, review uncertain results, and use Calendar dates in answers and search.",
   "capabilities.archiveIntelligence.label": "Manage document dates",
-  "capabilities.browseFolders.description": "Show Browse beside Index to explore the same numbered folders. This doesn’t grant access to more documents.",
-  "capabilities.browseFolders.label": "Browse",
   "capabilities.mailboxes.description": "Connect and manage their own mail intake.",
   "capabilities.mailboxes.label": "Manage mailboxes",
   "capabilities.shareLinks.description": "Share documents using revocable links.",

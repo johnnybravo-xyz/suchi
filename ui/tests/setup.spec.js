@@ -4189,6 +4189,7 @@ test('does not store hidden member grants when creating an administrator', async
   await form.getByLabel('Display name', { exact: true }).fill('New admin')
   await form.getByLabel('Password', { exact: true }).fill('safe-test-password')
   await form.locator('summary').click()
+  await expect(form.getByRole('checkbox', { name: /^Browse/ })).toHaveCount(0)
   const sharing = form.getByRole('checkbox', { name: /^Share saved views/ })
   await sharing.check()
   await expect(sharing).toBeChecked()
@@ -7603,48 +7604,6 @@ test('shows affected document titles in rescan details', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
-test('enables folder browsing without changing other member grants', async ({ page }) => {
-  await mockAPI(page, { filingTreeChosen: true })
-  let grant
-  await page.route('**/api/admin/users/2', route => {
-    grant = route.request().postDataJSON()
-    return route.fulfill({ json: grant })
-  })
-  await page.goto('/#/settings?tab=archive&section=users')
-  const account = page.locator('.user-entry').filter({ hasText: 'member@example.test' })
-  await account.locator('summary').click()
-  const folders = account.getByRole('switch', { name: 'Browse capability for member@example.test' })
-  await expect(folders).not.toBeChecked()
-  await folders.click()
-  await expect(folders).toBeChecked()
-  expect(grant.capabilities.sort()).toEqual(['browse_folders', 'mailboxes'])
-})
-
-test('Browse starts off for admins and updates immediately after a self-grant', async ({ page }) => {
-  const options = {
-    filingTreeChosen: true, capabilities: [],
-    jdCategories: [{ id: 7, code: 22, name: 'Utilities', area_code: 20, area_name: 'Money' }],
-  }
-  await mockAPI(page, options)
-  await page.route('**/api/admin/users/1', route => {
-    options.capabilities = route.request().postDataJSON().capabilities
-    return route.fulfill({ json: { capabilities: options.capabilities } })
-  })
-  await page.goto('/#/settings?tab=archive&section=users')
-  const account = page.locator('.user-entry').filter({ hasText: 'admin@example.test' })
-  await account.locator('summary').click()
-  const toggle = account.getByRole('switch', { name: 'Browse capability for admin@example.test' })
-  const shortcut = page.locator('#primary-navigation').getByText('Browse', { exact: true })
-  await expect(toggle).not.toBeChecked()
-  await expect(shortcut).toHaveCount(0)
-  await toggle.click()
-  await expect(shortcut).toHaveCount(1)
-  expect(options.capabilities).toEqual(['browse_folders'])
-  await toggle.click()
-  await expect(shortcut).toHaveCount(0)
-  expect(options.capabilities).toEqual([])
-})
-
 test('opens Browse beside Index, navigates numbered folders and returns from a document', async ({ page, isMobile }) => {
   const jdCategories = [
     { id: 6, code: 11, name: 'Identity', area_code: 10, area_name: 'Empty area' },
@@ -7654,7 +7613,7 @@ test('opens Browse beside Index, navigates numbered folders and returns from a d
     { id: 10, code: 31, name: 'Lease', area_code: 30, area_name: 'Home' },
     { id: 11, code: 49, name: 'Inbox', area_code: 40, area_name: 'System', system: true },
   ]
-  await mockAPI(page, { userRole: 'member', capabilities: ['browse_folders'], jdCategories,
+  await mockAPI(page, { userRole: 'member', capabilities: [], jdCategories,
     documents: [{ id: 42, title: 'Electricity bill', mime_type: 'application/pdf', original_size: 2048,
       added_at: Date.UTC(2026, 10, 30, 12) / 1000, created_at: 1780000000 }] })
   let reads = 0
@@ -7716,9 +7675,9 @@ test('opens Browse beside Index, navigates numbered folders and returns from a d
   await expect(money).toBeVisible()
 })
 
-test('Browse sorts and filters across pages of the active category for a granted admin', async ({ page }) => {
+test('Browse sorts and filters across pages of the active category for an admin', async ({ page }) => {
   await mockAPI(page, {
-    filingTreeChosen: true, capabilities: ['browse_folders'],
+    filingTreeChosen: true, capabilities: [],
     systems: { introduced: true, default_system_code: 'S01', results: filingCabinets },
     jdCategories: [{ id: 7, code: 22, name: 'Utilities', area_code: 20, area_name: 'Money' }],
     documentsCount: 51, documents: [{ id: 42, title: 'Electricity bill' }],
@@ -7747,7 +7706,7 @@ test('Browse sorts and filters across pages of the active category for a granted
 
 test('Browse keeps an empty Index shortcut navigable without listing unrelated documents', async ({ page }) => {
   await mockAPI(page, {
-    capabilities: ['browse_folders'],
+    capabilities: [],
     jdCategories: [{ id: 7, code: 22, name: 'Utilities', area_code: 20, area_name: 'Money' }],
   })
   await page.route('**/api/documents/folders*', route => route.fulfill({ json: {} }))
@@ -7758,18 +7717,6 @@ test('Browse keeps an empty Index shortcut navigable without listing unrelated d
   await expect(page).toHaveURL(/#\/folders\?area=20$/)
   await expect(main.getByText('No documents in this folder.')).toBeVisible()
 })
-
-for (const userRole of ['member', 'admin']) {
-  test(`keeps Browse unavailable to a ${userRole} without a grant`, async ({ page }) => {
-    const apiRequests = []
-    await mockAPI(page, { userRole, capabilities: [], apiRequests,
-      jdCategories: [{ id: 7, code: 22, name: 'Utilities', area_code: 20, area_name: 'Money' }] })
-    await page.goto('/#/folders?category=7')
-    await expect(page).toHaveURL(/#\/dashboard$/)
-    await expect(page.getByRole('link', { name: 'Browse', includeHidden: true })).toHaveCount(0)
-    expect(apiRequests.some(r => r.path === '/api/documents/folders')).toBe(false)
-  })
-}
 
 test('persists user and automation switches', async ({ page }) => {
   await mockAPI(page, {

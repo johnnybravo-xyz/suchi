@@ -190,12 +190,11 @@ starter-pattern state, and progressive builder sections used by Views and
 Automations. They own layout and responsive behavior only; each route retains
 its API calls, draft semantics, validation, permissions, and navigation.
 
-`UserCreateForm.svelte` and `PeopleSettings.svelte` share role-specific
-capability choices. Only Browse can be explicitly granted to an admin.
+`UserCreateForm.svelte` and `PeopleSettings.svelte` show capability choices
+only for members. Admins have all capabilities implicitly.
 People omits local user creation and factor reset when `email_change_mode`
 is `oidc`. Group reads update only the still-open membership panel.
-A self-grant updates the session's capabilities from the saved user without
-resetting the filing system or leaving People. Self-disable checks use
+Self-disable checks use
 `session.user.user_id`; the API owns self-disable, last-admin and capability
 normalization safeguards. Verify shared configuration with:
 `cd ui && bun run e2e --grep 'archive setup|filing-tree|refreshes intake owners|failed configuration reads'`.

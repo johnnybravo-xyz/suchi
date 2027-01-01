@@ -68,7 +68,6 @@
   const initials = $derived((session.user?.display_name || session.user?.email || '?')
     .split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?')
   const canShareViews = $derived(hasCapability(session.user, 'share_views'))
-  const canBrowse = $derived(hasCapability(session.user, 'browse_folders'))
   const demoVisitor = $derived(session.user?.kind === 'demo-anon' || session.user?.kind === 'demo-scratch')
   const canUseArchiveChat = $derived(hasCapability(session.user, 'archive_chat') && !demoVisitor)
   const canReviewIntelligence = $derived(hasCapability(session.user, 'archive_intelligence') && !demoVisitor)
@@ -559,7 +558,7 @@
     return () => { controller.abort(); opening = null }
   })
   const jdCategories = $derived(jdTree.flatMap((area) => area.categories))
-  const browsing = $derived(page === 'folders' && canBrowse)
+  const browsing = $derived(page === 'folders')
   const browseCategory = $derived(browsing ? route.query.get('category') : null)
   const browseArea = $derived(browsing && (browseCategory
     ? filingTree.find(area => area.categories.some(c => String(c.id) === browseCategory))?.lo
@@ -585,7 +584,7 @@
   ])
   const PAGES = $derived([
     ...nav.map(n => ({ href: n.hash, label: n.label, ico: n.ico })),
-    ...(canBrowse ? [{ href: '#/folders', ico: 'folder', label: translate("app.folders") }] : []),
+    { href: '#/folders', ico: 'folder', label: translate("app.folders") },
     { href: '#/search',   label: translate("app.searchResults"), ico: 'search' },
     { href: '#/settings', label: translate("app.settings"), ico: 'settings' },
   ])
@@ -606,7 +605,6 @@
       go('#/settings')
     }
     if (page === 'calendar' && !canViewCalendar) go('#/dashboard')
-    if (page === 'folders' && !canBrowse) go('#/dashboard')
   })
   const COMMANDS = $derived([
     { label: translate("app.uploadDocuments"),       ico: 'upload', run: openUpload },
@@ -696,11 +694,9 @@
       {#if hasFilingIndex}
         <div class="side-head index-head">
           <span>{translate("app.index")}</span>
-          {#if canBrowse}
-            <a href={filingHref('#/folders')} title={translate("folders.browseIndex")} onclick={() => (mobileNavOpen = false)}>
-              <Icon name="folder" size={16} />{translate("app.folders")}
-            </a>
-          {/if}
+          <a href={filingHref('#/folders')} title={translate("folders.browseIndex")} onclick={() => (mobileNavOpen = false)}>
+            <Icon name="folder" size={16} />{translate("app.folders")}
+          </a>
         </div>
         <nav class="jd-tree">
           {#each filingTree as area (area.lo)}
@@ -846,7 +842,7 @@
             <Lazy load={lazyRoutes.account} props={{ notify: scopedNotify, accountNotify: notify, profileOnly: true }} />
           {/if}
         {:else if page === 'dashboard'}<Lazy load={lazyRoutes.dashboard} props={{ st, statsError, inboxCategory, taxonomyLoaded, taxonomyError, recent: recentDocs, recentError, onRetryRecent: loadRecentDocuments, setupNeeded, setupError, onRetrySetup: refreshSetupState, canViewDates: canViewCalendar }} />
-        {:else if page === 'folders' && canBrowse}
+        {:else if browsing}
           <Lazy load={lazyRoutes.folders} props={{ jdTree: filingTree, taxonomyLoaded, taxonomyError, loadTaxonomy, openResult }} />
         {:else if page === 'documents' || page === 'inbox'}
           {#key page}

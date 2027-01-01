@@ -213,9 +213,7 @@
     </section>
   {/if}
 
-{#if hasCapability(session.user, 'browse_folders')}
-  <a class="btn browse" href={filingHref('#/folders')}><FolderIcon size={21} />{translate("app.folders")}<Icon name="chev" size={14} /></a>
-{/if}
+<a class="btn browse" href={filingHref('#/folders')}><FolderIcon size={21} />{translate("app.folders")}<Icon name="chev" size={14} /></a>
 
 <div class="metrics">
   <a class="metric card" href={filingHref("#/documents")}>
