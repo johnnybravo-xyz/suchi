@@ -29,8 +29,8 @@
   const title = $derived(ids ? t('views.compareSelected', { count: selected.length }) : t('views.compareAll'))
   const requestedStart = Number(query.get('start_month'))
   const start = $derived.by(() => {
-    if (!comparing && !fromGrid) return cycleStart(period)
     if (Number.isInteger(requestedStart) && requestedStart >= 1 && requestedStart <= 12) return requestedStart
+    if (!comparing && !fromGrid) return cycleStart(period)
     const common = cycleStart(selected[0]?.filters.coverage)
     return selected.every(v => cycleStart(v.filters.coverage) === common) ? common : 1
   })
@@ -44,7 +44,6 @@
   function initialYear() {
     const requested = Number(query.get('year'))
     if (Number.isInteger(requested) && requested >= first && requested <= last) return requested
-    if (!comparing) return period ? first : today
     // The current year can fall between two disjoint saved ranges.
     let nearest
     for (const range of ranges) {
@@ -61,7 +60,7 @@
   let onlyGaps = $state(query.has('gaps'))
   let initialMonth = $state(Number(query.get('month')))
   const validYear = $derived(Number.isInteger(year) && year >= first && year <= last)
-  const settings = $derived(`&year=${year}&basis=${basis}&start_month=${start}${ids ? `&ids=${selected.map(v => v.id).join(',')}` : ''}${onlyGaps ? '&gaps=1' : ''}`)
+  const settings = $derived(`&year=${year}&basis=${basis}${query.has('start_month') ? `&start_month=${start}` : ''}${ids ? `&ids=${selected.map(v => v.id).join(',')}` : ''}${onlyGaps ? '&gaps=1' : ''}`)
   const inYear = $derived(ranges.filter(r => year >= r.first && year <= r.last))
 
   function applySelection(event) {
@@ -69,7 +68,6 @@
     const params = new URLSearchParams(`recurring=all${settings}`)
     if (choices.length === recurring.length) params.delete('ids')
     else params.set('ids', choices.join(','))
-    if (!query.has('start_month')) params.delete('start_month')
     choosing = false
     go(`#/views?${params}`, { replace: true })
   }
@@ -252,7 +250,7 @@
   @container (max-width: 860px) { .months { display: none; } }
   @container (max-width: 600px) {
     .controls { width: 100%; gap: 8px; }
-    label span { display: none; }
+    .controls label { flex: 1 1 10rem; flex-direction: column; align-items: stretch; gap: 4px; }
     label select.input { width: 100%; }
   }
   @media (max-width: 600px) {

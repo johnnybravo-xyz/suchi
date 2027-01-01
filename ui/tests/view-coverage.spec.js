@@ -171,6 +171,36 @@ test('a shared recurring view on a later page opens from its checklist link', as
   await expect(page.getByRole('button', { name: /Edit/ })).toHaveCount(0)
 })
 
+test('a checklist defaults to the current saved cycle but honors an explicit January link', async ({ page }) => {
+  await archive(page)
+  const results = [{ id: 7, name: 'Statements', filter_json: '{"coverage":{"from":"2021-04","to":"2027-03","basis":"service"}}' }]
+  await page.route('**/api/saved_views/?*', route => route.fulfill({ json: { results } }))
+  await page.goto('/#/views?recurring=7')
+  await expect(page.getByText('Apr 2025 – Mar 2026', { exact: true })).toBeVisible()
+  await page.goto('/#/views?recurring=7&basis=service&year=2025&start_month=1&month=3')
+  await expect(page.getByRole('button', { name: 'March 2025 1 document' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'March statement' })).toBeVisible()
+})
+
+test('mobile comparison keeps labels and pending choices when filtering existing counts', async ({ page }) => {
+  const requests = await archive(page)
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto('/#/views?recurring=all')
+  await expect(page.getByText('Year starts in', { exact: true })).toBeVisible()
+  await expect(page.getByText('Date basis', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Rent · January/ })).toBeVisible()
+  await page.getByText('Choose views').click()
+  const bills = page.getByRole('checkbox', { name: 'Bills' })
+  await bills.uncheck()
+  requests.length = 0
+  await page.getByLabel('Only views with gaps').check()
+  await expect(page.getByRole('link', { name: /Rent · January/ })).toHaveCount(0)
+  await expect(bills).toBeVisible()
+  await expect(bills).not.toBeChecked()
+  await expect(page).not.toHaveURL(/start_month=/)
+  expect(requests).toEqual([])
+})
+
 test('recurring comparison bookmarks selected views and drills into the following March', async ({ page }) => {
   const requests = await archive(page)
   await page.goto('/#/views?recurring=all')
