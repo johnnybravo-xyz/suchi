@@ -74,8 +74,7 @@
     recent = session.user ? recentDocuments(session.user.user_id, systems.code).slice(0, DOCUMENT_LIMIT) : []
     if (session.user?.role === 'admin' && !settings.length) {
       import('./configuration.js').then(({ ARCHIVE_SETTINGS_ITEMS }) => {
-        // Automations already has a direct link in the main navigation.
-        settings = ARCHIVE_SETTINGS_ITEMS.filter(item => item.name !== 'automations')
+        settings = ARCHIVE_SETTINGS_ITEMS
       }).catch(() => {})
     }
   }

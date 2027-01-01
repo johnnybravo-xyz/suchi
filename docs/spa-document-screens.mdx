@@ -144,8 +144,11 @@ selected primary sender or clears sender roles with ID `0`, preserves other role
 relations in local state, and rejects late responses through the same generation
 guard.
 Documents and Detail share `RescanDialog.svelte`. On **Rescan** it checks
-the language choices before opening. With fewer than two it submits the
-archive defaults immediately. Changing the selection or leaving the document
+language choices and Vision OCR availability before opening. With fewer than
+two languages and no Vision option it submits archive defaults immediately.
+Vision excludes language overrides and requires confirmation for hosted
+images. It submits the discovered `target` as `vision_target` so a stale
+dialog cannot send pages to a different endpoint. Changing the selection or leaving the document
 cancels a pending lookup. Only an explicit override adds `parameters.ocr_languages`.
 
 The detail-toolbar **Rescan** action sends one guarded `bulk_edit

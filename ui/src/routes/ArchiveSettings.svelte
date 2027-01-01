@@ -4,7 +4,7 @@
   import { formatNumber, plural } from '../lib/format.js'
   import { scopedHash as filingHref, systems } from '../lib/systems.svelte.js'
   import { adminListUsers, getIngestSettings, getLLMSettings,
-           getPreferences, getScanSettings, listEmailAccounts, listAutomations, listRenderedLayouts } from '../lib/api.js'
+           getPreferences, getScanSettings, listEmailAccounts, listRenderedLayouts } from '../lib/api.js'
   import { ARCHIVE_SETTINGS_GROUPS, ARCHIVE_SETTINGS_ITEMS, FILING_TREE_SETTINGS_ITEM } from '../lib/configuration.js'
   import Icon from '../lib/Icon.svelte'
   import SystemSettings from '../lib/SystemSettings.svelte'
@@ -78,8 +78,6 @@
     show('llm', getLLMSettings(), value =>
       status(translate(value.active ? "archiveSettings.modelActive" : value.archive_enabled ? "archiveSettings.localMatching" : "archiveSettings.manual"),
         value.active ? value.model || translate("archiveSettings.configuredModel") : translate("archiveSettings.noExternalModel"), value.active || value.archive_enabled ? 'ok' : ''))
-    show('automations', listAutomations({ counts: 1 }), ({ enabled_count: active }) =>
-      status(translate("archiveSettings.valueActive2", { active: formatNumber(active) }), translate("archiveSettings.filingAndMetadataRules")))
     show('scan-processing', getScanSettings(), value => {
       const mode = value.scan_asn_mode || 'off'
       const modeLabel = mode === 'split' ? 'archiveSettings.splitByAsn' : mode === 'assign' ? 'archiveSettings.assignAsn' : 'archiveSettings.asnOff'
@@ -87,12 +85,14 @@
         prefix: value.scan_asn_prefix || 'ASN', dpi: formatNumber(value.scan_split_dpi ?? 150),
       }), mode === 'off' ? '' : 'ok')
     })
-    show('preferences', getPreferences(), value => {
-      const languages = value.ocr_languages?.join(', ') || translate("archiveSettings.noOCRLanguages")
+    const preferences = getPreferences()
+    show('ocr', preferences, value => status(value.ocr_languages?.join(', ') || translate("archiveSettings.noOCRLanguages"),
+      value.ocr_engines?.join(', ')))
+    show('backups', preferences, value => {
       const interval = Number(value.backup_interval_hours || 0)
       const backups = interval ? plural("archiveSettings.backupEveryHours", interval) : translate("archiveSettings.noScheduledBackups")
       return status(translate(interval ? "archiveSettings.scheduled" : "archiveSettings.backupsOff"),
-        translate("archiveSettings.valueValue2", { languages, backups }), interval ? 'ok' : 'warn')
+        backups, interval ? 'ok' : 'warn')
     })
     return () => { live = false }
   })
@@ -190,18 +190,11 @@
           <p class="mail-description">{translate("configurationSection.pointSuchiAtOneOrMoreMailboxes")}</p>
           <Lazy load={loadMail} props={{ notify }} />
         </div>
-      {:else if current === 'automations'}
-        <div class="card handoff-card">
-          <span class="handoff-icon"><Icon name="zap" size={20} /></span>
-          <span class="handoff-copy">
-            <h3>{translate("archiveSettings.buildAndManageFilingRules")}</h3>
-            <p>{translate("archiveSettings.automationsHaveADedicatedWorkspaceForOrdering")}</p>
-          </span>
-          <a role="button" class="btn primary handoff-action" href={filingHref("#/automations")}>{translate("archiveSettings.openAutomations")} <Icon name="chev" size={13} /></a>
-        </div>
       {:else}
         <div class="card section-card">
-          <Lazy load={loadConfiguration} props={{ section: current, notify }} />
+          {#key current}
+            <Lazy load={loadConfiguration} props={{ section: current, notify }} />
+          {/key}
         </div>
       {/if}
     {/if}
@@ -249,11 +242,6 @@
   .section-intro > span { color: var(--muted); font-size: .72rem; text-align: right; }
   .section-card { min-height: 360px; }
   .mail-description { color: var(--muted); font-size: .92rem; margin: 6px 0 16px; max-width: 46em; }
-  .handoff-card { display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:14px;align-items:center;min-height:112px }
-  .handoff-icon { display:grid;place-items:center;width:42px;height:42px;border-radius:10px;background:var(--tint);color:var(--accent) }
-  .handoff-copy h3 { margin:0;font-size:.92rem }
-  .handoff-copy p { margin:4px 0 0;color:var(--muted);font-size:.78rem;line-height:1.45 }
-  .handoff-action { white-space:nowrap;text-decoration:none }
   @media (max-width: 900px) {
     .archive-settings { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
     .archive-sidebar { border-right: 0; border-bottom: 1px solid var(--line); border-radius: var(--r) var(--r) 0 0; }
@@ -271,7 +259,5 @@
     .configuration-row > :global(svg) { grid-area: 1 / 3; }
     .section-intro { align-items: flex-start; flex-direction: column; }
     .section-intro > span { text-align: left; }
-    .handoff-card { grid-template-columns:42px minmax(0,1fr) }
-    .handoff-action { grid-column:1 / -1;justify-content:center }
   }
 </style>

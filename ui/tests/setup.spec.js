@@ -1008,6 +1008,9 @@ async function mockAPI(page, options = {}) {
         result: { title: 'Connection test', confidence: 0.91, elapsed_ms: 12, tags: [] },
       }
     }
+    else if (path === '/api/admin/settings/vision-ocr') body = {
+      mode: 'off', endpoint_url: '', model: '', has_key: false, egress_ack: false, managed: false, active: false,
+    }
     else if (path === '/api/admin/settings/preferences') body = {
       backup_interval_hours: 24,
       ocr_languages: ['eng'],
@@ -1449,17 +1452,17 @@ test('opens Archive configuration after choosing a filing tree', async ({ page }
   await expect(configuration.getByRole('link', { name: /Classification/ }).last()).toBeVisible()
   await expect(configuration.getByRole('link', { name: /Folder layouts/ }).last()).toBeVisible()
   await expect(configuration.getByRole('link', { name: /Scan processing/ }).last()).toBeVisible()
-  await expect(configuration.getByRole('link', { name: /OCR and backups/ }).last()).toBeVisible()
+  await expect(configuration.getByRole('link', { name: /OCR/ }).last()).toBeVisible()
   const overview = configuration.getByLabel('Configuration content', { exact: true })
   await expect(overview.getByRole('link', { name: /People/ })).toContainText('2 users')
-  await expect(overview.getByRole('link', { name: /Automations/ })).toContainText('2 active')
+  await expect(configuration.getByRole('link', { name: /Automations/ })).toHaveCount(0)
+  const processing = configuration.locator('.archive-rail .rail-group').filter({ hasText: 'Processing' })
+  await expect(processing.getByRole('link')).toHaveText(['Scan processing', 'OCR', 'Classification'])
   const intake = overview.getByRole('link', { name: /Email intake/ })
   await expect(intake).toContainText('2 connected mailboxes')
   await expect(intake).toContainText('1 active')
   const advanced = configuration.locator('.archive-rail .rail-group').filter({ hasText: 'Advanced' })
-  await expect(advanced.getByRole('link').nth(0)).toHaveText('Folder layouts')
-  await expect(advanced.getByRole('link').nth(1)).toHaveText('Scan processing')
-  await expect(advanced.getByRole('link').nth(2)).toHaveText('OCR and backups')
+  await expect(advanced.getByRole('link')).toHaveText(['Folder layouts', 'Backups'])
 })
 
 test('Archive configuration keeps other counts visible when a badge fails', async ({ page }) => {
@@ -1467,7 +1470,7 @@ test('Archive configuration keeps other counts visible when a badge fails', asyn
   await page.goto('/#/settings?tab=archive')
   const overview = page.getByLabel('Configuration content', { exact: true })
   await expect(overview.getByRole('link', { name: /Email intake/ })).toContainText('Unavailable')
-  await expect(overview.getByRole('link', { name: /Automations/ })).toContainText('0 active')
+  await expect(overview.getByRole('link', { name: /OCR/ })).toContainText('eng')
 })
 
 async function mockOCRSettings(page, preferences) {
@@ -1495,7 +1498,7 @@ test('OCR settings inspect only on opening, search local and missing packs and s
   })
   await page.goto('/#/settings?tab=archive')
   await expect.poll(() => reads).toEqual([null])
-  await page.getByRole('link', { name: /OCR and backups/ }).last().click()
+  await page.getByRole('link', { name: /OCR/ }).last().click()
   const search = page.getByRole('searchbox', { name: 'OCR languages' })
   await expect(page.getByRole('checkbox', { name: /English.*eng.*Active locally/ })).toBeChecked()
   await expect(page.getByText('Missing locally: hin', { exact: true })).toBeVisible()
@@ -1517,17 +1520,75 @@ test('OCR settings inspect only on opening, search local and missing packs and s
   await expect(page.getByRole('checkbox', { name: /German.*Active locally/ })).toBeChecked()
 })
 
+test('Vision OCR binds image consent to the displayed endpoint and keeps keys separate', async ({ page }) => {
+  await mockAPI(page, { filingTreeChosen: true })
+  const classifier = { endpoint_url: 'https://classify.example/v1/chat/completions', model: 'reader' }
+  const custom = { endpoint_url: 'https://custom.example/v1/chat/completions', model: 'vision' }
+  let settings = { mode: 'custom', ...custom, has_key: true, active: true, egress_ack: true, managed: false, classifier }
+  const writes = []
+  await page.route('**/api/admin/settings/vision-ocr', route => {
+    if (route.request().method() === 'PATCH') {
+      const changes = route.request().postDataJSON()
+      writes.push(changes)
+      settings = { ...settings, ...changes, has_key: changes.mode === 'custom' }
+    }
+    return route.fulfill({ json: settings })
+  })
+  await page.goto('/#/settings?tab=archive&section=ocr')
+  const panel = page.getByRole('region', { name: 'Vision OCR' })
+  const consent = panel.getByRole('checkbox', { name: /full page images/ })
+  const save = panel.getByRole('button', { name: 'Save Vision OCR' })
+  await expect(consent).toBeChecked()
+  await panel.getByLabel('Model').fill('reader-2')
+  await save.click()
+  await expect.poll(() => writes[0]).toEqual({ mode: 'custom', ...custom, model: 'reader-2', egress_ack: true })
+  const key = panel.getByLabel('API key (optional)')
+  await key.fill('temporary-key')
+  await panel.getByLabel('Chat completions URL').fill('https://other.example/v1/chat/completions')
+  await expect(key).toHaveValue('')
+  await expect(consent).not.toBeChecked()
+  await expect(save).toBeDisabled()
+  await consent.check()
+  await expect(save).toBeEnabled()
+  await panel.getByRole('combobox').selectOption('classifier')
+  await expect(panel).toContainText(classifier.endpoint_url)
+  await expect(consent).not.toBeChecked()
+  await consent.check()
+  await save.click()
+  await expect.poll(() => writes[1]).toEqual({ mode: 'classifier', ...classifier, egress_ack: true })
+  await panel.getByRole('combobox').selectOption('off')
+  await save.click()
+  await expect.poll(() => writes[2]).toEqual({ mode: 'off' })
+})
+
+test('Vision OCR disables unavailable classifier reuse and respects server management', async ({ page }) => {
+  await mockAPI(page, { filingTreeChosen: true })
+  await page.goto('/#/settings?tab=archive&section=ocr')
+  const panel = page.getByRole('region', { name: 'Vision OCR' })
+  await expect(panel.getByRole('option', { name: 'Use the classifier' })).toBeDisabled()
+  await page.route('**/api/admin/settings/vision-ocr', route => route.fulfill({ json: {
+    mode: 'custom', endpoint_url: 'http://localhost/v1/chat/completions', model: 'local-reader',
+    managed: true, active: true, has_key: false, egress_ack: false,
+  } }))
+  await page.reload()
+  await expect(panel).toContainText('local-reader')
+  await expect(panel.getByRole('button')).toHaveCount(0)
+  await expect(panel.getByRole('combobox')).toHaveCount(0)
+})
+
 test('OCR settings preserve pinned languages when saving backups', async ({ page }) => {
   const { writes } = await mockOCRSettings(page, {
     backup_interval_hours: 12, ocr_engines: ['auto'], ocr_languages: ['chi_tra'],
     managed: { ocr_languages: true, backup_interval_hours: false },
   })
-  await page.goto('/#/settings?tab=archive&section=preferences')
+  await page.goto('/#/settings?tab=archive&section=ocr')
   await expect(page.getByText('OCR languages are set by server configuration.')).toBeVisible()
   await expect(page.getByRole('checkbox', { name: /chi_tra/ })).toBeDisabled()
   await expect(page.getByText(/Could not check the Tesseract packs/)).toBeVisible()
   await expect(page.getByText(/Missing locally:/)).toHaveCount(0)
   await expect(page.getByText('Add a custom OCR code')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Backups', exact: true }).click()
+  await expect(page.getByRole('searchbox', { name: 'OCR languages' })).toHaveCount(0)
   const hours = page.getByRole('spinbutton', { name: /Database snapshot interval/ })
   const save = page.getByRole('button', { name: 'Save preferences' })
   await hours.fill('')
@@ -1542,10 +1603,10 @@ test('OCR settings keep HTTP-only codes and allow safe custom identifiers withou
     backup_interval_hours: 24, ocr_engines: ['http'], ocr_languages: ['en_US'],
     managed: { ocr_languages: false, backup_interval_hours: true },
   })
-  await page.goto('/#/settings?tab=archive&section=preferences')
+  await page.goto('/#/settings?tab=archive&section=ocr')
   await expect(page.getByText(/HTTP OCR receives all selected codes/)).toBeVisible()
   await expect(page.getByText(/Not installed|Missing locally|Could not check the Tesseract packs/)).toHaveCount(0)
-  await expect(page.getByRole('spinbutton', { name: /Database snapshot interval/ })).toBeDisabled()
+
   const legacy = page.getByRole('checkbox', { name: /en_US/ })
   const save = page.getByRole('button', { name: 'Save preferences' })
   await legacy.uncheck()
@@ -1564,9 +1625,11 @@ test('OCR settings keep HTTP-only codes and allow safe custom identifiers withou
   expect(await content.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   await save.click()
   await expect.poll(() => writes).toEqual([{ ocr_languages: ['en_US', code] }])
+  await page.getByRole('link', { name: 'Backups', exact: true }).click()
+  await expect(page.getByRole('spinbutton', { name: /Database snapshot interval/ })).toBeDisabled()
 })
 
-test('updates scan processing from Advanced configuration', async ({ page }) => {
+test('updates scan processing from Processing configuration', async ({ page }) => {
   const requests = []
   await mockAPI(page, {
     filingTreeChosen: true,
@@ -1664,10 +1727,10 @@ test('keeps archive layout and version footer fixed while scrolling', async ({ p
     display_name: `Layout user ${index + 1}`, role: 'member', capabilities: [],
   }))
   await page.route('**/api/admin/users', route => route.fulfill({ json: { results: users } }))
-  await page.goto('/#/settings?tab=archive&section=automations')
+  await page.goto('/#/settings?tab=archive&section=backups')
   const frame = page.getByRole('region', { name: 'Archive configuration' })
   const pane = frame.locator('.archive-content')
-  await expect(frame.getByRole('button', { name: 'Open automations', exact: true })).toBeVisible()
+  await expect(frame.getByRole('spinbutton', { name: /Database snapshot interval/ })).toBeVisible()
   await expect(page.getByRole('contentinfo', { name: 'Suchi build' })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
 
@@ -1745,15 +1808,6 @@ test('separates completed archive administration from account settings', async (
   await expect(configuration.getByRole('link', { name: 'Metadata', exact: true }).last()).toHaveAttribute('href', '#/settings?tab=archive&section=metadata')
   await configuration.getByLabel('Configuration content', { exact: true }).getByRole('link', { name: 'Overview', exact: true }).click()
   await expect(page).toHaveURL(/#\/settings\?tab=archive$/)
-  const automations = configuration.getByRole('link', { name: /Automations/ }).last()
-  await expect(automations).toHaveAttribute('href', '#/settings?tab=archive&section=automations')
-  await automations.click()
-  await expect(page).toHaveURL(/#\/settings\?tab=archive&section=automations$/)
-  const openAutomations = configuration.getByRole('button', { name: 'Open automations' })
-  await expect(openAutomations).toHaveAttribute('href', '#/automations')
-  await openAutomations.click()
-  await expect(page).toHaveURL(/#\/automations$/)
-  await page.goto('/#/settings?tab=archive')
   const classification = configuration.getByRole('link', { name: /Classification/ }).last()
   await expect(classification).toHaveAttribute('href', '#/settings?tab=archive&section=llm')
   await classification.click()

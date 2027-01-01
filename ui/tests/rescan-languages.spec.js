@@ -74,6 +74,78 @@ for (const available of [[], ['eng']]) {
   })
 }
 
+test('bulk hosted vision rescan requires fresh consent and never sends a language override', async ({ page }) => {
+  const writes = await archive(page)
+  await page.route('**/api/documents/rescan-languages', route => route.fulfill({
+    json: { available: ['eng', 'deu'], vision: { model: 'reader-1', hosted: true, target: 'hosted-target' } },
+  }))
+  await page.goto('/#/documents')
+  for (const doc of docs) await page.getByLabel(`Select ${doc.title}`).check()
+  await page.getByRole('button', { name: 'Rescan', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Rescan 2 documents' })
+  const defaults = dialog.getByRole('radio', { name: 'Use archive settings' })
+  await expect(defaults).toBeChecked()
+  await dialog.getByRole('radio', { name: 'Choose languages' }).check()
+  await dialog.getByRole('checkbox', { name: /deu/ }).check()
+
+  const vision = dialog.getByRole('radio', { name: /Vision OCR.*reader-1.*Hosted/ })
+  await vision.check()
+  await expect(dialog.getByRole('group', { name: /OCR language/ })).toHaveCount(0)
+  const consent = dialog.getByRole('checkbox', { name: 'Allow sending page images for this rescan' })
+  await expect(consent).toHaveAccessibleDescription(/page images to the hosted model provider.*charges may apply/)
+  const start = dialog.getByRole('button', { name: 'Start rescan' })
+  await expect(start).toBeDisabled()
+  await consent.check()
+  await expect(start).toBeEnabled()
+  await defaults.check()
+  await vision.check()
+  await expect(consent).not.toBeChecked()
+  await expect(start).toBeDisabled()
+  expect(writes).toEqual([])
+  await consent.check()
+  await start.click()
+  await expect.poll(() => writes).toEqual([{ documents: [42, 43], method: 'rescan_enqueue', parameters: { ocr_engine: 'vision', vision_target: 'hosted-target' } }])
+})
+
+test('detail rescan offers local vision without language choices or hosted consent', async ({ page }) => {
+  const writes = await archive(page)
+  await page.route('**/api/documents/rescan-languages', route => route.fulfill({
+    json: { available: [], vision: { model: 'local-reader', hosted: false, target: 'local-target' } },
+  }))
+  await page.goto('/#/doc/42')
+  await page.getByRole('button', { name: 'Rescan', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Rescan 1 document' })
+  await expect(dialog.getByRole('radio', { name: 'Use archive settings' })).toBeChecked()
+  await expect(dialog.getByRole('radio', { name: 'Choose languages' })).toHaveCount(0)
+  await dialog.getByRole('radio', { name: /Vision OCR.*local-reader.*Local/ }).check()
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0)
+  await expect(dialog).not.toContainText('charges')
+  expect(writes).toEqual([])
+  await dialog.getByRole('button', { name: 'Start rescan' }).click()
+  await expect.poll(() => writes).toEqual([{ documents: [42], method: 'rescan_enqueue', parameters: { ocr_engine: 'vision', vision_target: 'local-target' } }])
+})
+
+test('single-language rescan defaults to archive settings again after cancelling hosted vision', async ({ page }) => {
+  const writes = await archive(page)
+  await page.route('**/api/documents/rescan-languages', route => route.fulfill({
+    json: { available: ['eng'], vision: { model: 'reader-1', hosted: true, target: 'hosted-target' } },
+  }))
+  await page.goto('/#/doc/42')
+  const rescan = page.getByRole('button', { name: 'Rescan', exact: true })
+  await rescan.click()
+  const dialog = page.getByRole('dialog', { name: 'Rescan 1 document' })
+  await expect(dialog.getByRole('radio')).toHaveCount(2)
+  await dialog.getByRole('radio', { name: /Vision OCR/ }).check()
+  await dialog.getByRole('checkbox').check()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(writes).toEqual([])
+  await rescan.click()
+  await expect(dialog.getByRole('radio', { name: 'Use archive settings' })).toBeChecked()
+  await dialog.getByRole('button', { name: 'Start rescan' }).click()
+  await expect.poll(() => writes).toEqual([{ documents: [42], method: 'rescan_enqueue', parameters: {} }])
+})
+
 test('changing the selection cancels a pending rescan language check', async ({ page }) => {
   const writes = await archive(page)
   let pending
@@ -103,7 +175,7 @@ test('detail rescan OCR language choices reset on cancel and recover from unavai
   const rescan = page.getByRole('button', { name: 'Rescan', exact: true })
   const dialog = page.getByRole('dialog', { name: 'Rescan 1 document' })
   await rescan.click()
-  await expect(page.locator('.notice')).toContainText('Could not load OCR languages')
+  await expect(page.locator('.notice')).toContainText('Could not load OCR options')
   await expect(dialog).toHaveCount(0)
   expect(writes).toEqual([])
   await rescan.click()

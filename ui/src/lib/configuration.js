@@ -52,14 +52,19 @@ export const ARCHIVE_SETTINGS_GROUPS = [
     get description() { return t('configuration.processing.description') },
     items: [
       {
+        name: 'scan-processing', get label() { return t('configuration.scanProcessing.label') }, icon: 'upload',
+        get description() { return t('configuration.scanProcessing.description') },
+        href: '#/settings?tab=archive&section=scan-processing',
+      },
+      {
+        name: 'ocr', get label() { return t('configuration.ocr.label') }, icon: 'docs',
+        get description() { return t('configuration.ocr.description') },
+        href: '#/settings?tab=archive&section=ocr',
+      },
+      {
         name: 'llm', get label() { return t('configuration.classification.label') }, icon: 'zap',
         get description() { return t('configuration.classification.description') },
         href: '#/settings?tab=archive&section=llm',
-      },
-      {
-        name: 'automations', get label() { return t('configuration.automations.label') }, icon: 'zap',
-        get description() { return t('configuration.automations.description') },
-        href: '#/settings?tab=archive&section=automations',
       },
     ],
   },
@@ -74,14 +79,9 @@ export const ARCHIVE_SETTINGS_GROUPS = [
         href: '#/settings?tab=archive&section=folder-layouts',
       },
       {
-        name: 'scan-processing', get label() { return t('configuration.scanProcessing.label') }, icon: 'upload',
-        get description() { return t('configuration.scanProcessing.description') },
-        href: '#/settings?tab=archive&section=scan-processing',
-      },
-      {
-        name: 'preferences', get label() { return t('configuration.preferences.label') }, icon: 'settings',
-        get description() { return t('configuration.preferences.description') },
-        href: '#/settings?tab=archive&section=preferences',
+        name: 'backups', get label() { return t('configuration.backups.label') }, icon: 'settings',
+        get description() { return t('configuration.backups.description') },
+        href: '#/settings?tab=archive&section=backups',
       },
     ],
   },

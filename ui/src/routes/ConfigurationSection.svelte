@@ -6,6 +6,7 @@
   import { adminListUsers,
            getLLMSettings, saveLLMSettings, testLLMSettings, subscriptionLoginAction, getSubscriptionModels, saveSubscriptionModel,
            saveResearchContextMode, saveClassificationAutoApply, saveArchiveMatchingSettings,
+           getVisionOCRSettings, saveVisionOCRSettings,
            getPreferences, savePreferences, getScanSettings, saveScanSettings, getIngestSettings, saveIngestSettings } from '../lib/api.js'
   import { isLocalEndpoint } from '../lib/net.js'
   import { ocrOption } from '../lib/locale-options.js'
@@ -27,6 +28,7 @@
     llm: translate("configurationSection.couldNotLoadClassificationSettings"),
     scan: translate("configurationSection.couldNotLoadScanProcessingSettings"),
     preferences: translate("configurationSection.couldNotLoadOcrAndBackupSettings"),
+    vision: translate("configurationSection.visionLoadError"),
   }
 
   function loadOnce(key, fn) {
@@ -270,8 +272,54 @@
       if (st?.subscription_connected) void loadSubscriptionModels()
     }
   }
+  let vision = $state.raw(null)
+  let visionMode = $state('off')
+  let visionURL = $state('')
+  let visionModel = $state('')
+  let visionKey = $state('')
+  let removeKey = $state(false)
+  let visionConsent = $state(false)
+  const useClassifier = $derived(visionMode === 'classifier')
+  const targetURL = $derived(useClassifier ? vision?.classifier?.endpoint_url : visionURL.trim())
+  const targetModel = $derived(useClassifier ? vision?.classifier?.model : visionModel.trim())
+  const hosted = $derived(visionMode !== 'off' && targetURL && !isLocalEndpoint(targetURL))
+  const hasSavedKey = $derived(vision?.mode === 'custom' && vision.has_key && targetURL === vision.endpoint_url)
+  const visionChanged = $derived(visionMode !== vision?.mode || (visionMode !== 'off' && (
+    targetURL !== vision.endpoint_url || targetModel !== vision.model || visionKey || removeKey ||
+    (hosted && visionConsent !== vision.egress_ack) || !vision.active
+  )))
+
+  function resetVisionCredentials() {
+    visionKey = ''
+    removeKey = false
+    visionConsent = false
+    saveErrors.vision = ''
+  }
+
+  function setVision(current) {
+    vision = current
+    visionMode = current.mode
+    visionURL = current.mode === 'custom' ? current.endpoint_url : ''
+    visionModel = current.mode === 'custom' ? current.model : ''
+    resetVisionCredentials()
+    visionConsent = current.egress_ack && targetURL === current.endpoint_url && targetModel === current.model
+  }
+
+  async function saveVision() {
+    await saveAnd(async () => {
+      const changes = { mode: visionMode }
+      if (visionMode !== 'off') {
+        changes.endpoint_url = targetURL
+        changes.model = targetModel
+        changes.egress_ack = hosted && visionConsent
+        if (!useClassifier && (removeKey || visionKey)) changes.api_key = removeKey ? '' : visionKey
+      }
+      setVision(await saveVisionOCRSettings(changes))
+    }, translate("configurationSection.visionSaved"), 'vision')
+  }
+
   async function loadPreferences() {
-    prefs = await getPreferences({ inspect_ocr: 1 })
+    prefs = await getPreferences(section === 'ocr' ? { inspect_ocr: 1 } : undefined)
     backupHours = prefs.backup_interval_hours
     ocrLanguages = prefs.ocr_languages
   }
@@ -325,12 +373,14 @@
     ingest: loadIngest,
     llm: loadLLM,
     preferences: loadPreferences,
+    vision: async () => setVision(await getVisionOCRSettings()),
     scan: loadScan,
   }
   const requiredLoadKeys = $derived(({
     sources: ['users', 'ingest'],
     llm: ['llm'],
-    preferences: ['preferences'],
+    ocr: ['preferences'],
+    backups: ['preferences'],
     'scan-processing': ['scan'],
   })[section] || [])
   const activeLoadFailure = $derived.by(() => {
@@ -348,6 +398,7 @@
     const keys = requiredLoadKeys
     untrack(() => {
       for (const key of keys) loadOnce(key, loadFunctions[key])
+      if (section === 'ocr') loadOnce('vision', loadFunctions.vision)
     })
   })
 
@@ -439,6 +490,8 @@
   function saveClassifier(enabled) {
     return saveAnd(async () => {
       await saveLLMSettings(llmPayload(enabled))
+      // Re-read the available image provider when returning to OCR settings.
+      loaded = new Set([...loaded].filter(key => key !== 'vision'))
       // Refresh only the saved model, not the independent matching and research drafts.
       const st = await getLLMSettings()
       llmStatus = st
@@ -798,8 +851,8 @@
                 onclick={saveScan}>{translate("configurationSection.saveScanProcessing")}</button>
       </div>
 
-    {:else if section === 'preferences'}
-      <h3>{translate("configurationSection.ocrAndBackups")}</h3>
+    {:else if section === 'ocr'}
+      <h3>{translate("configuration.ocr.label")}</h3>
       <div class="ocr-settings">
         <div class="field">
           <label for="p-ocr">{translate("configurationSection.ocrLanguages")}</label>
@@ -858,6 +911,75 @@
           </details>
         {/if}
       </div>
+      <div class="toolbar">
+        <button class="btn primary sm" disabled={busy || !ocrLanguages.length || !ocrChanged}
+                onclick={savePrefs}>{translate("configurationSection.savePreferences")}</button>
+      </div>
+      <section class="ocr-settings vision" aria-labelledby="vision-title">
+        <h3 id="vision-title">{translate("configurationSection.visionTitle")}</h3>
+        {#if loadErrors.vision}
+          <div class="err" role="alert">{loadErrors.vision}</div>
+          <button class="btn sm" onclick={() => retryLoad('vision')}>{translate("common.retry")}</button>
+        {:else if vision}
+          <p class="sub">{translate("configurationSection.visionHelp")}</p>
+          {#if vision.managed}
+            <p>{translate("configurationSection.setByServerConfiguration")}</p>
+            <p class="mono"><bdi>{vision.model}</bdi> <bdi>{vision.endpoint_url}</bdi></p>
+          {:else}
+            <div class="field">
+              <label for="vision-mode">{translate("configurationSection.visionMode")}</label>
+              <select id="vision-mode" class="input" bind:value={visionMode} disabled={busy} onchange={resetVisionCredentials}>
+                <option value="off">{translate("configurationSection.visionOff")}</option>
+                <option value="classifier" disabled={!vision.classifier}>{translate("configurationSection.visionClassifier")}</option>
+                <option value="custom">{translate("configurationSection.visionCustom")}</option>
+              </select>
+            </div>
+            {#if !vision.classifier && visionMode !== 'custom'}
+              <p class="sub">{translate("configurationSection.visionUnavailable")}</p>
+            {/if}
+            {#if visionMode === 'off' && vision.mode !== 'off'}
+              <p class="warning">{translate("configurationSection.visionClear")}</p>
+            {:else if useClassifier && vision.classifier}
+              <p class="mono"><bdi>{targetModel}</bdi> · <bdi>{targetURL}</bdi></p>
+            {:else if visionMode === 'custom'}
+              <div class="field">
+                <label for="vision-url">{translate("configurationSection.visionEndpoint")}</label>
+                <input class="input mono" id="vision-url" type="url" dir="ltr" placeholder="https://example.com/v1/chat/completions"
+                       bind:value={visionURL} disabled={busy} oninput={resetVisionCredentials} />
+              </div>
+              <div class="field">
+                <label for="vision-model">{translate("configurationSection.model")}</label>
+                <input class="input mono" id="vision-model" dir="ltr" bind:value={visionModel} disabled={busy} spellcheck="false" />
+              </div>
+              <div class="field">
+                <label for="vision-key">{translate("configurationSection.visionKey")}</label>
+                <input class="input" id="vision-key" type="password" autocomplete="new-password" bind:value={visionKey}
+                       disabled={busy || removeKey} placeholder={hasSavedKey && !removeKey ? translate("configurationSection.storedKeyLeaveBlankToKeep") : ''} />
+              </div>
+              {#if hasSavedKey}
+                <label class="wiz-check"><input type="checkbox" bind:checked={removeKey} disabled={busy} onchange={() => visionKey = ''} />
+                  {translate("configurationSection.visionRemoveKey")}</label>
+              {/if}
+            {/if}
+            {#if hosted}
+              <label class="wiz-check attn"><input type="checkbox" bind:checked={visionConsent} disabled={busy} />
+                {translate("configurationSection.visionConsent")}</label>
+            {/if}
+            {#if saveErrors.vision}<div class="err" role="alert">{saveErrors.vision}</div>{/if}
+            <div class="toolbar">
+              <button class="btn sm" onclick={saveVision}
+                      disabled={busy || !visionChanged || (visionMode !== 'off' && (!targetURL || !targetModel || (hosted && !visionConsent)))}>
+                {translate("configurationSection.visionSave")}
+              </button>
+            </div>
+          {/if}
+          {#if !vision.active && vision.mode !== 'off' && vision.mode === visionMode}
+            <p class="warning">{translate("configurationSection.visionInactive")}</p>
+          {/if}
+        {/if}
+      </section>
+    {:else if section === 'backups'}
+      <h3>{translate("configuration.backups.label")}</h3>
       <div class="field"><label for="p-bk">{translate("configurationSection.databaseSnapshotIntervalHours0Disables")}</label>
         <input id="p-bk" class="input" type="number" min="0" max="720" bind:value={backupHours} disabled={busy || backupManaged} />
         {#if backupManaged}<span class="sub">{translate("configurationSection.setByServerConfiguration")}</span>{/if}
@@ -865,7 +987,7 @@
       </div>
       <p class="wiz-p sub" style="font-size:.8rem">{translate("configurationSection.snapshotsIncludeOnlyTheDatabaseAComplete")}</p>
       <div class="toolbar">
-        <button class="btn primary sm" disabled={busy || invalidHours || !ocrLanguages.length || (!ocrChanged && !backupChanged)}
+        <button class="btn primary sm" disabled={busy || invalidHours || !backupChanged}
                 onclick={savePrefs}>{translate("configurationSection.savePreferences")}</button>
       </div>
     {/if}
@@ -876,6 +998,8 @@
   .wiz-p { color: var(--muted); font-size: .92rem; margin: 6px 0 16px; max-width: 46em; }
   .ocr-settings { margin: 16px 0; font-size: .84rem; overflow-wrap: anywhere; }
   .ocr-settings p, .ocr-settings .field { margin: 6px 0; }
+  .vision { border-block: 1px solid var(--line); padding-block: 16px; }
+  .vision .field, .vision .wiz-check { margin-block: 12px; }
   .ocr-options { max-height: min(16rem, 36dvh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: var(--r-sm); }
   .ocr-option { display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; min-height: 44px; padding: 7px 12px; }
   .ocr-option + .ocr-option { border-top: 1px solid var(--line); }

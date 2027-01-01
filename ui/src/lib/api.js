@@ -238,6 +238,8 @@ export const saveClassificationAutoApply = (auto_apply) =>
 export const testLLMSettings = (b) => api.post('/api/admin/settings/llm/test', b)
 export const getPreferences = (params) => api.get(`/api/admin/settings/preferences${qs(params)}`)
 export const savePreferences = (b) => api.post('/api/admin/settings/preferences', b)
+export const getVisionOCRSettings = () => api.get('/api/admin/settings/vision-ocr')
+export const saveVisionOCRSettings = (b) => api.patch('/api/admin/settings/vision-ocr', b)
 export const getScanSettings = () => api.get('/api/admin/settings/scan')
 export const saveScanSettings = (b) => api.post('/api/admin/settings/scan', b)
 export const getIngestSettings = () => api.get('/api/admin/settings/ingest')
