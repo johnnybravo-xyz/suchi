@@ -11,8 +11,8 @@ section while the status badges are still loading.
 | ------------------------ | -------------------------------------------------- |
 | **People and access**    | **People**, **Metadata**                            |
 | **Document intake**      | **Watched folder**, **Email intake**                |
-| **Processing**           | **Classification**, **Automations**                |
-| **Advanced**             | **Folder layouts**, **Scan processing**, **OCR and backups** |
+| **Processing**           | **Scan processing**, **OCR**, **Classification**                |
+| **Advanced**             | **Folder layouts**, **Backups** |
 
 **Filing tree** is next to **Overview**, above the grouped sections.
 
@@ -131,6 +131,35 @@ manage only their own under **My account > Mailboxes**.
 
 ## Processing
 
+### Scan processing
+
+**Processing > Scan processing** controls retained ASN QR handling for future PDF
+processing jobs. Administrators choose off, one-ASN assignment, or feeder-PDF
+splitting, plus the case-sensitive QR prefix and detection DPI. Saves apply
+without a restart. Deployment environment or config-file values appear
+read-only; removing an override reveals the previously stored value.
+
+### OCR
+
+**OCR** shows which language packs are installed on the server
+and which selected packs are missing. Search by name or code and check the
+languages in the order you want OCR to use them. See [Installing OCR language
+packs](/formats#additional-ocr-languages) for server setup and rescanning.
+
+Under **Vision OCR**, choose **Use the classifier** to reuse its active API
+endpoint, model and credentials. The model must accept images. Account
+subscriptions aren't supported. If the classifier changes model or endpoint,
+review the new destination and save again before using Vision OCR.
+
+Choose **Custom endpoint** to enter a full Chat Completions URL, model ID
+and optional API key. When changing the URL, enter a new key if required.
+For a hosted provider, approve sending full page images separately from
+text classification. Choose **Save Vision OCR**. No restart is needed.
+
+This only adds a [manual Rescan option](/formats#manual-vision-ocr). Saving
+**Off** removes the saved Vision OCR settings and its separate key, not the
+classifier. Server-configured Vision OCR is read-only.
+
 ### Classification
 
 **Classification** keeps its controls in separate cards. Under **Suggestions**,
@@ -147,19 +176,6 @@ automatic and review-suggestion thresholds default to `0.90` and `0.50`.
 Explicit rules remain independent, and changing these settings does not accept
 existing pending suggestions.
 
-### Automations
-
-Rules run from top to bottom. Drag the handle or focus it and use the arrow
-keys to reorder them. Use the switch beside a rule to enable or disable it.
-
-Choose **New automation** or **Edit**. Add a trigger, narrow it with filters
-and pick the actions. You can also [ask the classifier](/automations#ask-the-classifier)
-a yes/no or multiple-choice question and choose an action for each answer.
-
-Choose **Test rule** to see which recent documents match, even before you
-save. It works in the builder and **Edit as JSON**. Testing never changes
-documents. See [what the test skips](/automations#test-a-rule).
-
 ## Advanced
 
 ### Folder layouts
@@ -175,17 +191,23 @@ returns assigned documents to the default filing-tree projection. Suchi refuses
 the delete while an automation still assigns the layout and names those rules,
 so remove the action from them first.
 
-### Scan processing
+### Backups
 
-**Advanced > Scan processing** controls retained ASN QR handling for future PDF
-processing jobs. Administrators choose off, one-ASN assignment, or feeder-PDF
-splitting, plus the case-sensitive QR prefix and detection DPI. Saves apply
-without a restart. Deployment environment or config-file values appear
-read-only; removing an override reveals the previously stored value.
+Set the interval between automatic database snapshots in hours. Set it to
+zero to disable them. Snapshots do not include document files. For a complete
+archive, [create a full backup](/backup-restore).
 
-### OCR and backups
+## Automations
 
-**OCR and backups** shows which language packs are installed on the server
-and which selected packs are missing. Search by name or code and check the
-languages in the order you want OCR to use them. See [Installing OCR language
-packs](/formats#additional-ocr-languages) for server setup and rescanning.
+Open **Automations** from the main sidebar.
+
+Rules run from top to bottom. Drag the handle or focus it and use the arrow
+keys to reorder them. Use the switch beside a rule to enable or disable it.
+
+Choose **New automation** or **Edit**. Add a trigger, narrow it with filters
+and pick the actions. You can also [ask the classifier](/automations#ask-the-classifier)
+a yes/no or multiple-choice question and choose an action for each answer.
+
+Choose **Test rule** to see which recent documents match, even before you
+save. It works in the builder and **Edit as JSON**. Testing never changes
+documents. See [what the test skips](/automations#test-a-rule).

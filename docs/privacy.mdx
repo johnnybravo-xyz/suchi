@@ -18,13 +18,22 @@ Outbound traffic occurs only when an operator configures or uses an integration:
 | Microsoft mailbox sign-in   | Device-code and token requests to Microsoft |
 | HTTP OCR                    | The complete derived working PDF plus configured OCR language codes; this contains the document pages even though the immutable original blob is not sent |
 | Hosted model assistance     | Extracted text and bounded classification context from the document's filing system, including matching automation IDs, question text, and closed answers but not action mappings or destination values; for an authorized archive question, the question, newest complete history pairs within four messages/12 KB, and up to six system/membership/ACL-filtered sources containing title, sensitivity, snippet, and capability-gated accepted fact value/evidence |
+| Vision OCR | Rendered JPEG pages, model ID and transcription instructions for an explicit vision rescan |
 | Operator pre-consume script | Whatever the operator's executable chooses to send |
 
-Model and HTTP OCR endpoints on loopback, private, link-local, `.local` and
+Model, HTTP OCR and Vision OCR endpoints on loopback, private, link-local, `.local` and
 `.localhost` hosts can use HTTP without acknowledgement. Every other host
-requires HTTPS and separate explicit consent: `LLM_EGRESS_ACK=true` for models
-or `EXTRACT_EGRESS_ACK=true` for OCR. Prefer HTTPS even on a local network.
-Both integrations reject redirects.
+requires HTTPS and separate explicit consent: `LLM_EGRESS_ACK=true` for text
+models, `EXTRACT_EGRESS_ACK=true` for HTTP OCR or `VISION_OCR_EGRESS_ACK=true`
+for Vision OCR. For web-managed Vision OCR, approve image transfer in
+[OCR](/web-app-configuration#ocr) instead. Reusing
+a classifier does not reuse its text consent. Prefer HTTPS even on a local
+network. All reject redirects.
+
+[Vision OCR](/formats#manual-vision-ocr) sends rendered page images, including
+signatures, photos and handwriting, only on explicitly selected rescans.
+Retries can send pages again and incur charges. The setting applies across
+filing systems, including sensitive documents. Check provider retention terms.
 
 Enabling `OCR_ENGINE=http` is instance-wide consent for every OCR-eligible
 document, including documents later marked Confidential or Restricted. Every

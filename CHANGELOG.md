@@ -6,6 +6,9 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Added
 
+- Choose **Vision OCR** during Rescan for difficult scans and photos. It
+  stays off by default and requires separate consent for hosted models.
+  In **Processing > OCR**, reuse the classifier or configure a separate model.
 - Pair Companion with a self-signed or private-CA HTTPS server using
   `MOBILE_PAIRING_CERT_SHA256`. Requires a Companion build that supports
   pinned pairing links.
@@ -13,6 +16,8 @@ Notable user-visible changes to Suchi are recorded here.
   Start the year in any month for a checklist or comparison.
 
 ### Changed
+
+- Archive configuration groups **Scan processing**, **OCR** and **Classification** under **Processing**. Find **Backups** under **Advanced** and **Automations** in the main sidebar.
 
 - In Views, **New recurring view** is at the top right of Recurring Documents.
   **Compare all** is below the list.

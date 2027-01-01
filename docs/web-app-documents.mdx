@@ -23,10 +23,17 @@ Suchi uses an unlocked working copy while preserving the protected original.
 ## Rescan
 
 **Rescan** reads and processes the original file again. With one OCR language
-it starts immediately. If several languages are configured and available,
+and no Vision OCR it starts immediately. If several languages are configured and available,
 select **Choose languages** and then **Start rescan** on one document or a
 selection. This affects OCR for that run only, not the archive defaults
 or your language labels. It does not force OCR on pages with usable text.
+
+For hard-to-read photos and scans, choose [Vision OCR](/formats#manual-vision-ocr)
+if your administrator enabled it. Select only images or unlocked PDFs. A
+hosted model receives page images and may charge for each request. Confirm
+before sending. Usable native PDF text and accepted device text still take
+precedence. A successful transcription replaces **Extracted text**; a failed
+transcription leaves it unchanged. The original file never changes.
 
 Unlock password-protected documents before rescanning. While a document is
 processing, **Rescan** is disabled. Check the [document queue](/web-app-filing#document-queue)

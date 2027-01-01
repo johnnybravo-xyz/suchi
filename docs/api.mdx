@@ -919,6 +919,15 @@ list of distinct available codes in `parameters.ocr_languages`, or omit
 the field. Invalid choices return `400 bad_parameters`. The selection
 survives retries and automatic PDF splitting; it does not force OCR.
 
+When configured, the response also includes a `vision` object, for example
+`{"available":[],"vision":{"model":"reader","hosted":true,"target":"…"}}`. Show the
+model and ask for consent before sending images to a hosted provider.
+Use `parameters: {"ocr_engine":"vision","vision_target":"…"}` with the
+opaque `target` returned by discovery instead of `ocr_languages`. A stale
+target is rejected. Select unlocked PDFs or supported raster images. An
+unsupported authorized input, unavailable engine or conflicting override
+returns `400 bad_parameters`. Vision is not inherited by split children.
+
 ### `GET /api/documents/`
 
 Paginated ACL-scoped document list. Every SPA list view + mobile
@@ -1380,7 +1389,7 @@ Scope: `documents:write`. Cap: 500 documents per call.
 | `remove_tag`             | `{tag_id}`                                                                                                                                                                                                                   |
 | `trash` (alias `delete`) | `{}`                                                                                                                                                                                                                         |
 | `restore`                | `{}`                                                                                                                                                                                                                         |
-| `rescan_enqueue`         | `{}` uses current settings. Optional `{"ocr_languages":["deu","eng"]}` overrides OCR languages for these jobs only. `ok: true` per id means enqueued, not completed. |
+| `rescan_enqueue`         | `{}` uses current settings. Pass `ocr_languages` or `ocr_engine` with `vision_target` for these jobs only. See [rescan choices](#get-apidocumentsrescan-languages). `ok: true` per id means enqueued, not completed. |
 
 **Response**
 
@@ -3090,6 +3099,15 @@ overrides; the registered adapter derives authentication and the fixed host.
 See [LLM classifier](/llm-classifier).
 
 ## Runtime archive settings
+
+`GET /api/admin/settings/vision-ocr` (administrator session only) returns
+`mode`, `endpoint_url`, `model`, `has_key`, `egress_ack`, `active`, `managed`
+and, when available, `classifier` with its full `endpoint_url` and `model`.
+`PATCH` returns the same shape. Send `mode: "off"` to clear, `"classifier"`
+with the displayed classifier endpoint and model to reuse its live credentials,
+or `"custom"` with a full endpoint, model and optional `api_key`. Omitting
+the key preserves it only at the same custom URL; `""` removes it. Hosted
+endpoints require `egress_ack: true`. Server-managed writes return `409`.
 
 `GET /api/admin/settings/preferences` returns `backup_interval_hours`,
 `ocr_languages` and `ocr_engines` in configured order. When server configuration

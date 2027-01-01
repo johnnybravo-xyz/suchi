@@ -112,11 +112,38 @@ text or falls through to server OCR. Without accepted text or an available
 OCR engine, a scanned PDF's content stays empty. Missing `qpdf` keeps the original
 bytes as-is (encrypted PDFs will then fail downstream).
 
+### Manual Vision OCR
+
+If ordinary OCR gives you garbled text, try **Rescan → Vision OCR** on a photo
+or scanned PDF. This option never runs on import or as an automatic fallback.
+In [OCR](/web-app-configuration#ocr), reuse an active
+classifier or save a separate model. Alternatively, pin it at startup:
+Configure a server that accepts JPEG data URLs in OpenAI-compatible Chat
+Completions requests. For example, with a local Ollama model already installed:
+
+```sh
+VISION_OCR_URL=http://127.0.0.1:11434/v1/chat/completions
+VISION_OCR_MODEL=gemma3:4b
+```
+
+Use an address reachable from the Suchi process. For a hosted provider, set
+its full HTTPS endpoint, model ID, `VISION_OCR_API_KEY_FILE` if needed, and
+`VISION_OCR_EGRESS_ACK=true`. Restart Suchi. No classifier setup is required.
+
+Suchi uses `qpdf` to count pages and `pdftoppm` to render one JPEG at a time
+(up to 50 pages, 2,048 pixels on the long edge, 4 MiB per image). Photos
+first go through the normal image-to-PDF converter. A blank, truncated or
+failed page stops the transcription without replacing the previous text.
+The model supplies text, not a searchable PDF layer. Check names and numbers
+against the original before relying on them.
+
 ### OCR engine dispatch
 
 `OCR_ENGINE` is an ordered comma-separated list. Suchi stops at the first
 engine that returns nonblank text. `auto` is the default and must be the only
 entry; it never sends a document to another service.
+When server OCR returns text, the `document.ingested` audit event records
+the winning engine in `ocr_engine`, including `vision` for manual rescans.
 
 | `OCR_ENGINE` entry | Engine | Local binaries | Output |
 | --- | --- | --- | --- |
@@ -290,7 +317,7 @@ renders the canonical chip **ASN 42**.
 Use one of two opt-in modes:
 
 Administrators can choose the mode, prefix, and analysis DPI under **Settings >
-Archive configuration > Advanced > Scan processing**. Those saved values apply
+Archive configuration > Processing > Scan processing**. Those saved values apply
 to future processing jobs immediately. Deployment environment or config-file
 values take precedence and appear read-only without replacing the stored value;
 the equivalent operator configuration is:
@@ -430,7 +457,7 @@ reading direction of mixed labels or straighten photographed perspective.
 
 ### Additional OCR languages
 
-Open **Settings → Archive configuration → Advanced → OCR and backups** as an
+Open **Settings → Archive configuration → Processing → OCR** as an
 administrator. Search by language name or code, check the languages you need
 in order, then choose **Save preferences**. English (`eng`) is the default.
 For a model that isn't listed, choose **Add a custom OCR code**. For example,
@@ -440,7 +467,7 @@ Chinese. These choices affect OCR, not the web app's display language.
 Tesseract and OCRmyPDF use packs installed on the server. **Active locally**
 means the pack is installed and in the saved selection. You can select a missing
 pack, but Suchi does not download it. Install it using the instructions below,
-then reopen **OCR and backups** to check again. If Suchi cannot list packs,
+then reopen **OCR** to check again. If Suchi cannot list packs,
 use `suchi doctor` on the server. The examples below combine English, Nepali
 and German; see [Tesseract's language data](https://github.com/tesseract-ocr/tessdata_fast)
 for other codes.
@@ -574,7 +601,8 @@ necessarily select affected documents. The empty-content filter also misses
 documents with partial OCR or decoded barcode text.
 
 Open a document or select several in **Documents** and choose **Rescan**.
-With only one configured OCR language, the rescan starts immediately.
+With only one configured OCR language, the rescan starts immediately unless
+[Vision OCR](#manual-vision-ocr) is available.
 If the archive has several configured languages and at least two choices are
 available, you can keep **Use archive settings** or select **Choose languages**.
 Select the languages in the order you want OCR to use them and choose
@@ -584,8 +612,8 @@ each time you open Rescan.
 
 The list includes installed local language packs and, if HTTP OCR is enabled,
 the codes configured for that service. HTTP OCR receives the selected codes;
-the service decides which it supports. With fewer than two choices, Suchi
-uses the archive settings. The choice applies only when
+the service decides which it supports. With fewer than two language choices,
+ordinary rescans use the archive settings. The choice applies only when
 server OCR runs: native PDF text and accepted device text still take precedence.
 Choosing OCR languages does not set or lock document language labels or
 enable a different engine.

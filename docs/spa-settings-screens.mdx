@@ -67,7 +67,7 @@ session; mobile tokens cannot use it. See [Filing trees](/jd).
 only for the selected section. The filing-tree badge uses the same per-system
 setup state as the shell reminder, refreshed after taxonomy changes. Other
 badges resolve independently; leaving the overview invalidates late results.
-The users, mailbox and automation badges request counts only (`counts=1`).
+The users and mailbox badges request counts only (`counts=1`).
 The mailbox badge distinguishes zero enabled mailboxes from an empty list.
 When the system membership editor needs the full directory, the users badge
 shares that in-flight read instead.
@@ -102,7 +102,7 @@ mailboxes and, only for administrators, owners in parallel before enabling
 progressively disclosed **Never import** draft ahead of its ordered accept-rule
 list, clears stale preview results after any policy edit, and renders accepted,
 excluded, and unmatched preview outcomes without duplicating server matching.
-Both automation entry points link to the existing `Automations.svelte` editor.
+The main sidebar opens `Automations.svelte` directly.
 
 `ConfigurationSection.svelte` owns the model dialog and separate drafts for
 Local model, Hosted model, and Account subscription. The subscription panel
@@ -152,11 +152,12 @@ preview rather than duplicating template semantics in JavaScript.
 existing radio-card controls for **Scan processing**. It reads and writes the
 effective mode, QR prefix, and DPI through `/api/admin/settings/scan`, hides
 inactive label details, and disables fields named in the response's `managed`
-object. `ArchiveSettings.svelte` projects the same endpoint into the Advanced
+object. `ArchiveSettings.svelte` projects the same endpoint into the Processing
 overview status. Marker grammar, deployment precedence, and legacy-token
 collision checks remain server-owned.
 
-**OCR and backups** adds `?inspect_ocr=1` to the existing admin preferences
+**OCR** and **Backups** share one overview preferences request but save independently.
+**OCR** adds `?inspect_ocr=1` to the existing admin preferences
 read only when the editor opens. The overview never starts Tesseract. For
 local engines the editor distinguishes installed, active and missing packs;
 an unavailable check leaves the selection editable. Local availability does

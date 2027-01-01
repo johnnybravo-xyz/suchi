@@ -135,6 +135,10 @@ environment overrides a file-side secret-file path.
 | `DJVU_MAX_CONTENT_BYTES`          | `32M`                    | Cap on `djvutxt` output length. Same reasoning as EPUB. |
 | `OCR_ENGINE`                      | `auto`                   | Ordered comma-separated OCR engines: `tesseract`, `ocrmypdf`, and `http`. The first nonblank result wins. `auto` must be alone; it picks `tesseract` when pdftoppm and tesseract are on PATH, otherwise `ocrmypdf`, and never sends documents over the network. Unknown names, duplicates, and empty entries fail startup. |
 | `OCR_HTTP_URL`                    | (unset)                  | Full endpoint for the fixed multipart/Docling-compatible contract, required when `OCR_ENGINE` includes `http`. Only HTTP(S) without userinfo, query, or fragment is accepted. Paths are allowed. Local/private hosts may use HTTP; every other host requires HTTPS. |
+| `VISION_OCR_URL` | (unset) | Full OpenAI-compatible chat completions endpoint for [manual Vision OCR](/formats#manual-vision-ocr). Same URL restrictions as `OCR_HTTP_URL`. |
+| `VISION_OCR_MODEL` | (unset) | Image-capable model ID. Set together with `VISION_OCR_URL`. |
+| `VISION_OCR_API_KEY` or `VISION_OCR_API_KEY_FILE` | (unset) | Optional bearer token for this endpoint only. |
+| `VISION_OCR_EGRESS_ACK` | (unset) | Set to `true` to allow page images to leave the local network. Required for non-local endpoints. |
 | `OCR_HTTP_API_KEY` or `OCR_HTTP_API_KEY_FILE` | (unset) | Optional `X-Api-Key` value. `_FILE` is recommended for container secrets. It is never placed in the URL or logs. |
 | `EXTRACT_EGRESS_ACK`              | (unset)                  | Must be `true` when `OCR_HTTP_URL` is not loopback, private, link-local, `.local`, or `.localhost`. This acknowledges instance-wide egress of every OCR-eligible working PDF, including sensitive documents. |
 | `SCAN_BLANK_REMOVAL`              | `auto`                   | `auto` (default) → detect and strip blank pages from the working copy before OCR. `off` → skip. The CAS original is untouched either way. |
@@ -153,7 +157,7 @@ environment overrides a file-side secret-file path.
 | `SUCHI_DEMO_SCRATCH_TTL_MINUTES`  | `30`                     | When demo mode is on, bounds how long a per-visitor scratch user (email `visitor-*@demo.local`) survives before the reset ticker sweeps them and their uploads. Ticker cadence is `ceil(TTL/2)` minutes. Range `1–1440`.                                                                                                                                                                                                                                                                                                        |
 
 Administrators can change ASN mode, prefix, and rasterization DPI under
-**Settings > Archive configuration > Advanced > Scan processing**. Saves affect
+**Settings > Archive configuration > Processing > Scan processing**. Saves affect
 future processing jobs immediately. An explicitly configured
 `SCAN_ASN_MODE`, `SCAN_ASN_PREFIX`, or `SCAN_SPLIT_DPI` remains authoritative
 and appears read-only instead of silently accepting an ineffective edit.
@@ -589,6 +593,7 @@ Confirmed `_FILE` variants today:
 - `OIDC_CLIENT_SECRET_FILE`
 - `LLM_API_KEY_FILE`
 - `OCR_HTTP_API_KEY_FILE`
+- `VISION_OCR_API_KEY_FILE`
 
 If both variants are set in the same source, `_FILE` wins. Either environment
 variant overrides either config-file variant.
@@ -600,7 +605,7 @@ variant overrides either config-file variant.
   `main.egress.surface` and `suchi doctor` list redacted destinations, not
   observed traffic. `configured` covers enabled integrations such as OIDC,
   IMAP polling, HTTP OCR and model inference. `on-demand` covers optional
-  Microsoft sign-in and ChatGPT login and catalog requests. Microsoft OAuth
+  Vision OCR, Microsoft sign-in and ChatGPT login and catalog requests. Microsoft OAuth
   becomes configured when an enabled mailbox needs token refresh.
 </Note>
 
