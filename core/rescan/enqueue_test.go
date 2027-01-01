@@ -5,6 +5,7 @@ package rescan_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -132,6 +133,29 @@ func TestOptions_Validate(t *testing.T) {
 		err := (rescan.Options{SystemID: 1, Stale: c.stale}).Validate()
 		if (err != nil) != c.wantErr {
 			t.Errorf("Stale=%q: err=%v wantErr=%v", c.stale, err, c.wantErr)
+		}
+	}
+}
+
+func TestVisionRequiresExplicitUnlockedInputs(t *testing.T) {
+	ctx := t.Context()
+	d, owner := setupDB(t)
+	id := seedDoc(t, ctx, d, owner, "scan", 0)
+	if _, err := d.ExecWrite(ctx, `UPDATE documents SET mime_type='application/pdf', encryption_state='encrypted' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	opts := rescan.Options{SystemID: 1, IDs: []int64{id}, OCREngine: "vision", VisionTarget: "selected"}
+	if n, err := rescan.Enqueue(ctx, d, opts); !errors.Is(err, rescan.ErrUnsupportedVisionInput) || n != 0 {
+		t.Fatalf("locked vision enqueue=%d err=%v", n, err)
+	}
+	for _, invalid := range []rescan.Options{
+		{SystemID: 1, OCREngine: "vision", VisionTarget: "selected"},
+		{SystemID: 1, IDs: []int64{id}, OCREngine: "vision"},
+		{SystemID: 1, IDs: []int64{id}, OCREngine: "unknown"},
+		{SystemID: 1, IDs: []int64{id}, OCREngine: "vision", VisionTarget: "selected", OCRLanguages: []string{"eng"}},
+	} {
+		if err := invalid.Validate(); err == nil {
+			t.Errorf("accepted invalid override: %+v", invalid)
 		}
 	}
 }

@@ -39,6 +39,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/netutil"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/httpocr"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/postingest"
+	"github.com/johnnybravo-xyz/suchi/core/pipeline/visionocr"
 	"github.com/johnnybravo-xyz/suchi/core/render/view"
 	"github.com/johnnybravo-xyz/suchi/core/rescan"
 	"github.com/johnnybravo-xyz/suchi/core/settings"
@@ -101,7 +102,8 @@ func HasSealedCredentials(ctx context.Context, d *db.DB) (bool, error) {
 		    OR EXISTS (SELECT 1 FROM email_accounts WHERE length(sealed_secret) > 0)
 		    OR EXISTS (SELECT 1 FROM local_auth_totp)
 		    OR EXISTS (SELECT 1 FROM settings WHERE key GLOB 'llm.*_sealed')
-	`).Scan(&sealed)
+		    OR EXISTS (SELECT 1 FROM settings WHERE key = ? AND json_type(value_json, '$.api_key_sealed') IS NOT NULL)
+	`, settings.KeyVisionOCR).Scan(&sealed)
 	return sealed, err
 }
 
@@ -448,6 +450,24 @@ func Run(ctx context.Context, opts Options) error {
 			"dpi", runtimeScanSplit.DPI)
 	}
 
+	apiSrv, err := api.New(d, cas, trashService, actions, log)
+	if err != nil {
+		log.Error("main.api.new", "err", err.Error())
+		return fmt.Errorf("main.api.new: %w", err)
+	}
+	apiSrv.LLMAEAD = decryptKey
+	apiSrv.ManagedVision = settings.VisionOCRConfig{
+		Mode: "custom", EndpointURL: cfg.VisionOCRURL, Model: cfg.VisionOCRModel,
+		APIKey: cfg.VisionOCRAPIKey, EgressAck: cfg.VisionOCRHosted,
+	}
+	apiSrv.VisionClassifier = func() visionocr.Options {
+		c := llm.Config()
+		if c.SubscriptionProvider != "" || c.EndpointURL == "" {
+			return visionocr.Options{}
+		}
+		return visionocr.Options{Endpoint: strings.TrimRight(c.EndpointURL, "/") + "/chat/completions", Model: c.Model, APIKey: c.APIKey}
+	}
+
 	disp.Register(postingest.New(
 		d, cas, actions, log,
 		postingest.WithLanguages(runtimePrefs.OCRLanguages),
@@ -463,6 +483,7 @@ func Run(ctx context.Context, opts Options) error {
 			DjVu:   cfg.DjvuMaxContentBytes,
 		}),
 		postingest.WithOCREngines(cfg.OCREngines),
+		postingest.WithVisionOCR(apiSrv.ResolveVisionOCR),
 		postingest.WithHTTPOCR(httpocr.Options{
 			Endpoint: cfg.OCRHTTPURL, APIKey: cfg.OCRHTTPAPIKey, Timeout: cfg.OCRHTTPTimeout,
 		}),
@@ -593,11 +614,6 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("main.routes: %w", err)
 	}
 
-	apiSrv, err := api.New(d, cas, trashService, actions, log)
-	if err != nil {
-		log.Error("main.api.new", "err", err.Error())
-		return fmt.Errorf("main.api.new: %w", err)
-	}
 	tlsConfig, pairingPin, err := listenerTLS(cfg)
 	if err != nil {
 		return err
@@ -617,7 +633,6 @@ func Run(ctx context.Context, opts Options) error {
 		return la.PrepareSession(r)
 	}
 	apiSrv.EmailChangeModeFor = emailChangeModeFor
-	apiSrv.LLMAEAD = decryptKey
 	apiSrv.SubscriptionProvider = func(id string) (settings.SubscriptionProvider, bool) {
 		provider, ok := subscriptions.Provider(id)
 		if !ok {

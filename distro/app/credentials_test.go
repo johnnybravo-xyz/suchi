@@ -20,6 +20,15 @@ func TestArchiveKeyDoesNotReplaceLostKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := settings.SaveVisionOCR(ctx, d, settings.VisionOCRConfig{Mode: "custom", APIKey: "vision-only"}, key); err != nil {
+		t.Fatal(err)
+	}
+	if sealed, err := HasSealedCredentials(ctx, d); err != nil || !sealed {
+		t.Fatalf("lost key would strand Vision OCR: %v", err)
+	}
+	if err := settings.Delete(ctx, d, settings.KeyVisionOCR); err != nil {
+		t.Fatal(err)
+	}
 	secret := "test model credential"
 	if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, key, &secret); err != nil {
 		t.Fatal(err)

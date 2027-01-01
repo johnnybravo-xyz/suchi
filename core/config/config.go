@@ -116,6 +116,10 @@ type Config struct {
 	OCRHTTPURL       string
 	OCRHTTPAPIKey    string
 	OCRHTTPTimeout   time.Duration
+	VisionOCRURL     string
+	VisionOCRModel   string
+	VisionOCRAPIKey  string
+	VisionOCRHosted  bool
 	ExtractEgressAck bool
 
 	// Scan-intake preprocessing knobs. Blank-page detection runs
@@ -384,7 +388,20 @@ func Load() (*Config, error) {
 		if c.OCRHTTPAPIKey, err = readSecret("OCR_HTTP_API_KEY"); err != nil {
 			return nil, err
 		}
-		if err := validateOCRHTTPConfig(c); err != nil {
+		if c.OCRHTTPURL, _, err = ocrEndpoint("OCR_HTTP_URL", c.OCRHTTPURL, "EXTRACT_EGRESS_ACK", c.ExtractEgressAck); err != nil {
+			return nil, err
+		}
+	}
+	c.VisionOCRModel = strings.TrimSpace(env("VISION_OCR_MODEL", ""))
+	if endpoint := strings.TrimSpace(env("VISION_OCR_URL", "")); endpoint != "" || c.VisionOCRModel != "" {
+		if endpoint == "" || c.VisionOCRModel == "" {
+			return nil, errors.New("VISION_OCR_URL and VISION_OCR_MODEL must be configured together")
+		}
+		c.VisionOCRURL, c.VisionOCRHosted, err = ocrEndpoint("VISION_OCR_URL", endpoint, "VISION_OCR_EGRESS_ACK", env("VISION_OCR_EGRESS_ACK", "") == "true")
+		if err != nil {
+			return nil, err
+		}
+		if c.VisionOCRAPIKey, err = readSecret("VISION_OCR_API_KEY"); err != nil {
 			return nil, err
 		}
 	}
@@ -470,37 +487,26 @@ func parseOCREngines(raw string) ([]string, error) {
 	return engines, nil
 }
 
-func validateOCRHTTPConfig(c *Config) error {
-	raw := strings.TrimSpace(c.OCRHTTPURL)
+func ocrEndpoint(name, raw, ackKey string, acknowledged bool) (string, bool, error) {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return errors.New("OCR_HTTP_URL is required when OCR_ENGINE includes http")
+		return "", false, errors.New("OCR_HTTP_URL is required when OCR_ENGINE includes http")
 	}
 	u, err := url.Parse(raw)
-	if err != nil {
-		return fmt.Errorf("OCR_HTTP_URL: %w", err)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Opaque != "" {
+		return "", false, fmt.Errorf("%s: must be an absolute http or https URL with a host", name)
 	}
-	scheme := strings.ToLower(u.Scheme)
-	if (scheme != "http" && scheme != "https") || u.Hostname() == "" || u.Opaque != "" {
-		return errors.New("OCR_HTTP_URL: must be an absolute http or https URL with a host")
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
+		return "", false, fmt.Errorf("%s: userinfo, query and fragment are not allowed", name)
 	}
-	if u.User != nil {
-		return errors.New("OCR_HTTP_URL: userinfo is not allowed")
+	hosted := !netutil.IsLocalHost(u.Hostname())
+	if hosted && u.Scheme != "https" {
+		return "", false, fmt.Errorf("%s: non-local endpoint must use https", name)
 	}
-	if u.RawQuery != "" || u.ForceQuery {
-		return errors.New("OCR_HTTP_URL: query is not allowed")
+	if hosted && !acknowledged {
+		return "", false, fmt.Errorf("%s: non-local endpoint requires %s=true", name, ackKey)
 	}
-	if strings.Contains(raw, "#") {
-		return errors.New("OCR_HTTP_URL: fragment is not allowed")
-	}
-	local := netutil.IsLocalHost(u.Hostname())
-	if !local && scheme != "https" {
-		return errors.New("OCR_HTTP_URL: non-local endpoint must use https")
-	}
-	if !local && !c.ExtractEgressAck {
-		return errors.New("OCR_HTTP_URL: non-local endpoint requires EXTRACT_EGRESS_ACK=true")
-	}
-	c.OCRHTTPURL = u.String()
-	return nil
+	return u.String(), hosted, nil
 }
 
 func validateOriginURL(name, raw string) error {

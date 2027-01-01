@@ -41,6 +41,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 	"github.com/johnnybravo-xyz/suchi/core/authz"
 	"github.com/johnnybravo-xyz/suchi/core/automations"
+	"github.com/johnnybravo-xyz/suchi/core/netutil"
 	renderpaths "github.com/johnnybravo-xyz/suchi/core/render/paths"
 	"github.com/johnnybravo-xyz/suchi/core/render/view"
 	"github.com/johnnybravo-xyz/suchi/core/rescan"
@@ -134,17 +135,38 @@ func (s *Server) BulkEdit(w http.ResponseWriter, r *http.Request) {
 
 	// Language discovery may run Tesseract. Never probe inside the writer or
 	// for an ordinary rescan, which resolves live settings at execution time.
+	var ocrEngine, visionTarget string
 	var ocrLanguages []string
-	if raw, present := body.Parameters["ocr_languages"]; body.Method == "rescan_enqueue" && present && len(authorized) > 0 {
-		status, err := s.effectivePreferences(r.Context())
-		if err != nil {
-			s.serverErr(w, "bulk_edit.rescan_languages", err)
+	if body.Method == "rescan_enqueue" && len(authorized) > 0 && len(body.Parameters) > 0 {
+		engine, hasEngine := body.Parameters["ocr_engine"]
+		languages, hasLanguages := body.Parameters["ocr_languages"]
+		switch {
+		case hasEngine && len(body.Parameters) == 2 && !hasLanguages:
+			opts, err := s.ResolveVisionOCR(r.Context())
+			if err != nil {
+				s.serverErr(w, "vision.resolve", err)
+				return
+			}
+			visionTarget = opts.Target()
+			if engine != rescan.OCREngineVision || opts.Model == "" || body.Parameters["vision_target"] != visionTarget {
+				s.writeError(w, http.StatusBadRequest, "bad_parameters", "Choose the current Vision OCR model again")
+				return
+			}
+			ocrEngine = rescan.OCREngineVision
+		case !hasLanguages || len(body.Parameters) != 1:
+			s.writeError(w, http.StatusBadRequest, "bad_parameters", "provide only ocr_engine or ocr_languages")
 			return
-		}
-		ocrLanguages = selectedRescanLanguages(raw, status.availableRescanLanguages(r.Context()))
-		if len(ocrLanguages) == 0 {
-			s.writeError(w, http.StatusBadRequest, "bad_parameters", "ocr_languages must be a nonempty list of distinct available OCR language codes")
-			return
+		case hasLanguages:
+			status, err := s.effectivePreferences(r.Context())
+			if err != nil {
+				s.serverErr(w, "bulk_edit.rescan_languages", err)
+				return
+			}
+			ocrLanguages = selectedRescanLanguages(languages, status.availableRescanLanguages(r.Context()))
+			if len(ocrLanguages) == 0 {
+				s.writeError(w, http.StatusBadRequest, "bad_parameters", "ocr_languages must be a nonempty list of distinct available OCR language codes")
+				return
+			}
 		}
 	}
 
@@ -171,9 +193,13 @@ func (s *Server) BulkEdit(w http.ResponseWriter, r *http.Request) {
 			if len(authorized) == 0 {
 				return nil
 			}
-			_, err := rescan.EnqueueInTx(r.Context(), tx, rescan.Options{
-				SystemID: systemID, IDs: authorized, OCRLanguages: ocrLanguages,
+			n, err := rescan.EnqueueInTx(r.Context(), tx, rescan.Options{
+				SystemID: systemID, IDs: authorized, OCREngine: ocrEngine, OCRLanguages: ocrLanguages, VisionTarget: visionTarget,
 			})
+			// Selection excludes Trash. Don't report a vision job for a skipped ID.
+			if err == nil && ocrEngine != "" && n != len(decisions) {
+				return rescan.ErrUnsupportedVisionInput
+			}
 			return err
 		}
 		if err := s.applyBulkEdit(r, tx, systemID, body.Method, body.Parameters, authorized); err != nil {
@@ -199,7 +225,7 @@ func (s *Server) BulkEdit(w http.ResponseWriter, r *http.Request) {
 			s.writeError(w, http.StatusConflict, "rendered_layout_requires_archive_number", "this folder layout requires an archive serial number")
 			return
 		}
-		if errors.Is(err, errBadParams) {
+		if errors.Is(err, errBadParams) || errors.Is(err, rescan.ErrUnsupportedVisionInput) {
 			s.writeError(w, http.StatusBadRequest, "bad_parameters", err.Error())
 			return
 		}
@@ -528,7 +554,14 @@ func (s *Server) rescanLanguages(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"available": available})
+	choices := map[string]any{"available": available}
+	if opts, err := s.ResolveVisionOCR(r.Context()); err != nil {
+		s.Log.Warn("vision.unavailable", "err", err)
+	} else if opts.Model != "" {
+		_, local, _ := netutil.ValidateLLMEndpoint(opts.Endpoint, true)
+		choices["vision"] = map[string]any{"model": opts.Model, "hosted": !local, "target": opts.Target()}
+	}
+	s.writeJSON(w, http.StatusOK, choices)
 }
 
 func (status RuntimePreferencesStatus) availableRescanLanguages(ctx context.Context) []string {

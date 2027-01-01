@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -472,6 +473,74 @@ func TestLLMAPIKey_SealedAndResolved(t *testing.T) {
 	}
 	if got.APIKey != "secret-key" {
 		t.Fatalf("APIKey = %q", got.APIKey)
+	}
+}
+
+func TestVisionOCRSealedSnapshot(t *testing.T) {
+	ctx, d, box := t.Context(), setupDB(t), testSecretBox{}
+	if got, err := settings.LoadVisionOCR(ctx, d, box); err != nil || got != (settings.VisionOCRConfig{Mode: "off"}) {
+		t.Fatalf("unset vision OCR: %+v, %v", got, err)
+	}
+	cfg := settings.VisionOCRConfig{
+		Mode: "custom", EndpointURL: "https://vision.example.test/v1/chat/completions",
+		Model: "vision", EgressAck: true, APIKey: "private-vision-key",
+	}
+	if err := settings.SaveVisionOCR(ctx, d, cfg, box); err != nil {
+		t.Fatal(err)
+	}
+	var stored json.RawMessage
+	if err := settings.Get(ctx, d, settings.KeyVisionOCR, &stored); err != nil {
+		t.Fatal(err)
+	}
+	public, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(stored, []byte(cfg.APIKey)) || bytes.Contains(public, []byte(cfg.APIKey)) {
+		t.Fatal("vision API key exposed in storage or public JSON")
+	}
+	wantPublic := cfg
+	wantPublic.APIKey = ""
+	if got, err := settings.LoadVisionOCR(ctx, d, nil); err != nil || got != wantPublic {
+		t.Fatalf("public vision OCR settings: %+v, %v", got, err)
+	}
+
+	replacement := cfg
+	replacement.EndpointURL = "https://other.example.test/v1/chat/completions"
+	replacement.APIKey = "other-key"
+	if err := settings.SaveVisionOCR(ctx, d, replacement, nil); err == nil {
+		t.Fatal("accepted a key without secret storage")
+	}
+	if got, err := settings.LoadVisionOCR(ctx, d, box); err != nil || got != cfg {
+		t.Fatalf("failed replacement changed endpoint or key: %v", err)
+	}
+}
+
+func TestVisionOCRClearsCustomKey(t *testing.T) {
+	ctx, d, box := t.Context(), setupDB(t), testSecretBox{}
+	cfg := settings.VisionOCRConfig{
+		Mode: "custom", EndpointURL: "https://vision.example.test/v1/chat/completions",
+		Model: "vision", EgressAck: true, APIKey: "private-vision-key",
+	}
+	for _, mode := range []string{"custom", "classifier", "off"} {
+		if err := settings.SaveVisionOCR(ctx, d, cfg, box); err != nil {
+			t.Fatal(err)
+		}
+		next := cfg
+		next.Mode = mode
+		if mode == "custom" {
+			next.APIKey = ""
+		}
+		if err := settings.SaveVisionOCR(ctx, d, next, nil); err != nil {
+			t.Fatal(err)
+		}
+		next.APIKey = ""
+		if mode == "off" {
+			next = settings.VisionOCRConfig{Mode: "off"}
+		}
+		if got, err := settings.LoadVisionOCR(ctx, d, box); err != nil || got != next {
+			t.Fatalf("%s retained a custom key or returned incorrect settings: %v", mode, err)
+		}
 	}
 }
 

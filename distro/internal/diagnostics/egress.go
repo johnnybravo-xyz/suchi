@@ -15,6 +15,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/db"
 	"github.com/johnnybravo-xyz/suchi/core/emailaccounts"
 	"github.com/johnnybravo-xyz/suchi/core/ingest/emailwatch/oauth"
+	"github.com/johnnybravo-xyz/suchi/core/settings"
 	llmclassifier "github.com/johnnybravo-xyz/suchi/plugins/llm-classifier"
 )
 
@@ -58,6 +59,17 @@ func EnumerateEgress(ctx context.Context, d *db.DB, cfg *config.Config, llmEndpo
 	}
 	if slices.Contains(cfg.OCREngines, "http") && cfg.OCRHTTPURL != "" {
 		add("configured ocr-http " + redactURL(cfg.OCRHTTPURL, false))
+	}
+	visionURL := cfg.VisionOCRURL
+	if visionURL == "" {
+		if saved, err := settings.LoadVisionOCR(ctx, d, nil); err != nil {
+			queryErrs = append(queryErrs, err)
+		} else {
+			visionURL = saved.EndpointURL
+		}
+	}
+	if visionURL != "" {
+		add("on-demand vision-ocr " + redactURL(visionURL, false))
 	}
 	sort.Strings(out)
 	return out, errors.Join(queryErrs...)

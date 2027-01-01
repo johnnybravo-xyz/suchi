@@ -38,7 +38,9 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/blob"
 	"github.com/johnnybravo-xyz/suchi/core/documentstate"
 	"github.com/johnnybravo-xyz/suchi/core/jobs"
+	"github.com/johnnybravo-xyz/suchi/core/pipeline/visionocr"
 	"github.com/johnnybravo-xyz/suchi/core/render/view"
+	"github.com/johnnybravo-xyz/suchi/core/settings"
 	"github.com/johnnybravo-xyz/suchi/core/trash"
 )
 
@@ -443,13 +445,23 @@ printf '%s\n' eng chi_sim script/Latin osd equ --help ../eng
 	check(`{"available":["chi_sim","eng","fra","script/Latin"]}`)
 	engines = []string{"http"}
 	check(`{"available":["eng","fra"]}`)
+	s.ManagedVision = settings.VisionOCRConfig{Mode: "custom", EndpointURL: "http://localhost/ocr", Model: "local-reader"}
+	target := func() string {
+		return (visionocr.Options{Endpoint: s.ManagedVision.EndpointURL, Model: s.ManagedVision.Model}).Target()
+	}
+	check(`{"available":["eng","fra"],"vision":{"hosted":false,"model":"local-reader","target":"` + target() + `"}}`)
 	t.Setenv("PATH", t.TempDir())
 	engines = []string{"tesseract"}
-	check(`{"available":[]}`)
+	check(`{"available":[],"vision":{"hosted":false,"model":"local-reader","target":"` + target() + `"}}`)
+	languages = []string{"eng"}
+	s.ManagedVision.EndpointURL = "https://hosted.example/ocr"
+	s.ManagedVision.EgressAck = true
+	check(`{"available":[],"vision":{"hosted":true,"model":"local-reader","target":"` + target() + `"}}`)
 }
 
 func TestBulkRescanLanguagesAreValidatedAndLimitedToAuthorizedJobs(t *testing.T) {
 	s := newBulkServer(t)
+	s.ManagedVision = settings.VisionOCRConfig{Mode: "custom", EndpointURL: "http://localhost/ocr", Model: "reader"}
 	inbox := seedStatsJDInbox(t, s.DB)
 	allowed := seedStatsDoc(t, s.DB, 1, "rescan-allowed", "Allowed", inbox, false, 0)
 	denied := seedStatsDoc(t, s.DB, 1, "rescan-denied", "Denied", inbox, false, 0)
@@ -495,13 +507,83 @@ func TestBulkRescanLanguagesAreValidatedAndLimitedToAuthorizedJobs(t *testing.T)
 	}
 	var total, overrides, defaults int
 	if err := s.DB.Read.QueryRow(`SELECT COUNT(*),
-		COUNT(*) FILTER (WHERE doc_id=? AND json_extract(payload,'$.ocr_languages')='["deu","eng"]'),
-		COUNT(*) FILTER (WHERE doc_id=? AND json_type(payload,'$.ocr_languages') IS NULL)
+		COUNT(*) FILTER (WHERE doc_id=? AND json_extract(payload,'$.ocr_languages')='["deu","eng"]'
+			AND json_type(payload,'$.ocr_engine') IS NULL),
+		COUNT(*) FILTER (WHERE doc_id=? AND json_type(payload,'$.ocr_languages') IS NULL
+			AND json_type(payload,'$.ocr_engine') IS NULL)
 		FROM jobs WHERE kind='post-ingest'`, allowed, allowed).Scan(&total, &overrides, &defaults); err != nil {
 		t.Fatal(err)
 	}
 	if total != 2 || overrides != 1 || defaults != 1 {
 		t.Fatalf("jobs: total=%d overrides=%d defaults=%d", total, overrides, defaults)
+	}
+}
+
+func TestBulkVisionRescanValidatesSelectionAndPreservesContent(t *testing.T) {
+	s := newBulkServer(t)
+	s.RuntimePreferencesReader = func(context.Context) (RuntimePreferencesStatus, error) {
+		t.Fatal("vision rescan must not probe archive OCR languages")
+		return RuntimePreferencesStatus{}, nil
+	}
+	inbox := seedStatsJDInbox(t, s.DB)
+	pdf := seedStatsDoc(t, s.DB, 1, "vision-pdf", "Scan", inbox, false, 0)
+	image := seedStatsDoc(t, s.DB, 1, "vision-image", "Photo", inbox, false, 0)
+	other := seedStatsDoc(t, s.DB, 2, "vision-other", "Notes", inbox, false, 0)
+	trashed := seedStatsDoc(t, s.DB, 1, "vision-trashed", "Trash", inbox, true, 1)
+	if _, err := s.DB.ExecWrite(t.Context(), `UPDATE documents
+		SET content='previous text', mime_type=CASE id WHEN ? THEN 'application/pdf'
+		WHEN ? THEN 'image/jpeg' ELSE 'text/plain' END`, pdf, image); err != nil {
+		t.Fatal(err)
+	}
+	p := memberPrincipal(1)
+	params := map[string]any{"ocr_engine": "vision"}
+	body := BulkEditRequest{Documents: []int64{pdf, other, image}, Method: "rescan_enqueue", Parameters: params}
+	if code, _ := doBulkEdit(t, s, body, p); code != http.StatusBadRequest {
+		t.Fatalf("disabled vision status=%d", code)
+	}
+	s.ManagedVision = settings.VisionOCRConfig{Mode: "custom", EndpointURL: "http://localhost/ocr", Model: "reader"}
+	params["vision_target"] = "old-destination"
+	if code, _ := doBulkEdit(t, s, body, p); code != http.StatusBadRequest {
+		t.Fatalf("stale target status=%d", code)
+	}
+	params["vision_target"] = (visionocr.Options{Endpoint: "http://localhost/ocr", Model: "reader"}).Target()
+	for _, bad := range []any{nil, "", "auto", "Vision", " vision", 1, []string{"vision"}} {
+		params["ocr_engine"] = bad
+		if code, _ := doBulkEdit(t, s, body, p); code != http.StatusBadRequest {
+			t.Fatalf("ocr_engine=%v status=%d", bad, code)
+		}
+	}
+	params["ocr_engine"] = "vision"
+	params["ocr_languages"] = []string{"eng"}
+	if code, _ := doBulkEdit(t, s, body, p); code != http.StatusBadRequest {
+		t.Fatalf("mixed overrides status=%d", code)
+	}
+	delete(params, "ocr_languages")
+	// The unsupported text document is only checked when authorized.
+	if code, _ := doBulkEdit(t, s, body, adminPrincipal(1)); code != http.StatusBadRequest {
+		t.Fatalf("unsupported batch status=%d", code)
+	}
+	code, result := doBulkEdit(t, s, body, p)
+	if code != http.StatusOK || result.Applied != 2 || result.Results[1].Code != "forbidden" {
+		t.Fatalf("mixed vision rescan status=%d result=%+v", code, result)
+	}
+	body.Documents = []int64{pdf, trashed}
+	if code, _ := doBulkEdit(t, s, body, p); code != http.StatusBadRequest {
+		t.Fatalf("trashed vision rescan status=%d", code)
+	}
+	body.Documents = []int64{other}
+	if code, result := doBulkEdit(t, s, body, p); code != http.StatusOK || result.Applied != 0 {
+		t.Fatalf("denied vision rescan status=%d result=%+v", code, result)
+	}
+	var total, valid int
+	if err := s.DB.Read.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT j.doc_id) FILTER (
+		WHERE j.doc_id IN (?,?) AND json_extract(j.payload,'$.ocr_engine')='vision'
+		AND json_type(j.payload,'$.ocr_languages') IS NULL AND d.content='previous text')
+		FROM jobs j JOIN documents d ON d.id=j.doc_id WHERE j.kind='post-ingest'`, pdf, image).Scan(&total, &valid); err != nil {
+		t.Fatal(err)
+	}
+	if total != 2 || valid != 2 {
+		t.Fatalf("vision jobs total=%d valid=%d", total, valid)
 	}
 }
 

@@ -47,6 +47,18 @@ func egressLog(t *testing.T, d *db.DB, endpoint string) string {
 	return output.String()
 }
 
+func TestVisionOCREgressRedactsProviderPath(t *testing.T) {
+	cfg := &config.Config{VisionOCRURL: "https://vision.example/private-tenant/v1/chat/completions"}
+	destinations, err := diagnostics.EnumerateEgress(t.Context(), openEgressDB(t), cfg, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := strings.Join(destinations, "\n")
+	if !strings.Contains(output, "on-demand vision-ocr https://vision.example") || strings.Contains(output, "private-tenant") {
+		t.Fatalf("unexpected vision destination: %s", output)
+	}
+}
+
 func TestSubscriptionEgressLog(t *testing.T) {
 	d := openEgressDB(t)
 	subscriptions := llmclassifier.NewSubscriptions(d, nil)

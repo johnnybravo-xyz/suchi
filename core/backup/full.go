@@ -19,6 +19,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/db"
 	"github.com/johnnybravo-xyz/suchi/core/gc"
 	"github.com/johnnybravo-xyz/suchi/core/internal/fsync"
+	"github.com/johnnybravo-xyz/suchi/core/settings"
 )
 
 const fullFormat = "suchi-full-v1"
@@ -156,6 +157,9 @@ func checkCredentials(ctx context.Context, d *db.DB, keyPath string) error {
 	key, err := crypto.LoadKey(keyPath)
 	if err != nil {
 		return err
+	}
+	if _, err := settings.LoadVisionOCR(ctx, d, key); err != nil {
+		return fmt.Errorf("verify vision OCR credential: %w", err)
 	}
 	rows, err := d.Read.QueryContext(ctx, `SELECT ciphertext,'' FROM decryption_passwords
 		UNION ALL SELECT sealed_secret,'' FROM email_accounts WHERE length(sealed_secret)>0

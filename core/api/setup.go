@@ -50,6 +50,8 @@ func (s *Server) registerArchiveConfiguration(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/admin/settings/llm/test", s.TestLLMSettings)
 	mux.HandleFunc("POST /api/admin/settings/llm/subscriptions/{provider}/{action}", s.SubscriptionLoginAction)
 	mux.HandleFunc("GET /api/admin/settings/llm/subscriptions/{provider}/models", s.SubscriptionModels)
+	mux.HandleFunc("GET /api/admin/settings/vision-ocr", s.visionSettings)
+	mux.HandleFunc("PATCH /api/admin/settings/vision-ocr", s.visionSettings)
 	mux.HandleFunc("GET /api/admin/settings/preferences", s.GetPreferences)
 	mux.HandleFunc("POST /api/admin/settings/preferences", s.SavePreferences)
 	mux.HandleFunc("GET /api/admin/settings/scan", s.GetScanSettings)

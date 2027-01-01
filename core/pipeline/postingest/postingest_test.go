@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io"
 	"log/slog"
 	"net/http"
@@ -32,6 +34,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/eml"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/httpocr"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/msg"
+	"github.com/johnnybravo-xyz/suchi/core/pipeline/visionocr"
 	renderview "github.com/johnnybravo-xyz/suchi/core/render/view"
 	"github.com/johnnybravo-xyz/suchi/core/rescan"
 	"github.com/johnnybravo-xyz/suchi/core/ui"
@@ -74,7 +77,7 @@ func TestPostContentUsesOneClassifierStateSnapshot(t *testing.T) {
 			calls++
 			return true
 		}))
-	if err := h.postContentSteps(ctx, h.log, docID); err != nil {
+	if err := h.postContentSteps(ctx, h.log, docID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 1 {
@@ -222,6 +225,10 @@ func TestHandleRoutesDjVuBeforeGenericImage(t *testing.T) {
 }
 
 func TestPDFContentAuthority(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("unexpected vision request for a PDF with accepted text")
+	}))
+	defer server.Close()
 	tests := []struct {
 		name       string
 		pdfText    string
@@ -271,8 +278,12 @@ func TestPDFContentAuthority(t *testing.T) {
 				cas, testActions(t),
 				slog.New(slog.NewTextHandler(io.Discard, nil)),
 				WithOCREngines([]string{OCREngineTesseract}),
+				WithVisionOCR(testVision(server.URL)),
 			)
 			if err := h.Handle(ctx, pluginapi.Event{DocID: docID}); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.Handle(ctx, pluginapi.Event{DocID: docID, Payload: map[string]any{"ocr_engine": "vision", "vision_target": testVisionTarget(server.URL)}}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -448,6 +459,197 @@ func TestRescanOCRLanguagesSurviveRetryWithoutChangingArchiveDefaults(t *testing
 	}
 }
 
+func testVision(endpoint string) func(context.Context) (visionocr.Options, error) {
+	return func(context.Context) (visionocr.Options, error) {
+		return visionocr.Options{Endpoint: endpoint, Model: "reader"}, nil
+	}
+}
+
+func testVisionTarget(endpoint string) string {
+	return (visionocr.Options{Endpoint: endpoint, Model: "reader"}).Target()
+}
+
+func TestManualVisionOCR(t *testing.T) {
+	bin := t.TempDir()
+	var page bytes.Buffer
+	if err := jpeg.Encode(&page, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
+		t.Fatal(err)
+	}
+	jpegPath := filepath.Join(bin, "page.jpg")
+	if err := os.WriteFile(jpegPath, page.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeExecutable(t, filepath.Join(bin, "qpdf"), `#!/bin/sh
+case "$*" in
+  *--show-npages*) echo 1 ;;
+  *--list-attachments*) exit 0 ;;
+  *) /bin/cat in.pdf ;;
+esac
+`)
+	writeExecutable(t, filepath.Join(bin, "pdftotext"), "#!/bin/sh\nexit 0\n")
+	writeExecutable(t, filepath.Join(bin, "pdftoppm"), fmt.Sprintf("#!/bin/sh\n/bin/cat %q\n", jpegPath))
+	writeExecutable(t, filepath.Join(bin, "magick"), "#!/bin/sh\necho '%PDF-1.7' > out.pdf\n")
+	writeExecutable(t, filepath.Join(bin, "ocrmypdf"), "#!/bin/sh\n/bin/cp in.pdf out.pdf\necho 'ordinary text' > text.txt\n")
+	t.Setenv("PATH", bin)
+
+	for _, mime := range []string{"application/pdf", "image/jpeg"} {
+		t.Run(mime, func(t *testing.T) {
+			d, cas := openPostIngestHarness(t)
+			body := []byte("%PDF-1.7")
+			if mime == "image/jpeg" {
+				body = page.Bytes()
+			}
+			docID := seedPostIngestDocument(t, d, cas, mime, body)
+			if _, err := d.ExecWrite(t.Context(), `
+				UPDATE documents SET content='original text', content_source='server',
+				    archive_blob=original_blob, archive_size=original_size WHERE id=?`, docID); err != nil {
+				t.Fatal(err)
+			}
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch requests.Add(1) {
+				case 1:
+					w.WriteHeader(http.StatusServiceUnavailable)
+				case 2:
+					io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":" "}}]}`)
+				default:
+					io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"vision transcription"}}]}`)
+				}
+			}))
+			defer server.Close()
+			var logs bytes.Buffer
+			h := New(d, cas, testActions(t), slog.New(slog.NewTextHandler(&logs, nil)),
+				WithOCREngines([]string{OCREngineOCRmyPDF}),
+				WithVisionOCR(testVision(server.URL)))
+			opts := rescan.Options{SystemID: 1, IDs: []int64{docID}, OCREngine: rescan.OCREngineVision, VisionTarget: testVisionTarget(server.URL)}
+			if n, err := rescan.Enqueue(t.Context(), d, opts); err != nil || n != 1 {
+				t.Fatalf("enqueue: n=%d err=%v", n, err)
+			}
+			var raw string
+			if err := d.Read.QueryRow(`SELECT payload FROM jobs WHERE kind=? AND doc_id=?`, Kind, docID).Scan(&raw); err != nil {
+				t.Fatal(err)
+			}
+			event := pluginapi.Event{DocID: docID, Payload: map[string]any{"raw": raw}}
+			for _, failure := range []string{"outage", "blank response"} {
+				if err := h.Handle(t.Context(), event); err == nil {
+					t.Fatalf("%s: vision rescan succeeded", failure)
+				}
+				var intact bool
+				if err := d.Read.QueryRow(`
+					SELECT content='original text' AND content_source='server'
+					       AND archive_blob=original_blob AND pipeline_version_content=0
+					       AND NOT EXISTS (SELECT 1 FROM audit_events WHERE action='document.ingested')
+					FROM documents WHERE id=?`, docID).Scan(&intact); err != nil || !intact {
+					t.Fatalf("%s: previous extraction intact=%v, err=%v", failure, intact, err)
+				}
+			}
+			for _, want := range []struct{ engine, text string }{
+				{"vision", "vision transcription"},
+				{"ocrmypdf", "ordinary text"},
+			} {
+				if err := h.Handle(t.Context(), event); err != nil {
+					t.Fatal(err)
+				}
+				var text, engine string
+				if err := d.Read.QueryRow(`
+					SELECT d.content, json_extract(a.after_json, '$.ocr_engine')
+					FROM documents d JOIN audit_events a ON a.object_id=d.id AND a.system_id=d.system_id
+					WHERE d.id=? AND a.action='document.ingested' ORDER BY a.id DESC LIMIT 1`, docID).Scan(&text, &engine); err != nil {
+					t.Fatal(err)
+				}
+				if strings.TrimSpace(text) != want.text || engine != want.engine || requests.Load() != 3 {
+					t.Fatalf("text=%q engine=%q vision calls=%d", text, engine, requests.Load())
+				}
+				if !strings.Contains(logs.String(), "engine="+want.engine) || strings.Contains(logs.String(), want.text) {
+					t.Fatalf("unexpected OCR logging: %s", logs.String())
+				}
+				event.Payload = nil // The next ordinary job must not use Vision.
+			}
+		})
+	}
+}
+
+func TestBlankOrdinaryOCRRetainsServerText(t *testing.T) {
+	bin := t.TempDir()
+	writeExecutable(t, filepath.Join(bin, "qpdf"), "#!/bin/sh\n/bin/cat in.pdf\n")
+	writeExecutable(t, filepath.Join(bin, "pdftotext"), "#!/bin/sh\nexit 0\n")
+	writeExecutable(t, filepath.Join(bin, "magick"), "#!/bin/sh\necho '%PDF-1.7' > out.pdf\n")
+	writeExecutable(t, filepath.Join(bin, "ocrmypdf"), "#!/bin/sh\n/bin/cp in.pdf out.pdf\n: > text.txt\n")
+	t.Setenv("PATH", bin)
+	qr := filepath.Join(bin, "code.png")
+	writeQRPNG(t, qr, "receipt-123")
+	png, err := os.ReadFile(qr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mime := range []string{"application/pdf", "image/png"} {
+		t.Run(mime, func(t *testing.T) {
+			d, cas := openPostIngestHarness(t)
+			body := []byte("%PDF-1.7")
+			if mime == "image/png" {
+				body = png
+			}
+			docID := seedPostIngestDocument(t, d, cas, mime, body)
+			h := New(d, cas, testActions(t), slog.New(slog.NewTextHandler(io.Discard, nil)),
+				WithOCREngines([]string{OCREngineOCRmyPDF}))
+			if err := h.updateDoc(t.Context(), docID, "prior vision text", "", "", 0); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.Handle(t.Context(), pluginapi.Event{DocID: docID}); err != nil {
+				t.Fatal(err)
+			}
+			var text, source, note string
+			if err := d.Read.QueryRow(`SELECT content, content_source, extraction_note FROM documents WHERE id=?`, docID).Scan(&text, &source, &note); err != nil {
+				t.Fatal(err)
+			}
+			if text != "prior vision text" || source != "server" || note != "" {
+				t.Fatalf("text=%q source=%q note=%q", text, source, note)
+			}
+		})
+	}
+}
+
+func TestVisionRescanRejectsUnavailableInputs(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	d, cas := openPostIngestHarness(t)
+	docID := seedPostIngestDocument(t, d, cas, "text/plain", []byte("different text"))
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+	}))
+	defer server.Close()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	disabled := New(d, cas, testActions(t), log)
+	enabled := New(d, cas, testActions(t), log, WithVisionOCR(testVision(server.URL)))
+	valid := `{"ocr_engine":"vision","vision_target":"` + testVisionTarget(server.URL) + `"}`
+	for _, tc := range []struct {
+		mime, raw string
+		handler   *Handler
+	}{
+		{"text/plain", valid, enabled},
+		{"image/png", valid, enabled},
+		{"application/pdf", valid, enabled},
+		{"image/png", `{"ocr_engine":"vision","vision_target":"stale"}`, enabled},
+		{"image/png", `{"ocr_engine":"vision"}`, disabled},
+		{"image/png", `{"ocr_engine":"vision","ocr_languages":["eng"]}`, enabled},
+		{"image/png", `{"ocr_engine":true}`, enabled},
+		{"image/png", `{"ocr_engine":"unknown"}`, enabled},
+	} {
+		if _, err := d.ExecWrite(t.Context(), `UPDATE documents SET content='keep me', content_source='server', mime_type=? WHERE id=?`, tc.mime, docID); err != nil {
+			t.Fatal(err)
+		}
+		err := tc.handler.Handle(t.Context(), pluginapi.Event{DocID: docID, Payload: map[string]any{"raw": tc.raw}})
+		if err == nil {
+			t.Fatalf("accepted %s %s", tc.mime, tc.raw)
+		}
+		var text string
+		if err := d.Read.QueryRow(`SELECT content FROM documents WHERE id=?`, docID).Scan(&text); err != nil || text != "keep me" || requests.Load() != 0 {
+			t.Fatalf("%s %s: text=%q vision calls=%d err=%v", tc.mime, tc.raw, text, requests.Load(), err)
+		}
+	}
+}
+
 func TestOrderedOCREnginesFallBackAfterHTTPFailure(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusServiceUnavailable} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
@@ -481,11 +683,11 @@ echo "local fallback text $4"
 				WithOCREngines([]string{OCREngineHTTP, OCREngineTesseract}),
 				WithHTTPOCR(httpocr.Options{Endpoint: server.URL}),
 			)
-			out, err := h.runOCR(t.Context(), h.log, []byte("pdf"), false, []string{"fra", "eng"})
+			out, err := h.runOCR(t.Context(), h.log, []byte("pdf"), false, &postIngestPayload{OCRLanguages: []string{"fra", "eng"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.TrimSpace(out.Text) != "local fallback text eng" || out.Note != "" {
+			if out.Engine != OCREngineTesseract || strings.TrimSpace(out.Text) != "local fallback text eng" || out.Note != "" {
 				t.Fatalf("OCR output = %+v", out)
 			}
 			if strings.Join(receivedLanguages, ",") != "fra,eng" {
@@ -524,7 +726,7 @@ func TestOrderedOCREnginesRetainOnlyUnrecoveredFailures(t *testing.T) {
 				WithOCREngines([]string{OCREngineHTTP, OCREngineTesseract}),
 				WithHTTPOCR(httpocr.Options{Endpoint: server.URL}),
 			)
-			out, err := h.runOCR(t.Context(), h.log, []byte("pdf"), false, nil)
+			out, err := h.runOCR(t.Context(), h.log, []byte("pdf"), false, &postIngestPayload{})
 			if tc.wantError {
 				if err == nil || !strings.Contains(err.Error(), "HTTP 503") {
 					t.Fatalf("runOCR error = %v", err)
@@ -564,7 +766,7 @@ func TestOrderedOCREnginesStopOnCancellation(t *testing.T) {
 		WithOCREngines([]string{OCREngineHTTP, OCREngineTesseract}),
 		WithHTTPOCR(httpocr.Options{Endpoint: server.URL}),
 	)
-	if _, err := h.runOCR(ctx, h.log, []byte("pdf"), false, nil); !errors.Is(err, context.Canceled) {
+	if _, err := h.runOCR(ctx, h.log, []byte("pdf"), false, &postIngestPayload{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("runOCR error = %v, want context cancellation", err)
 	}
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
@@ -615,7 +817,7 @@ func TestOCRmyPDFArchiveWaitsForFallbackOutcome(t *testing.T) {
 				WithHTTPOCR(httpocr.Options{Endpoint: server.URL}),
 			)
 
-			out, err := h.runOCR(t.Context(), h.log, []byte("archive candidate"), false, nil)
+			out, err := h.runOCR(t.Context(), h.log, []byte("archive candidate"), false, &postIngestPayload{})
 			if tc.wantError {
 				if err == nil || !strings.Contains(err.Error(), "HTTP 503") {
 					t.Fatalf("runOCR error = %v", err)
@@ -1053,11 +1255,20 @@ printf 'segment-%%s' "$4"
 	}
 	assertSplitState(t, d, parentID, false, 0)
 
-	fanOut, err = h.fanOutSegments(ctx, h.log, parentID, []byte("source pdf"), segments)
+	fanOut, err = h.fanOutPlan(ctx, h.log, parentID, "", []byte("source pdf"),
+		&docsplit.Result{Mode: docsplit.ModeSeparator, Segments: segments},
+		&postIngestPayload{OCREngine: OCREngineVision}, "application/pdf", nil)
 	if err != nil || !fanOut {
 		t.Fatalf("retry fan-out = (%v, %v), want success", fanOut, err)
 	}
 	assertSplitState(t, d, parentID, true, 2)
+	var overrides int
+	if err := d.Read.QueryRow(`
+		SELECT count(*) FROM jobs j JOIN documents d ON d.id=j.doc_id
+		WHERE d.split_origin_id=? AND j.kind=? AND json_extract(j.payload, '$.ocr_engine') IS NOT NULL`,
+		parentID, Kind).Scan(&overrides); err != nil || overrides != 0 {
+		t.Fatalf("vision override propagated to %d split children: %v", overrides, err)
+	}
 
 	rows, err := d.Read.QueryContext(ctx, `
 		SELECT title, split_origin_id, source_mtime, sensitivity,

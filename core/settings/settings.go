@@ -41,6 +41,7 @@ const (
 
 	KeyBackupIntervalHours = "backup.interval_hours"
 	KeyOCRLanguages        = "ocr.languages" // JSON array of ISO codes
+	KeyVisionOCR           = "ocr.vision"
 	KeyScanASNMode         = "scan.asn_mode"
 	KeyScanASNPrefix       = "scan.asn_prefix"
 	KeyScanSplitDPI        = "scan.split_dpi"
@@ -433,6 +434,76 @@ func sealLLMAPIKey(box SecretBox, apiKey string) (sealedSecret, error) {
 	}, nil
 }
 
+func openLLMAPIKey(box SecretBox, secret sealedSecret) (string, error) {
+	if secret.Version != 1 || len(secret.Ciphertext) == 0 {
+		return "", errors.New("settings: invalid sealed LLM API key")
+	}
+	if box == nil {
+		return "", errors.New("settings: cannot open LLM API key without secret storage")
+	}
+	plaintext, err := box.Open(secret.Ciphertext)
+	if err != nil {
+		return "", fmt.Errorf("open LLM API key: %w", err)
+	}
+	return string(plaintext), nil
+}
+
+// VisionOCRConfig binds image consent to a specific endpoint and model.
+// Classifier mode records that destination but never copies its credential.
+type VisionOCRConfig struct {
+	Mode        string `json:"mode"`
+	EndpointURL string `json:"endpoint_url"`
+	Model       string `json:"model"`
+	EgressAck   bool   `json:"egress_ack"`
+	APIKey      string `json:"-"`
+}
+
+// Keep the destination and sealed key in one row so a concurrent replacement
+// cannot pair one endpoint with another endpoint's credential.
+type storedVisionOCR struct {
+	VisionOCRConfig
+	APIKeySealed *sealedSecret `json:"api_key_sealed,omitempty"`
+}
+
+// LoadVisionOCR returns the saved configuration, or off if unset. Diagnostics
+// can pass a nil box to read just the public fields.
+func LoadVisionOCR(ctx context.Context, d *db.DB, box SecretBox) (VisionOCRConfig, error) {
+	var stored storedVisionOCR
+	var target any = &stored
+	if box == nil {
+		target = &stored.VisionOCRConfig
+	}
+	if err := Get(ctx, d, KeyVisionOCR, target); errors.Is(err, ErrNotFound) {
+		return VisionOCRConfig{Mode: "off"}, nil
+	} else if err != nil {
+		return VisionOCRConfig{}, err
+	}
+	if stored.APIKeySealed != nil {
+		key, err := openLLMAPIKey(box, *stored.APIKeySealed)
+		if err != nil {
+			return VisionOCRConfig{}, err
+		}
+		stored.APIKey = key
+	}
+	return stored.VisionOCRConfig, nil
+}
+
+// SaveVisionOCR replaces the entire validated configuration, including the key.
+func SaveVisionOCR(ctx context.Context, d *db.DB, cfg VisionOCRConfig, box SecretBox) error {
+	if cfg.Mode == "off" {
+		return Delete(ctx, d, KeyVisionOCR)
+	}
+	stored := storedVisionOCR{VisionOCRConfig: cfg}
+	if cfg.Mode == "custom" && cfg.APIKey != "" {
+		secret, err := sealLLMAPIKey(box, cfg.APIKey)
+		if err != nil {
+			return err
+		}
+		stored.APIKeySealed = &secret
+	}
+	return Set(ctx, d, KeyVisionOCR, stored)
+}
+
 // ResolveLLMConfig starts with boot configuration and fills unconfigured
 // fields from database settings. LoadFile promotes file values into the
 // environment before this runs, so explicit file and environment values both
@@ -459,17 +530,11 @@ func ResolveLLMConfig(ctx context.Context, database *db.DB, fb LLMConfig, box Se
 	if !envSet("LLM_API_KEY", "LLM_API_KEY_FILE") {
 		var secret sealedSecret
 		if err := Get(ctx, database, KeyLLMAPIKeySealed, &secret); err == nil {
-			if secret.Version != 1 || len(secret.Ciphertext) == 0 {
-				return LLMConfig{}, errors.New("settings: invalid sealed LLM API key")
-			}
-			if box == nil {
-				return LLMConfig{}, errors.New("settings: cannot open LLM API key without secret storage")
-			}
-			plaintext, err := box.Open(secret.Ciphertext)
+			key, err := openLLMAPIKey(box, secret)
 			if err != nil {
-				return LLMConfig{}, fmt.Errorf("open LLM API key: %w", err)
+				return LLMConfig{}, err
 			}
-			out.APIKey = string(plaintext)
+			out.APIKey = key
 		} else if !errors.Is(err, ErrNotFound) {
 			return LLMConfig{}, err
 		}

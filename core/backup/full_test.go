@@ -165,7 +165,7 @@ func TestFullRestore(t *testing.T) {
 }
 
 func TestFullModelCredentials(t *testing.T) {
-	for _, setting := range []string{"llm.chatgpt_sealed", settings.KeyLLMAPIKeySealed} {
+	for _, setting := range []string{"llm.chatgpt_sealed", settings.KeyLLMAPIKeySealed, settings.KeyVisionOCR} {
 		t.Run(setting, func(t *testing.T) {
 			ctx := t.Context()
 			dir, parent := t.TempDir(), t.TempDir()
@@ -181,12 +181,20 @@ func TestFullModelCredentials(t *testing.T) {
 			if err := migrations.Prepare(ctx, d, slog.Default()); err != nil {
 				t.Fatal(err)
 			}
-			if setting == settings.KeyLLMAPIKeySealed {
+			switch setting {
+			case settings.KeyVisionOCR:
+				if err := settings.SaveVisionOCR(ctx, d, settings.VisionOCRConfig{
+					Mode: "custom", EndpointURL: "https://model.example.test/v1/chat/completions",
+					Model: "vision", APIKey: "test-vision-key", EgressAck: true,
+				}, box); err != nil {
+					t.Fatal(err)
+				}
+			case settings.KeyLLMAPIKeySealed:
 				apiKey := "test-api-key"
 				if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, box, &apiKey); err != nil {
 					t.Fatal(err)
 				}
-			} else {
+			default:
 				sealed, err := box.Seal([]byte(`{"refresh_token":"test","account_id":"test"}`))
 				if err != nil {
 					t.Fatal(err)

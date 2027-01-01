@@ -207,6 +207,10 @@ automatic SQLite snapshot catalog. Backup and restore sync the inventory
 before publication. Except on Windows they also sync the top-level directories
 before renaming the private stage, then sync its parent.
 
+`ocr.vision` in `settings` stores the approved endpoint, model, consent and
+optional sealed custom key together. Classifier reuse never copies its key.
+Full backup verification checks the key and clone isolation deletes the row.
+
 `recovery.go` checks the database and authenticates sealed credentials, including
 subscription tokens and API keys, before optionally stripping access in `clone.go`.
 A normal restore writes directly into the private CAS and saves completed

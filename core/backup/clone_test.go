@@ -43,6 +43,13 @@ func TestIsolateClone(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
+	vision := settings.VisionOCRConfig{
+		Mode: "classifier", EndpointURL: "https://model.example.test/v1/chat/completions",
+		Model: "vision", EgressAck: true,
+	}
+	if err := settings.SaveVisionOCR(ctx, d, vision, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := IsolateClone(ctx, d); err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +84,18 @@ func TestIsolateClone(t *testing.T) {
 	}
 	if watch := settings.ResolveFSWatchConfig(ctx, d, settings.FSWatchConfig{}); watch != (settings.FSWatchConfig{}) {
 		t.Fatal("watcher still configured")
+	}
+	if got, err := settings.LoadVisionOCR(ctx, d, nil); err != nil || got != (settings.VisionOCRConfig{Mode: "off"}) {
+		t.Fatalf("vision OCR still configured or unreadable: %v", err)
+	}
+	if err := settings.SaveVisionOCR(ctx, d, vision, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckClone(ctx, d); err == nil {
+		t.Fatal("accepted copied vision OCR consent even though inference is disabled")
+	}
+	if err := settings.Delete(ctx, d, settings.KeyVisionOCR); err != nil {
+		t.Fatal(err)
 	}
 	if err := settings.Set(ctx, d, "llm.chatgpt_sealed", "copied"); err != nil {
 		t.Fatal(err)

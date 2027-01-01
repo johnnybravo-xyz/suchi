@@ -146,6 +146,17 @@ bounds and deployment isolation explicit. The supplied Compose limits apply
 to the whole container, including helpers, not individual parsers. See
 [Docker Compose](/getting-started#docker-compose) for sizing.
 
+`distro/app` supplies `api.Server.ResolveVisionOCR` to `postingest` and
+exposes the active non-subscription classifier snapshot for reuse. Boot
+configuration overrides stored settings. The worker resolves once per job
+attempt and rejects a destination that differs from the picker selection.
+Only explicit rescan jobs can select `core/pipeline/visionocr`, outside the
+fallback list. It renders and transcribes pages sequentially outside the
+writer, with a ten-minute document deadline. Only complete results enter
+the existing text and classification path. `document.ingested` records
+`ocr_engine` for successful server OCR. Verify with
+`go test ./core/pipeline/visionocr ./core/pipeline/postingest -run 'Vision|OCR'`.
+
 `core/pipeline/postingest` owns a private OCR engine interface and ordered
 fallback. Local adapters call `core/pipeline/tessocr` or
 `core/pipeline/ocrmypdf`; the HTTP adapter calls `core/pipeline/httpocr` outside

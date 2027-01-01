@@ -48,6 +48,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/qpdf"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/tessocr"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/thumb"
+	"github.com/johnnybravo-xyz/suchi/core/pipeline/visionocr"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/zugferd"
 	renderpaths "github.com/johnnybravo-xyz/suchi/core/render/paths"
 	"github.com/johnnybravo-xyz/suchi/core/render/view"
@@ -72,6 +73,9 @@ type postIngestPayload struct {
 	EmailFilesOnly     bool   `json:"email_files_only,omitempty"`
 
 	OCRLanguages []string `json:"ocr_languages,omitempty"`
+	OCREngine    string   `json:"ocr_engine,omitempty"`
+	VisionTarget string   `json:"vision_target,omitempty"`
+	vision       visionocr.Options
 }
 
 // PostClassifyKind is the job kind the LLM classifier plugin's Subscriber
@@ -119,6 +123,7 @@ const (
 	OCREngineTesseract = "tesseract"
 	OCREngineOCRmyPDF  = "ocrmypdf"
 	OCREngineHTTP      = "http"
+	OCREngineVision    = "vision" // manual rescan only, never an archive fallback
 )
 
 // Handler chains qpdf → pdf-inspector → ocrmypdf, updates the
@@ -139,6 +144,7 @@ type Handler struct {
 	limits          ContentLimits
 	ocrEngineNames  []string
 	httpOCR         httpocr.Options
+	visionOCR       func(context.Context) (visionocr.Options, error)
 	scanBlank       ScanBlank
 	scanSplit       ScanSplit
 	scanSplitState  func() ScanSplit // optional live marker-analysis state
@@ -254,6 +260,11 @@ func WithHTTPOCR(opts httpocr.Options) Option {
 	return func(h *Handler) { h.httpOCR = opts }
 }
 
+// WithVisionOCR supplies the validated provider for explicit vision rescans.
+func WithVisionOCR(resolve func(context.Context) (visionocr.Options, error)) Option {
+	return func(h *Handler) { h.visionOCR = resolve }
+}
+
 // WithScanBlank enables/tunes blank-page detection. When Enabled=true,
 // post-ingest runs pageanalyze after qpdf normalize and trims blank
 // pages from the working copy before pdf-inspector + OCR. The CAS
@@ -321,7 +332,25 @@ func (h *Handler) Kinds() []string { return []string{Kind} }
 // in state=dead and shows up in /api/tasks/.
 func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 	log := h.log.With("doc_id", e.DocID)
-	job := decodePostIngestPayload(e.Payload)
+	job, err := decodePostIngestPayload(e.Payload)
+	if err != nil {
+		return fmt.Errorf("%w: invalid post-ingest payload", jobs.ErrTerminal)
+	}
+	if job.OCREngine != "" {
+		if job.OCREngine != OCREngineVision || job.OCRLanguages != nil {
+			return fmt.Errorf("%w: invalid OCR override", jobs.ErrTerminal)
+		}
+		if h.visionOCR == nil {
+			return fmt.Errorf("%w: vision OCR is not configured", jobs.ErrTerminal)
+		}
+		job.vision, err = h.visionOCR(ctx)
+		if err != nil {
+			return err
+		}
+		if job.vision.Model == "" || job.vision.Target() != job.VisionTarget {
+			return fmt.Errorf("%w: vision OCR settings changed; rescan again", jobs.ErrTerminal)
+		}
+	}
 	skipMarkerPlanning := job.SkipMarkerPlanning
 	scanSplit := h.scanSplit
 	if h.scanSplitState != nil {
@@ -351,7 +380,6 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 	// ASN-enabled PDFs are validated from immutable accepted bytes before any
 	// automation, pre-consume metadata, MIME, or decryption state mutation.
 	if asnPreflightEnabled(scanSplit) && !skipMarkerPlanning {
-		var err error
 		input, err = h.loadDoc(ctx, e.DocID)
 		if err != nil {
 			return fmt.Errorf("load doc: %w", err)
@@ -389,7 +417,6 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 	}
 
 	if !inputLoaded {
-		var err error
 		input, err = h.loadDoc(ctx, e.DocID)
 		if err != nil {
 			return fmt.Errorf("load doc: %w", err)
@@ -449,6 +476,9 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		}
 	}
 	format := mimeutil.Lookup(mime)
+	if job.OCREngine == OCREngineVision && !format.IsPDF() && !format.IsRasterImage() {
+		return fmt.Errorf("%w: vision OCR requires a PDF or raster image", jobs.ErrTerminal)
+	}
 
 	// Outlook .msg path: convert to RFC 822 via msgconvert, then fall
 	// through to the same handleEmail() as .eml so Message-Id dedup,
@@ -466,7 +496,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 			if err := h.updateDoc(ctx, e.DocID, "", note, "", 0); err != nil {
 				return err
 			}
-			return h.postContentSteps(ctx, log, e.DocID)
+			return h.postContentSteps(ctx, log, e.DocID, "")
 		}
 		log.Info("post-ingest.route.msg", "eml_bytes", len(res.EML),
 			"took", res.Duration.String())
@@ -491,7 +521,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 			// Skip render/classify after they have been removed.
 			return nil
 		}
-		return h.postContentSteps(ctx, log, e.DocID)
+		return h.postContentSteps(ctx, log, e.DocID, "")
 	}
 
 	// DjVu path: djvutxt extracts the embedded text layer.
@@ -510,7 +540,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		if err := h.updateDoc(ctx, e.DocID, res.Text, note, "", 0); err != nil {
 			return err
 		}
-		return h.postContentSteps(ctx, log, e.DocID)
+		return h.postContentSteps(ctx, log, e.DocID, "")
 	}
 
 	// Raster image path: wrap to PDF, run OCR, and merge barcode tokens. Standard
@@ -524,6 +554,12 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 			log.Info("post-ingest.image.decode_failed", "err", berr.Error())
 		}
 		barcodeTokens := barcode.TokensFor(bcs)
+		// Barcode tokens supplement OCR, but are not a replacement for a
+		// prior transcription if wrapping or OCR yields no text.
+		barcodeOnly := barcodeTokens
+		if barcodeOnly != "" && strings.TrimSpace(input.Content) != "" {
+			barcodeOnly = ""
+		}
 
 		pdfRes, perr := imgpdf.Convert(ctx, bytes.NewReader(origBytes), log,
 			imgpdf.Options{Ext: strings.TrimPrefix(format.Extension, ".")})
@@ -533,17 +569,20 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		if pdfRes.Skipped || len(pdfRes.PDF) == 0 {
 			log.Info("post-ingest.route.image.imgpdf_skipped",
 				"mime", mime, "reason", pdfRes.StderrTail)
+			if job.OCREngine == OCREngineVision {
+				return fmt.Errorf("%w: cannot prepare image for vision OCR", jobs.ErrTerminal)
+			}
 			note := "image to PDF: " + firstNonEmpty(pdfRes.StderrTail, "not available")
-			if err := h.updateDoc(ctx, e.DocID, barcodeTokens, note, "", 0); err != nil {
+			if err := h.updateDoc(ctx, e.DocID, barcodeOnly, note, "", 0); err != nil {
 				return err
 			}
-			return h.postContentSteps(ctx, log, e.DocID)
+			return h.postContentSteps(ctx, log, e.DocID, "")
 		}
 		log.Info("post-ingest.route.image.wrapped",
 			"mime", mime, "pdf_bytes", len(pdfRes.PDF),
 			"took", pdfRes.Duration.String())
 
-		ocr, err := h.runOCR(ctx, log, pdfRes.PDF, true, job.OCRLanguages)
+		ocr, err := h.runOCR(ctx, log, pdfRes.PDF, true, &job)
 		if err != nil {
 			return fmt.Errorf("image.ocr: %w", err)
 		}
@@ -567,16 +606,15 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 			}
 		}
 		content := ocrContent
-		if barcodeTokens != "" {
-			if content != "" {
-				content += "\n"
-			}
-			content += barcodeTokens
+		if content == "" {
+			content = barcodeOnly
+		} else if barcodeTokens != "" {
+			content += "\n" + barcodeTokens
 		}
 		if err := h.updateDoc(ctx, e.DocID, content, ocr.Note, archiveBlob, archiveSize); err != nil {
 			return err
 		}
-		return h.postContentSteps(ctx, log, e.DocID)
+		return h.postContentSteps(ctx, log, e.DocID, ocr.Engine)
 	}
 
 	// Fallback image path — any image/* type imgpdf doesn't handle
@@ -593,7 +631,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		if err := h.updateDoc(ctx, e.DocID, content, note, "", 0); err != nil {
 			return err
 		}
-		return h.postContentSteps(ctx, log, e.DocID)
+		return h.postContentSteps(ctx, log, e.DocID, "")
 	}
 
 	// EPUB and office documents route through anydoc. A missing binary is a
@@ -617,7 +655,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		if err := h.updateDoc(ctx, e.DocID, res.Text, note, "", 0); err != nil {
 			return err
 		}
-		return h.postContentSteps(ctx, log, e.DocID)
+		return h.postContentSteps(ctx, log, e.DocID, "")
 	}
 
 	// Text sources — plain text, markdown, HTML. The blob IS the content;
@@ -637,7 +675,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		if err := h.updateDoc(ctx, e.DocID, text, "file contains no text", "", 0); err != nil {
 			return err
 		}
-		return h.postContentSteps(ctx, log, e.DocID)
+		return h.postContentSteps(ctx, log, e.DocID, "")
 	}
 
 	if !format.IsPDF() {
@@ -645,7 +683,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		if err := h.updateDoc(ctx, e.DocID, "", "no text extractor for "+mime, "", 0); err != nil {
 			return err
 		}
-		return h.postContentSteps(ctx, log, e.DocID)
+		return h.postContentSteps(ctx, log, e.DocID, "")
 	}
 
 	// 1. qpdf normalize (with password candidates). ASN preflight already
@@ -712,8 +750,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 	var (
 		content       string
 		contentSource = "server"
-		archiveBlob   string
-		archiveSize   int64
+		ocr           ocrOutput
 		note          string
 	)
 
@@ -728,12 +765,15 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		contentSource = "device_ocr"
 		log.Info("post-ingest.route.device_ocr", "chars", len([]rune(content)))
 	} else {
-		// No accepted text exists; run the configured server OCR path.
-		ocr, err := h.runOCR(ctx, log, pdfBytes, false, job.OCRLanguages)
+		// Do not send pages when we couldn't determine whether the PDF is text-native.
+		if job.OCREngine == OCREngineVision && ins.Skipped {
+			return fmt.Errorf("%w: cannot inspect PDF before vision OCR", jobs.ErrTerminal)
+		}
+		ocr, err = h.runOCR(ctx, log, pdfBytes, false, &job)
 		if err != nil {
 			return err
 		}
-		content, archiveBlob, archiveSize = ocr.Text, ocr.ArchiveBlob, ocr.ArchiveSize
+		content = ocr.Text
 		note = fmt.Sprintf("pdftotext found %d characters", ins.NonBlank)
 		if ins.Skipped {
 			note = "pdftotext: " + firstNonEmpty(ins.StderrTail, "skipped")
@@ -741,7 +781,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		note += "; " + ocr.Note
 	}
 
-	if err := h.updateDocWithSource(ctx, e.DocID, content, contentSource, note, archiveBlob, archiveSize); err != nil {
+	if err := h.updateDocWithSource(ctx, e.DocID, content, contentSource, note, ocr.ArchiveBlob, ocr.ArchiveSize); err != nil {
 		return err
 	}
 
@@ -756,7 +796,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		}
 	}
 
-	return h.postContentSteps(ctx, log, e.DocID)
+	return h.postContentSteps(ctx, log, e.DocID, ocr.Engine)
 }
 
 func asnPreflightEnabled(cfg ScanSplit) bool {
@@ -1214,6 +1254,8 @@ func (h *Handler) fanOutPlan(
 			`, childID, parentID); err != nil {
 				return err
 			}
+			// A language selection carries over; permission to send this
+			// document to vision OCR does not apply to newly created children.
 			payload, err := json.Marshal(postIngestPayload{
 				SHA256: part.blob, Size: part.size, MIME: childMIME,
 				Filename: job.Filename, SourcePath: job.SourcePath,
@@ -1967,6 +2009,7 @@ func (h *Handler) ocrLanguages() []string {
 // ocrOutput is the selected OCR result. ArchiveBlob is empty unless OCRmyPDF's
 // candidate won or every engine failed softly after it produced an archive.
 type ocrOutput struct {
+	Engine      string
 	Text        string
 	ArchiveBlob string
 	ArchiveSize int64
@@ -2082,10 +2125,22 @@ func (h *Handler) configuredOCREngine(name string) (ocrEngine, error) {
 	}
 }
 
-// runOCR tries the configured engines in order. Retryable failures are ignored
-// only when a later engine returns text; otherwise they keep the durable job
-// retryable.
-func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte, imageInput bool, languages []string) (ocrOutput, error) {
+// runOCR handles explicit vision jobs separately: neither the archive chain
+// nor a failed vision transcription may fall back to the other.
+func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte, imageInput bool, job *postIngestPayload) (ocrOutput, error) {
+	if job.OCREngine == OCREngineVision {
+		limit := h.limits.PDF
+		if limit == 0 {
+			limit = pdfinspector.DefaultMaxTextBytes
+		}
+		text, err := visionocr.Extract(ctx, pdfBytes, job.vision, int(limit))
+		if err != nil {
+			return ocrOutput{}, err
+		}
+		return h.persistOCRCandidate(log, OCREngineVision, ocrCandidate{Text: text})
+	}
+
+	languages := job.OCRLanguages
 	if len(languages) == 0 {
 		languages = h.ocrLanguages()
 	}
@@ -2128,8 +2183,7 @@ func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte,
 			continue
 		}
 		if strings.TrimSpace(candidate.Text) != "" {
-			log.Info("post-ingest.route.ocr", "engine", engineName, "text_chars", len(candidate.Text))
-			return h.persistOCRCandidate(candidate)
+			return h.persistOCRCandidate(log, engineName, candidate)
 		}
 		if len(candidate.ArchivePDF) > 0 {
 			pendingArchive = candidate.ArchivePDF
@@ -2142,22 +2196,24 @@ func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte,
 	if len(retryable) > 0 {
 		return ocrOutput{}, errors.Join(retryable...)
 	}
-	return h.persistOCRCandidate(ocrCandidate{
+	return h.persistOCRCandidate(log, "", ocrCandidate{
 		ArchivePDF: pendingArchive,
 		Note:       strings.Join(notes, "; "),
 	})
 }
 
-func (h *Handler) persistOCRCandidate(candidate ocrCandidate) (ocrOutput, error) {
-	out := ocrOutput{Text: candidate.Text, Note: candidate.Note}
-	if len(candidate.ArchivePDF) == 0 {
-		return out, nil
+func (h *Handler) persistOCRCandidate(log *slog.Logger, engine string, candidate ocrCandidate) (ocrOutput, error) {
+	out := ocrOutput{Engine: engine, Text: candidate.Text, Note: candidate.Note}
+	if len(candidate.ArchivePDF) > 0 {
+		ref, err := h.cas.Put(bytes.NewReader(candidate.ArchivePDF))
+		if err != nil {
+			return ocrOutput{}, fmt.Errorf("cas put archive: %w", err)
+		}
+		out.ArchiveBlob, out.ArchiveSize = ref.SHA256, ref.Size
 	}
-	ref, err := h.cas.Put(bytes.NewReader(candidate.ArchivePDF))
-	if err != nil {
-		return ocrOutput{}, fmt.Errorf("cas put archive: %w", err)
+	if engine != "" {
+		log.Info("post-ingest.route.ocr", "engine", engine, "text_chars", len(candidate.Text))
 	}
-	out.ArchiveBlob, out.ArchiveSize = ref.SHA256, ref.Size
 	return out, nil
 }
 
@@ -2203,7 +2259,7 @@ func usableOCRLanguages(ctx context.Context, log *slog.Logger, configured []stri
 // PDF and image paths: automations, rendered-view refresh, and the
 // LLM classify handoff. Extracted so both entry paths share exactly
 // one implementation.
-func (h *Handler) postContentSteps(ctx context.Context, log *slog.Logger, docID int64) error {
+func (h *Handler) postContentSteps(ctx context.Context, log *slog.Logger, docID int64, ocrEngine string) error {
 	var systemID int64
 	if err := h.db.Read.QueryRowContext(ctx, `SELECT system_id FROM documents WHERE id = ?`, docID).Scan(&systemID); err != nil {
 		return err
@@ -2259,10 +2315,14 @@ func (h *Handler) postContentSteps(ctx context.Context, log *slog.Logger, docID 
 	var title sql.NullString
 	_ = h.db.Read.QueryRowContext(ctx,
 		`SELECT title FROM documents WHERE id = ?`, docID).Scan(&title)
+	after := map[string]any{"title": title.String}
+	if ocrEngine != "" {
+		after["ocr_engine"] = ocrEngine
+	}
 	audit.Log(ctx, h.db, log, audit.Event{
 		SystemID: systemID,
 		Action:   "document.ingested", ObjectKind: "document", ObjectID: docID,
-		After: map[string]any{"title": title.String},
+		After: after,
 	})
 	return nil
 }
@@ -2341,26 +2401,26 @@ func (h *Handler) generateThumb(ctx context.Context, log *slog.Logger, docID int
 }
 
 // The dispatcher supplies raw JSON; in-process callers can pass decoded fields.
-// Decode once so the whole job, including split children, sees the same inputs.
-func decodePostIngestPayload(p map[string]any) postIngestPayload {
+// Reject partial decodes rather than silently changing OCR selection.
+func decodePostIngestPayload(p map[string]any) (postIngestPayload, error) {
 	var job postIngestPayload
 	if len(p) == 0 {
-		return job
+		return job, nil
 	}
 	if raw, ok := p["raw"].(string); ok {
-		_ = json.Unmarshal([]byte(raw), &job)
-		if len(p) == 1 {
-			return job
+		if err := json.Unmarshal([]byte(raw), &job); err != nil || len(p) == 1 {
+			return job, err
 		}
 	}
-	if fields, err := json.Marshal(p); err == nil {
-		_ = json.Unmarshal(fields, &job)
+	fields, err := json.Marshal(p)
+	if err == nil {
+		err = json.Unmarshal(fields, &job)
 	}
-	return job
+	return job, err
 }
 
 // documentInput is the immutable row state needed to route one ingest job.
-// Content and ContentSource carry only API-accepted provisional device OCR.
+// Content and ContentSource distinguish provisional device OCR from prior extractions.
 type documentInput struct {
 	OriginalBlob  string
 	MIME          string
@@ -2404,8 +2464,8 @@ func (h *Handler) readBlob(sha string) ([]byte, error) {
 	return io.ReadAll(rc)
 }
 
-// updateDoc writes server-authoritative output. Empty or skipped server output
-// must not erase accepted provisional device text.
+// updateDoc writes server-authoritative output. A blank rescan must not erase
+// the current device or server text, even if it landed while OCR was running.
 func (h *Handler) updateDoc(ctx context.Context, id int64, content, note, archBlob string, archSize int64) error {
 	return h.updateDocWithSource(ctx, id, content, "server", note, archBlob, archSize)
 }
@@ -2436,19 +2496,19 @@ func (h *Handler) updateDocWithSource(
 			archBlobArg = archBlob
 			archSizeArg = archSize
 		}
-		emptyOutput := strings.TrimSpace(content) == ""
+		emptyOutput := content == ""
 		_, err := tx.ExecContext(ctx, `
 			UPDATE documents
 			SET content = CASE
-			        WHEN ? AND content_source = 'device_ocr' THEN content
+			        WHEN ? AND octet_length(content) > 0 THEN content
 			        ELSE ?
 			    END,
 			    content_source = CASE
-			        WHEN ? AND content_source = 'device_ocr' THEN content_source
+			        WHEN ? AND octet_length(content) > 0 THEN content_source
 			        ELSE ?
 			    END,
 			    extraction_note = CASE
-			        WHEN ? AND content_source = 'device_ocr' THEN ''
+			        WHEN ? AND octet_length(content) > 0 THEN ''
 			        ELSE ?
 			    END,
 			    archive_blob = ?, archive_size = ?,

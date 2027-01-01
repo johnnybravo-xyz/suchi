@@ -15,6 +15,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -23,12 +24,18 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/db"
 	"github.com/johnnybravo-xyz/suchi/core/jd/systems"
 	"github.com/johnnybravo-xyz/suchi/core/jobs"
+	"github.com/johnnybravo-xyz/suchi/core/mimeutil"
 )
 
 // PostIngestKind mirrors postingest.Kind. Duplicated as a constant
 // here so this package doesn't import postingest (see package-doc).
 // If postingest.Kind ever changes, this constant must move with it.
 const PostIngestKind = "post-ingest"
+
+// OCREngineVision is a manual override, never an archive default.
+const OCREngineVision = "vision"
+
+var ErrUnsupportedVisionInput = errors.New("vision OCR requires live, unlocked PDFs or raster images")
 
 // Recheck the same exclusions when an approved rescan selects its work.
 // A document can have been queued or stopped since the proposal was created.
@@ -63,7 +70,9 @@ type Options struct {
 	// from automatic proposals. Explicit rescans do not set this.
 	OnlyRunnable bool
 
-	// OCRLanguages overrides the archive languages for this rescan only.
+	// Engine and language overrides are mutually exclusive and job-local.
+	OCREngine    string
+	VisionTarget string
 	OCRLanguages []string
 
 	// Pipeline version constants at the caller's binary. Passed in
@@ -77,10 +86,11 @@ type Options struct {
 // so the CLI can share the same struct for its preview output —
 // otherwise there'd be two Row types and one would drift.
 type Row struct {
-	ID     int64
-	SHA256 string
-	Size   int64
-	MIME   string
+	ID        int64
+	SHA256    string
+	Size      int64
+	MIME      string
+	Encrypted bool
 	// HasContent — used by the CLI's --estimate to guess whether a
 	// doc still needs OCR or is content-populated already.
 	HasContent bool
@@ -93,13 +103,18 @@ type ProposalTarget struct {
 	Title string `json:"title"`
 }
 
-// Validate returns an error if Options carries a nonsense
-// combination — currently just an unknown --stale kind. Kept as a
-// separate step so callers can print a nice usage message before
-// Enqueue would otherwise no-op silently.
+// Validate checks filters and per-job overrides before selecting documents.
 func (o Options) Validate() error {
 	if o.SystemID <= 0 {
 		return fmt.Errorf("rescan: system required")
+	}
+	if o.OCREngine != "" {
+		if o.OCREngine != OCREngineVision {
+			return fmt.Errorf("rescan: unsupported OCR engine %q", o.OCREngine)
+		}
+		if len(o.IDs) == 0 || len(o.OCRLanguages) > 0 || o.VisionTarget == "" {
+			return fmt.Errorf("rescan: vision OCR requires a target, explicit document IDs and no language override")
+		}
 	}
 	switch o.Stale {
 	case "", "ocr", "llm", "content":
@@ -122,7 +137,7 @@ func selectRows(ctx context.Context, q systems.Queryer, opts Options) ([]Row, er
 	where, args := buildFilters(opts)
 	rows, err := q.QueryContext(ctx, `
 		SELECT d.id, COALESCE(d.original_blob, ''), COALESCE(d.original_size, 0),
-		       COALESCE(d.mime_type, ''),
+		       COALESCE(d.mime_type, ''), COALESCE(d.encryption_state, '') = 'encrypted',
 		       COALESCE(octet_length(d.content), 0) > 0
 		FROM documents d
 		WHERE d.trashed_at IS NULL`+where+`
@@ -136,7 +151,7 @@ func selectRows(ctx context.Context, q systems.Queryer, opts Options) ([]Row, er
 	var matched int64
 	for rows.Next() {
 		var r Row
-		if err := rows.Scan(&r.ID, &r.SHA256, &r.Size, &r.MIME, &r.HasContent); err != nil {
+		if err := rows.Scan(&r.ID, &r.SHA256, &r.Size, &r.MIME, &r.Encrypted, &r.HasContent); err != nil {
 			return nil, err
 		}
 		if opts.SampleSize <= 0 {
@@ -178,6 +193,9 @@ func Enqueue(ctx context.Context, d *db.DB, opts Options) (int, error) {
 // EnqueueSelected queues the exact rows returned by Select with opts, without
 // drawing another sample. On failure the count includes only committed batches.
 func EnqueueSelected(ctx context.Context, d *db.DB, opts Options, picks []Row) (int, error) {
+	if err := opts.Validate(); err != nil {
+		return 0, err
+	}
 	const batchSize = 200
 	enqueued := 0
 	for i := 0; i < len(picks); i += batchSize {
@@ -206,12 +224,20 @@ func EnqueueInTx(ctx context.Context, tx *sql.Tx, opts Options) (int, error) {
 
 func enqueueRows(ctx context.Context, tx *sql.Tx, opts Options, picks []Row) error {
 	for _, row := range picks {
+		if opts.OCREngine == OCREngineVision {
+			format := mimeutil.Lookup(row.MIME)
+			if row.Encrypted || (!format.IsPDF() && !format.IsRasterImage()) {
+				return ErrUnsupportedVisionInput
+			}
+		}
 		payload, err := json.Marshal(struct {
 			SHA256       string   `json:"sha256"`
 			Size         int64    `json:"size"`
 			MIME         string   `json:"mime_type"`
+			OCREngine    string   `json:"ocr_engine,omitempty"`
+			VisionTarget string   `json:"vision_target,omitempty"`
 			OCRLanguages []string `json:"ocr_languages,omitempty"`
-		}{row.SHA256, row.Size, row.MIME, opts.OCRLanguages})
+		}{row.SHA256, row.Size, row.MIME, opts.OCREngine, opts.VisionTarget, opts.OCRLanguages})
 		if err != nil {
 			return err
 		}

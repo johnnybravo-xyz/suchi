@@ -44,6 +44,11 @@ retryable failure leaves the job retryable. OCRmyPDF archive bytes enter CAS
 only after that decision, so later text discards a pending archive and job
 retries persist none. No engine-attempt or provider provenance schema is added.
 
+A manual `ocr_engine: "vision"` rescan uses the same queue but bypasses the
+ordered chain for OCR-eligible inputs. The choice follows job retries, not
+new split children. Native and accepted device text still take precedence.
+See [manual Vision OCR](/formats#manual-vision-ocr) for limits and consent.
+
 For an explicit rescan, `GET /api/documents/rescan-languages` exposes only
 picker choices in an accessible system. It skips pack discovery when the archive
 has only one configured language. `BulkEdit` checks the optional ordered

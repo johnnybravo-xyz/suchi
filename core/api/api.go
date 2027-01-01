@@ -31,6 +31,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/i18n"
 	"github.com/johnnybravo-xyz/suchi/core/ingest/emailwatch/oauth"
 	"github.com/johnnybravo-xyz/suchi/core/jobs"
+	"github.com/johnnybravo-xyz/suchi/core/pipeline/visionocr"
 	"github.com/johnnybravo-xyz/suchi/core/settings"
 	"github.com/johnnybravo-xyz/suchi/core/trash"
 )
@@ -199,7 +200,9 @@ type Server struct {
 	TokenIssuer func(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, int64, error)
 	// Authz is the permission decision layer. New wires ACLAuthorizer;
 	// focused tests may substitute another implementation.
-	Authz authz.Authorizer
+	Authz            authz.Authorizer
+	ManagedVision    settings.VisionOCRConfig
+	VisionClassifier func() visionocr.Options
 	// deviceOCRMinConfidence gates provisional mobile OCR content. Mobile
 	// provenance is retained regardless of the threshold decision.
 	deviceOCRMinConfidence float64
