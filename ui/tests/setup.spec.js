@@ -6855,6 +6855,28 @@ for (const clipboard of ['available', 'denied']) {
   })
 }
 
+test('pinned mobile pairing shows the server and fingerprint instead of manual sign-in', async ({ page }) => {
+  await mockAPI(page)
+  const fingerprint = 'ab12'.repeat(16)
+  const code = 'a'.repeat(64)
+  const server = 'https://archive.example.test:8443'
+  const pairingURL = `suchi://pair?${new URLSearchParams({ v: '2', server, cert_sha256: fingerprint, code })}`
+  await page.route('**/api/mobile/pairing', route => route.request().method() === 'DELETE'
+    ? route.fulfill({ status: 204 })
+    : route.fulfill({ status: 201, json: {
+      code, pairing_url: pairingURL, expires_at: Math.floor(Date.now() / 1000) + 300,
+    } }))
+  await page.goto('/#/settings')
+  await page.getByRole('button', { name: 'Pair mobile app', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Pair mobile app', exact: true })
+  await dialog.getByRole('button', { name: 'Generate QR code' }).click()
+  await expect(dialog.getByText(server, { exact: true })).toBeVisible()
+  await expect(dialog.getByText(fingerprint, { exact: true })).toBeVisible()
+  await expect(dialog).toContainText('verify that the server address and certificate fingerprint')
+  await expect(dialog).not.toContainText('sign in manually')
+  await expect(dialog.locator('#pairing-link')).toHaveValue(pairingURL)
+})
+
 test('retries failed mobile pairing and removes expired QR secrets', async ({ page }) => {
   await mockAPI(page)
   let attempts = 0

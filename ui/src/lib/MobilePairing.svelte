@@ -20,6 +20,9 @@
   const scope = captureScope()
   let disposed = false
   const remaining = $derived(Math.max(0, Math.ceil((pairing?.expires_at || 0) - now / 1000)))
+  const active = $derived(remaining > 0)
+  const params = $derived(active ? new URL(pairing.pairing_url).searchParams : null)
+  const fingerprint = $derived(params?.get('cert_sha256'))
 
   async function cancelCode(code) {
     if (!code || session.user !== user) return
@@ -88,7 +91,12 @@
     <h3 id="pairing-title">{translate("mobilePairing.pairMobileApp")}</h3>
     <button class="btn sm" onclick={() => onClose?.()} aria-label={translate("mobilePairing.closeMobilePairing")}><Icon name="x" size={13} /></button>
   </div>
-  <p>{translate("mobilePairing.inTheSuchiAppChoose")} <strong>{translate("mobilePairing.scanQrCode")}</strong>{translate("mobilePairing.thenConfirmThisArchiveSAddressOn")}</p>
+  <p>{translate("mobilePairing.inTheSuchiAppChoose")} <strong>{translate("mobilePairing.scanQrCode")}</strong>{translate(fingerprint ? "mobilePairing.verifyCertificate" : "mobilePairing.thenConfirmThisArchiveSAddressOn")}</p>
+  {#if fingerprint}
+    <p class="certificate"><code>{params.get('server')}</code><br />
+      {translate("mobilePairing.fingerprint")} <code>{fingerprint}</code>
+    </p>
+  {/if}
   <form onsubmit={generate}>
     <div class="field">
       <label for="pairing-device">{translate("mobilePairing.deviceName")}</label>
@@ -99,7 +107,7 @@
     </button>
   </form>
   {#if error}<p class="err" role="alert">{error}</p>{/if}
-  {#if pairing && remaining > 0}
+  {#if active}
     <div class="pairing-code" aria-busy={busy}>
       <img src={pairing.qr_data_url} alt={translate("mobilePairing.scanThisQrCodeInTheSuchi")} width="320" height="320" />
       <p class="expiry">{translate("mobilePairing.expiresInValueValueUsableOnce", { "remaining": Math.floor(remaining / 60), "padStart": String(remaining % 60).padStart(2, '0') })}</p>
@@ -114,7 +122,9 @@
     <p role="status">{translate("mobilePairing.thisCodeHasExpiredGenerateANew")}</p>
   {/if}
   <p class="privacy">{translate("mobilePairing.anyoneWithThisCodeCanConnectAs")}</p>
-  <p class="fallback">{translate("mobilePairing.youCanAlsoEnterTheServerAddress")}</p>
+  {#if params && !fingerprint}
+    <p class="fallback">{translate("mobilePairing.youCanAlsoEnterTheServerAddress")}</p>
+  {/if}
   <div class="modal-actions">
     <button class="btn" onclick={() => onClose?.()}>{translate("mobilePairing.done")}</button>
   </div>
@@ -132,6 +142,7 @@
   .expiry { color:var(--muted);margin:8px 0 }
   .field button { align-self:flex-end }
   .mono { font-size:.76rem;min-width:0 }
+  .certificate { overflow-wrap:anywhere }
   .privacy, .fallback { color:var(--muted);font-size:.8rem }
   .copy-message { margin:0 }
 </style>

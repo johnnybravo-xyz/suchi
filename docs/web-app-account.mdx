@@ -80,6 +80,11 @@ and confirm the server address. It expires in five minutes. A new code replaces
 the old one; closing the dialog cancels unused codes. If scanning fails, copy
 the link and use **Paste pairing link** in the app.
 
+If the dialog shows a SHA-256 certificate fingerprint, check both the address
+and fingerprint on your phone against the dialog before connecting. Stop if
+either differs. Use the QR code or pairing link: manual sign-in can't carry
+the certificate pin.
+
 Each successful exchange adds a separate **Mobile app** entry showing device
 name, read/write access, connection and last-use dates. Updated apps let you name
 the device during confirmation, replacing the browser label. Existing entries
