@@ -19,6 +19,8 @@ Notable user-visible changes to Suchi are recorded here.
 
 ### Fixed
 
+- Recurring document trackers keep showing completed months across New Year
+  instead of starting over in January.
 - First-time setup and sign-in over HTTP on a LAN no longer fail with
   “cross-site request refused” when opened at the server's own address.
 - The profile language picker lists all bundled languages by their own names

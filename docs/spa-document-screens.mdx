@@ -254,8 +254,10 @@ cells. [Document dates](/document-dates) owns review/display behavior.
 
 Views separates saved `coverage` windows from ordinary filters. It shows two
 rows of trackers (three entries in one column) until expanded. `ViewMonths.svelte`
-requests counts only as a tracker comes into view, for the year nearest today
-in its range. `#/views?recurring=all` compares windows intersecting the selected
+requests counts only as a tracker comes into view. It sends `year` and
+`start_month` for the first 12 saved months or, once those have passed, the
+latest 12 finished months in range. The strip omits months outside the range.
+`#/views?recurring=all` compares windows intersecting the selected
 year. Each row uses its saved basis unless the user chooses a common one.
 `#/views?recurring=<id>` opens one checklist from Views, Dashboard or Omnibox;
 comparison links carry the year, start month, basis, gap filter and optional

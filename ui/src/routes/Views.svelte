@@ -21,7 +21,7 @@
   import RuleWorkspace from '../lib/RuleWorkspace.svelte'
   import ViewCoverage from '../lib/ViewCoverage.svelte'
   import ViewMonths from '../lib/ViewMonths.svelte'
-  import { cycleStart, cycleYear } from '../lib/viewCycle.js'
+  import { cycleStart } from '../lib/viewCycle.js'
   import RuleRow from '../lib/RuleRow.svelte'
   import RuleEmpty from '../lib/RuleEmpty.svelte'
   import RuleSection from '../lib/RuleSection.svelte'
@@ -138,15 +138,7 @@
     try {
       const raw = await listAllSavedViews(signal)
       if (signal.aborted) return
-      const current = localISODate().slice(0, 7)
-      views = raw.map(view => {
-        const filters = parseSavedViewFilters(view.filter_json)
-        if (!filters.coverage) return { ...view, filters }
-        const start = cycleStart(filters.coverage)
-        const first = cycleYear(filters.coverage.from, start)
-        const last = cycleYear(filters.coverage.to, start)
-        return { ...view, filters, year: Math.max(first, Math.min(last, cycleYear(current, start))) }
-      })
+      views = raw.map(view => ({ ...view, filters: parseSavedViewFilters(view.filter_json) }))
     } catch (ex) {
       if (!signal.aborted) loadError = ex.message || translate("views.couldNotLoadSavedViews2")
     } finally {

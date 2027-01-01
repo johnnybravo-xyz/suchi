@@ -69,6 +69,60 @@ test('recurring documents list each view once, then open only that checklist', a
   await expect(page.getByRole('link', { name: /Insurance/ })).toBeVisible()
 })
 
+test('trackers keep the saved months and December gaps across New Year', async ({ page }, testInfo) => {
+  await archive(page)
+  await page.clock.setFixedTime(new Date(2027, 0, 1))
+  const results = [
+    { id: 10, name: 'Rent', filter_json: '{"coverage":{"from":"2026-11","to":"2027-02","basis":"issued"}}' },
+    { id: 11, name: 'Bills', filter_json: '{"coverage":{"from":"2025-03","to":"2027-12","basis":"issued","start_month":4}}' },
+    { id: 12, name: 'Renewal', filter_json: '{"coverage":{"from":"2027-03","to":"2027-03","basis":"issued"}}' },
+  ]
+  await page.route('**/api/saved_views/?*', route => route.fulfill({ json: { results } }))
+  await page.route('**/api/saved_views/*/coverage?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    const months = Array(12).fill(0)
+    if (params.get('year') === '2026') months[11 - Number(params.get('start_month'))] = 1
+    return route.fulfill({ json: { months, unknown: 0 } })
+  })
+  await page.goto('/#/views')
+  const rent = page.getByRole('link', { name: /Rent/ })
+  await expect(rent).toContainText('Nov 2026 – Feb 2027')
+  await expect(rent).toContainText('Check Dec')
+  await expect(rent.locator('.strip i')).toHaveCount(4)
+  await expect(rent.locator('.strip .hit')).toHaveCount(1)
+  await expect(rent.locator('.strip .upcoming')).toHaveCount(2)
+  const bills = page.getByRole('link', { name: /Bills/ })
+  await expect(bills).toContainText('2026 · Issued')
+  await expect(bills.locator('.strip .gap')).toHaveCount(11)
+  const renewal = page.getByRole('link', { name: /Renewal/ })
+  await expect(renewal).toContainText('Mar 2027 · Issued')
+  await expect(renewal.locator('.strip .upcoming')).toHaveCount(1)
+  await page.locator('.recurring').screenshot({ path: testInfo.outputPath('recurring-new-year.png') })
+  await rent.click()
+  await expect(page.getByRole('button', { name: 'December 2026 No match' })).toBeVisible()
+  await page.goBack()
+  await expect(bills.locator('.strip')).toBeVisible()
+  await bills.click()
+  await expect(page.getByText('Apr 2025 – Mar 2026', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'January 2026 No match' })).toBeVisible()
+})
+
+test('long trackers stop at the last saved month or the last finished month', async ({ page }) => {
+  await archive(page)
+  const results = [
+    { id: 2, name: 'Past', filter_json: '{"coverage":{"from":"2020-03","to":"2024-08","basis":"issued"}}' },
+    { id: 3, name: 'Ongoing', filter_json: '{"coverage":{"from":"2023-01","to":"2028-12","basis":"issued"}}' },
+    { id: 5, name: 'Recent', filter_json: '{"coverage":{"from":"2025-04","to":"2027-12","basis":"issued"}}' },
+  ]
+  await page.route('**/api/saved_views/?*', route => route.fulfill({ json: { results } }))
+  await page.goto('/#/views')
+  await expect(page.getByRole('link', { name: /Past/ })).toContainText('Sep 2023 – Aug 2024')
+  await expect(page.getByRole('link', { name: /Ongoing/ })).toContainText('Jun 2024 – May 2025')
+  const recent = page.getByRole('link', { name: /Recent/ })
+  await expect(recent).toContainText('Apr 2025 – Mar 2026')
+  await expect(recent.locator('.strip .upcoming')).toHaveCount(10)
+})
+
 test('recurring overview adapts to available space without fetching collapsed trackers', async ({ page }) => {
   const requests = await archive(page)
   const results = Array.from({ length: 12 }, (_, i) => ({

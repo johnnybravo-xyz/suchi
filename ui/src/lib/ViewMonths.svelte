@@ -9,17 +9,18 @@
   import { scopedHash } from './systems.svelte.js'
   import Icon from './Icon.svelte'
 
-  import { cycleStart, cycleLabel } from './viewCycle.js'
+  import { cycleStart, cycleYear, cycleLabel, trackerWindow } from './viewCycle.js'
 
   let { view, year, start, basis = 'saved', compare = '', onlyGaps = false, children } = $props()
   const period = $derived(view.filters.coverage)
-  const firstMonth = $derived(start ?? cycleStart(period))
   const now = new Date()
   const current = now.getFullYear()
-  const shownYear = $derived(year ?? view.year)
+  const tracker = $derived(year == null ? trackerWindow(period, now) : null)
+  const firstMonth = $derived(start ?? tracker.start)
+  const shownYear = $derived(year ?? tracker.year)
   const date = $derived(basis === 'saved' ? period.basis : basis)
   const dateLabel = $derived(date === 'document' ? t('views.documentDate') : date === 'any' ? t('views.coverageAny') : intelligenceRoleLabel(date))
-  const href = $derived(scopedHash(savedViewHash(view) + (compare || `&year=${shownYear}`)))
+  const href = $derived(scopedHash(savedViewHash(view) + compare))
   let visible = $state(false)
   let retry = $state(0)
 
@@ -46,7 +47,7 @@
       const key = `${year}-${String(number).padStart(2, '0')}`
       const outside = period && (year < 1000 || year > 9999 || key < period.from || key > period.to)
       const finished = !outside && (year < current || (year === current && number <= now.getMonth()))
-      return { year, number, count, outside, finished, gap: finished && !count }
+      return { year, number, key, count, outside, finished, gap: finished && !count }
     })
     const active = months.filter(m => !m.outside)
     const gaps = active.filter(m => m.gap)
@@ -74,7 +75,7 @@
     {#if !compare}<Icon name="chev" size={15} />{/if}
   </span>
   <small class="meta">
-    <span>{cycleLabel(shownYear, firstMonth)} · {dateLabel}{#if view.shared} · {t('views.shared')}{/if}</span>
+    <span>{cycleLabel(shownYear, firstMonth, tracker?.length)} · {dateLabel}{#if view.shared} · {t('views.shared')}{/if}</span>
     {#if data}
       <span class="status" class:attention={data.gaps.length} class:complete={data.finished && !data.gaps.length}>
         {#if !data.finished}
@@ -112,9 +113,10 @@
       {/each}
     </div>
   {:else}
-    <a class="overview" {href}>
+    {@const focus = data.gaps[0] ?? data.active.findLast(m => m.finished) ?? data.active[0]}
+    <a class="overview" href="{href}&year={cycleYear(focus.key, cycleStart(period))}">
       {@render title(data)}
-      {@render strip(data.months)}
+      {@render strip(data.active)}
     </a>
   {/if}
 {/snippet}

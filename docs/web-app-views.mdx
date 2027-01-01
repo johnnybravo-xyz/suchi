@@ -11,10 +11,14 @@ documents. Only the owner can edit or delete a view.
 
 ## Recurring documents
 
-Each strip runs from January to December. Blue means a match, amber means a
-finished month to check. Outlined months aren't due yet. Grey months fall
-outside the saved range. Choose **Show all** to see the rest of your views.
-Select a strip to open its checklist and bookmark it (`#/views?recurring=9`).
+Each strip starts with the first saved month and shows up to 12 months.
+Once more than 12 months have finished, it shows the last 12 finished months
+in the saved range. Blue means a match, amber means a finished month to check,
+and outlined months aren't due yet.
+
+Select a strip to open the checklist at the year of the first visible gap.
+Use the year controls to check other months, or bookmark the checklist
+(`#/views?recurring=9`). **Show all** reveals the rest of your views.
 
 1. Choose **New recurring view**. Name it and select the first
    and last months, inclusive.
