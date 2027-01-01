@@ -16,6 +16,12 @@ it needs:
 | **Read & write** | Also file and rename documents, edit senders, tags and custom fields, save Views, resolve approvals and manage share links. |
 | **Automation drafts** (admin) | Look up names and IDs, inspect rules and save disabled rules. No document access by default. |
 
+Before creating a **Read & write** or **Automation drafts** token, check
+that the client shows confirmation forms and waits for your answer. If it
+doesn't support forms or accepts them automatically, use **Read only** for
+document access. For automation drafts, use a client that asks you to
+confirm each save. Don't grant document access as a substitute.
+
 Use a member account for document work. Keep automation drafts on a separate
 connection. The optional document-read checkbox lets an agent test rules, but
 also grants access to **all documents and their contents visible to that
@@ -25,43 +31,23 @@ yourself.
 Each connection acts as the token owner in one filing system. A different
 user or system needs a separate connection.
 
-Choose **Create token** and then **Copy configuration**. Paste
-the JSON into the client's configuration file, not a chat. If you already
-have other servers, add just the new entry under `mcpServers`. The token is
-shown once. Keep this file private.
+## Claude Desktop and Cursor
 
-## Claude Desktop
+Choose **Create token**, then **Copy configuration**. Suchi generates the
+configuration with the server address and token. The token is shown once.
+Use your private user configuration, never a project file or chat.
 
-Config lives at:
+| Client | User configuration file |
+| --- | --- |
+| Claude Desktop on macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Claude Desktop on Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Claude Desktop on Linux | `~/.config/Claude/claude_desktop_config.json` |
+| Cursor | `~/.cursor/mcp.json` |
 
-- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
-- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
-- Linux: `~/.config/Claude/claude_desktop_config.json`
-
-Add a `mcpServers` entry:
-
-```json
-{
-  "mcpServers": {
-    "suchi": {
-      "command": "suchi",
-      "args": ["mcp"],
-      "env": {
-        "SUCHI_URL": "http://127.0.0.1:8000",
-        "SUCHI_TOKEN": "<your token>"
-      }
-    }
-  }
-}
-```
-
-Replace the URL and token, then restart Claude Desktop. If the app cannot
-find `suchi`, use its full path. For a second connection, add a sibling
-entry named `suchi-rules` with its own token.
-
-## Cursor
-
-Use the same `mcpServers` entry in `~/.cursor/mcp.json` and restart Cursor.
+Paste the configuration into the file. If `mcpServers` already exists,
+add just the new entry. Suchi names the automation connection `suchi-rules`
+so it can sit alongside `suchi`. Choose **Done** in Settings and restart
+the client. If the client can't find `suchi`, use the binary's full path.
 
 ## Remote MCP runtimes (Streamable HTTP)
 
@@ -88,6 +74,12 @@ Search skips excerpts by default and can page through the results. Links
 open Suchi after sign-in. A document read starts with metadata. Request a
 preview or the full text only if you want to send it to the assistant.
 
+> Which receipts arrived in January 2026, regardless of the date on them?
+
+For arrivals, use `search_documents` with
+`receipt added:>=2026-01-01 added:<2026-02-01`. These boundaries are in
+UTC. Calendar dates describe the document, not when it arrived.
+
 > What needs filing, what needs my approval, and did any jobs fail?
 
 These are three different lists: `search_documents` with `is:inbox`,
@@ -105,14 +97,18 @@ A policy without a recorded expiry won't appear.
 > Use the statement start date and tell me if any dates are unknown.
 
 This needs only a read-only token. The agent can look up the exact sender
-and tag with `complete_query`, then call `get_view_coverage` directly. It
-doesn't have to open a statement or save anything.
+and tag with `complete_query`, then call `get_recurring_view` directly.
+It doesn't have to open a statement or save anything. The year starts in
+January by default (`start_month: 1`). For April 2026 through March 2027,
+use `year: 2026` and `start_month: 4`. A zero count suggests a possible
+gap; check unknown dates separately.
 
 To keep the check, ask **“Save this as a View called HDFC Bank statements.”**
 The agent should reuse a matching View if one exists. For a new View, review
 the filters and dates in the client's confirmation form. Without form support
 or a positive answer, nothing is saved. Use a read-only token if your client
-auto-answers forms. See [View tools](/mcp-server#get_view_coverage).
+auto-answers forms. The saved View's `recurring` field specifies the date
+range and basis. See [View tools](/mcp-server#get_recurring_view).
 
 ## Review changes before they happen
 

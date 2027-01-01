@@ -55,9 +55,9 @@ func TestSavedViewCoverage(t *testing.T) {
 	}
 	for path, want := range map[string]viewCoverage{
 		"1/coverage?year=2026&basis=any":               {Months: [12]int{2: 1, 3: 1}, Unknown: 1},
-		"1/coverage?year=2025&basis=any&start_month=4": {Months: [12]int{11: 1}, Unknown: 1},
-		"1/coverage?year=2026&basis=any&start_month=4": {Months: [12]int{0: 1}, Unknown: 1},
-		"1/coverage?year=2025&basis=any&start_month=7": {Months: [12]int{8: 1, 9: 1}, Unknown: 1},
+		"1/coverage?year=2025&basis=any&start_month=4": {StartMonth: 4, Months: [12]int{11: 1}, Unknown: 1},
+		"1/coverage?year=2026&basis=any&start_month=4": {StartMonth: 4, Months: [12]int{0: 1}, Unknown: 1},
+		"1/coverage?year=2025&basis=any&start_month=7": {StartMonth: 7, Months: [12]int{8: 1, 9: 1}, Unknown: 1},
 		"1/coverage?year=2026&basis=issued":            {Months: [12]int{3: 1}, Unknown: 1},
 		"1/coverage?year=2026&basis=service":           {Months: [12]int{2: 1}, Unknown: 1},
 		"1/coverage?year=2026&basis=document":          {Months: [12]int{2: 1}, Unknown: 1},
@@ -67,6 +67,9 @@ func TestSavedViewCoverage(t *testing.T) {
 		"4/coverage?year=2026&basis=any":               {},
 		"5/coverage?year=2026&basis=any":               {},
 	} {
+		if want.StartMonth == 0 {
+			want.StartMonth = 1
+		}
 		var got viewCoverage
 		get(path, http.StatusOK, &got)
 		if got != want {
@@ -95,10 +98,13 @@ func TestSavedViewCoverage(t *testing.T) {
 	get("1/coverage?year=2026&basis=any&month=13", http.StatusBadRequest, nil)
 	get("1/coverage?year=0&basis=any", http.StatusBadRequest, nil)
 	get("1/coverage?year=2026&basis=any&start_month=0", http.StatusBadRequest, nil)
-	var march struct{ Results []coverageDocument }
+	var march struct {
+		StartMonth int `json:"start_month"`
+		Results    []coverageDocument
+	}
 	get("1/coverage?year=2025&basis=any&start_month=4&month=3", http.StatusOK, &march)
-	if len(march.Results) != 1 || march.Results[0].ID != 101 {
-		t.Fatalf("March of following year: %+v", march.Results)
+	if march.StartMonth != 4 || len(march.Results) != 1 || march.Results[0].ID != 101 {
+		t.Fatalf("March of following year: %+v", march)
 	}
 	get("1/coverage?year=2026&basis=any&q=invoice", http.StatusBadRequest, nil)
 
@@ -107,7 +113,7 @@ func TestSavedViewCoverage(t *testing.T) {
 	path := "/api/documents/coverage?year=2026&basis=service&q="
 	w := systemsBoundaryRequest(mux, "GET", path+"invoice", "", memberPrincipal(5))
 	var summary viewCoverage
-	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &summary) != nil || summary != (viewCoverage{Months: [12]int{2: 1}, Unknown: 1}) {
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &summary) != nil || summary != (viewCoverage{StartMonth: 1, Months: [12]int{2: 1}, Unknown: 1}) {
 		t.Fatalf("one-time coverage: %d %s", w.Code, w.Body)
 	}
 	for _, query := range []string{"+", "corr:foo"} {

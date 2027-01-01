@@ -369,7 +369,7 @@ func (c *suchiClient) instructions() string {
 	if c.canRead {
 		guide += "Start with search_documents (is:inbox for documents waiting to be filed), then get_document metadata. Request snippets, preview or full text only as needed and authorized. " +
 			"Follow pages before claiming a complete list. Cite signed-in URLs, not shares. Use list_approvals for decisions and list_jobs for processing. " +
-			"Check missing months with get_view_coverage without saving. Check list_saved_views before proposing a new View. "
+			"Check missing months with get_recurring_view without saving. Check list_saved_views before proposing a new View. "
 		if c.canDates {
 			guide += "Use list_document_dates for accepted Calendar dates, not upload dates. "
 		}
@@ -395,7 +395,7 @@ func (client *suchiClient) mcpServer() *mcp.Server {
 	if client.canRead {
 		registerSearch(server, client)
 		registerListSavedViews(server, client)
-		registerViewCoverage(server, client)
+		registerRecurringView(server, client)
 		registerGetDocument(server, client)
 		registerListApprovals(server, client)
 		registerListJobs(server, client)

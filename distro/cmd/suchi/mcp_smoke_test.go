@@ -122,7 +122,7 @@ func TestMCPSmoke(t *testing.T) {
 		}
 	}
 	var coverage struct{ Unknown int }
-	call(reader, "get_view_coverage", map[string]any{"query": "needle", "year": 2026, "basis": "start"}, &coverage)
+	call(reader, "get_recurring_view", map[string]any{"query": "needle", "year": 2026, "basis": "start"}, &coverage)
 	var views struct{ Results []json.RawMessage }
 	call(reader, "list_saved_views", nil, &views)
 	if coverage.Unknown != 1 || views.Results == nil || len(views.Results) != 0 {

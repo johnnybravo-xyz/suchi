@@ -77,9 +77,10 @@ once, in the same session, for the proposed change only. It expires after
 five minutes. Declining, cancelling or leaving the checkbox unchecked makes
 no change. Clients without form support cannot write.
 
-The adapter relies on the client to show the form to a person. Use a
-read-only token for unattended agents. Direct REST calls do not use these
-forms.
+If the client can't show forms or accepts them automatically, don't issue
+an **Automation drafts** token. Saving drafts requires human confirmation,
+not document access. Choose **Read only** if the client needs to read
+documents. Direct REST calls do not use these forms.
 
 Decisions, shares and document edits need both `documents:read` and
 `documents:write` so you can review the target. Saving a private View needs
@@ -90,6 +91,9 @@ Decisions, shares and document edits need both `documents:read` and
 Calls ranked `GET /api/search/` with the same [query language](/query-language)
 as the web app. Matching, BM25, recency, snippets, errors, and ACLs are not
 reimplemented by MCP; see [Search architecture: MCP](/search#mcp).
+
+For documents that arrived in March 2026, use
+`added:>=2026-03-01 added:<2026-04-01` (UTC), not Calendar dates.
 
 ```text
 field:Person=Ritesh field:Country=India tag:"type:driving-licence"
@@ -128,7 +132,11 @@ Lists the token owner's Views, including `id`, `name`, `url` and JSON-encoded
 `page` starts at 1. Requires `documents:read`. Check for a matching View
 before proposing a new one.
 
-### `get_view_coverage`
+### `get_recurring_view`
+
+**Breaking change:** replace `get_view_coverage` with `get_recurring_view`.
+In `create_saved_view` arguments and the `filter_json` returned by both
+saved View tools, use `recurring` instead of `coverage`. REST is unchanged.
 
 Check for missing documents **without saving a View**. Pass either a `query`
 for a one-time check or a `view_id` to reuse a visible View. Requires
@@ -147,8 +155,17 @@ for any accepted date, or a specific [date role](/document-dates). An April
 issue date need not mean an April statement. Use the same basis as the saved
 View when checking it.
 
-`months` gives January–December counts. Check only the months you expect,
-one calendar year at a time. The `unknown` count includes documents without
+`months` gives 12 counts starting at `start_month` (1–12, default January)
+in `year`. With `year: 2026` and `start_month: 4`, the window runs from
+April 2026 through March 2027. `month: "3"` selects March 2027, not the
+third slot. The checklist link uses the same start month, even if the saved
+View normally starts in a different month.
+
+For a non-January start, the adapter checks that the server returns the
+requested `start_month` with both counts and document lists. If an older
+server omits it, update the server before checking that window.
+
+Check only the months you expect. The `unknown` count includes documents without
 a usable month across **all** years. A zero is a possible gap, not proof.
 Pass `month` as a string (`"1"`–`"12"` or `"unknown"`) for IDs and titles
 instead of counts. Follow `has_more` with `page` starting at 1.
@@ -156,14 +173,14 @@ instead of counts. Follow `has_more` with `page` starting at 1.
 ### `create_saved_view`
 
 Only for an explicit request to **save** a View. Pass `name` and `query`.
-Omit `coverage` for an ordinary search. For a recurring document view,
+Omit `recurring` for an ordinary search. For a recurring document view,
 provide the first and last months (both inclusive) and the date basis:
 
 ```json
 {
   "name": "HDFC Bank statements",
   "query": "sender:\"HDFC Bank\" tag:\"Bank statement\"",
-  "coverage": {"from": "2026-01", "to": "2026-06", "basis": "start"}
+  "recurring": {"from": "2026-01", "to": "2026-06", "basis": "start"}
 }
 ```
 

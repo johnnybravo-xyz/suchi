@@ -31,7 +31,7 @@ func TestMCPDocumentDisclosure(t *testing.T) {
 	session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, _ *http.Request) {
 		// Simulate an older API that ignores include_content.
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"id":41,"archive_serial_number":9007199254740993,"content":"`+full+`"}`)
+		_, _ = io.WriteString(w, `{"id":41,"original_blob":"original","archive_blob":"archive","thumb_sha":"thumb","archive_serial_number":9007199254740993,"content":"`+full+`"}`)
 	})
 	for i, tc := range []struct {
 		mode, suffix, want string
@@ -47,10 +47,16 @@ func TestMCPDocumentDisclosure(t *testing.T) {
 		}
 		var doc struct {
 			Content, URL string
-			Truncated    bool  `json:"content_truncated"`
-			Serial       int64 `json:"archive_serial_number"`
+			Original     string `json:"original_blob"`
+			Archive      string `json:"archive_blob"`
+			Thumb        string `json:"thumb_sha"`
+			Truncated    bool   `json:"content_truncated"`
+			Serial       int64  `json:"archive_serial_number"`
 		}
 		callMCPRead(t, session, "get_document", args, &doc)
+		if doc.Original != "" || doc.Archive != "" || doc.Thumb != "" {
+			t.Fatalf("mode %q leaked blob hashes", tc.mode)
+		}
 		if doc.Content != tc.want || doc.Truncated != (tc.mode == "preview") || doc.Serial != 9007199254740993 || !strings.HasSuffix(doc.URL, "/app/#/doc/41?system=S02") {
 			t.Fatalf("mode %q: got %d bytes, truncated=%t, serial=%d, url=%s", tc.mode, len(doc.Content), doc.Truncated, doc.Serial, doc.URL)
 		}
@@ -121,7 +127,7 @@ func TestMCPMetadataEditNeedsExactConsent(t *testing.T) {
 func TestMCPInboxSearchPages(t *testing.T) {
 	session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"count":51,"next":"/api/search/?page=3","results":[{"id":9007199254740993,"snippet":"private excerpt","title":"Letter"}]}`)
+		_, _ = io.WriteString(w, `{"count":51,"next":"/api/search/?page=3","previous":"/api/search/?page=1","results":[{"id":9007199254740993,"snippet":"private excerpt","title":"Letter"}]}`)
 	})
 	for i, tc := range []struct {
 		args           map[string]any
@@ -132,16 +138,16 @@ func TestMCPInboxSearchPages(t *testing.T) {
 		{map[string]any{"query": "is:inbox", "page": 2, "page_size": 25, "include_snippets": true}, "page=2&page_size=25&q=is%3Ainbox", "private excerpt", 3},
 	} {
 		var page struct {
-			Count, Page int
-			Pages       int `json:"total_pages"`
-			Next        string
-			Results     []struct {
+			Count, Page    int
+			Pages          int `json:"total_pages"`
+			Next, Previous string
+			Results        []struct {
 				ID                  int64
 				URL, Title, Snippet string
 			}
 		}
 		callMCPRead(t, session, "search_documents", tc.args, &page)
-		if (*requests)[i].path != "/api/search/?"+tc.query || page.Count != 51 || page.Page != i+1 || page.Pages != tc.pages || page.Next != "/api/search/?page=3" || len(page.Results) != 1 {
+		if (*requests)[i].path != "/api/search/?"+tc.query || page.Count != 51 || page.Page != i+1 || page.Pages != tc.pages || page.Next != "" || page.Previous != "" || len(page.Results) != 1 {
 			t.Fatalf("%+v: %+v", (*requests)[i], page)
 		}
 		hit := page.Results[0]
@@ -186,6 +192,7 @@ func TestMCPTaskQueuesAreSeparate(t *testing.T) {
 		Choices     []string
 	}
 	type queue struct {
+		URL       string
 		Counts    map[string]int
 		Approvals []task `json:"approval_tasks"`
 		Results   []task
@@ -201,8 +208,8 @@ func TestMCPTaskQueuesAreSeparate(t *testing.T) {
 		t.Fatalf("approvals=%+v empty=%+v", approvals, empty)
 	}
 	decision := approvals.Approvals[0]
-	if decision.ID != 7 || len(decision.Choices) != 2 || !strings.HasSuffix(decision.URL, "/app/#/tasks?system=S02") || !strings.HasSuffix(decision.DocumentURL, "/app/#/doc/9?system=S02") {
-		t.Fatalf("decision: %+v", decision)
+	if decision.ID != 7 || len(decision.Choices) != 2 || decision.URL != "" || !strings.HasSuffix(approvals.URL, "/app/#/tasks?system=S02") || !strings.HasSuffix(decision.DocumentURL, "/app/#/doc/9?system=S02") {
+		t.Fatalf("approvals: %+v", approvals)
 	}
 	if jobs.Approvals != nil || len(jobs.Counts) != 1 || jobs.Counts["dead"] != 1 || len(jobs.Results) != 1 || jobs.Results[0].ID != 3 || jobs.Results[0].DocumentURL != decision.DocumentURL {
 		t.Fatalf("jobs: %+v", jobs)
@@ -221,7 +228,11 @@ func TestMCPViewLinks(t *testing.T) {
 		case r.URL.Path == "/api/saved_views/":
 			_, _ = io.WriteString(w, `{"count":2,"results":[{"id":11,"filter_json":"{\"jd_category_id\":7,\"document_ids\":[5,9],\"q\":\"A & B\"}"},{"id":12,"filter_json":"{\"coverage\":{\"from\":\"2026-01\",\"to\":\"2026-12\",\"basis\":\"issued\"}}"}]}`)
 		case r.URL.Path == "/api/saved_views/12/coverage":
-			_, _ = io.WriteString(w, `{"has_more":true,"results":[{"id":9,"title":"March"}]}`)
+			start := r.URL.Query().Get("start_month")
+			if start != "1" && start != "4" {
+				t.Errorf("missing or invalid start_month: %s", r.URL)
+			}
+			_, _ = io.WriteString(w, `{"start_month":`+start+`,"has_more":true,"results":[{"id":9,"title":"March"}]}`)
 		}
 	})
 	var created struct{ URL string }
@@ -229,18 +240,32 @@ func TestMCPViewLinks(t *testing.T) {
 	if !strings.HasSuffix(created.URL, "/app/#/documents?q=A+%26+B&system=S02") {
 		t.Fatalf("created ordinary View: %s", created.URL)
 	}
-	var views struct{ Results []struct{ URL string } }
+	var views struct {
+		Results []struct {
+			URL    string
+			Filter string `json:"filter_json"`
+		}
+	}
 	callMCPRead(t, session, "list_saved_views", map[string]any{}, &views)
 	if len(views.Results) != 2 || !strings.HasSuffix(views.Results[0].URL, "/app/#/documents?document_ids=5%2C9&jd=7&q=A+%26+B&system=S02") || !strings.HasSuffix(views.Results[1].URL, "/app/#/views?recurring=12&system=S02") {
 		t.Fatalf("views: %+v", views)
+	}
+	if filter := views.Results[1].Filter; !strings.Contains(filter, `"recurring":`) || strings.Contains(filter, `"coverage":`) {
+		t.Fatalf("unexpected MCP filter: %s", filter)
 	}
 	var month struct {
 		URL     string
 		More    bool `json:"has_more"`
 		Results []struct{ URL string }
 	}
-	callMCPRead(t, session, "get_view_coverage", map[string]any{"view_id": 12, "year": 2026, "month": "3", "basis": "issued", "page": 2}, &month)
-	if !month.More || !strings.HasSuffix(month.URL, "/app/#/views?basis=issued&month=3&recurring=12&system=S02&year=2026") || len(month.Results) != 1 || !strings.HasSuffix(month.Results[0].URL, "/app/#/doc/9?system=S02") {
+	args := map[string]any{"view_id": 12, "year": 2026, "month": "3", "basis": "issued", "page": 2}
+	callMCPRead(t, session, "get_recurring_view", args, &month)
+	if !month.More || !strings.HasSuffix(month.URL, "/app/#/views?basis=issued&month=3&recurring=12&start_month=1&system=S02&year=2026") || len(month.Results) != 1 || !strings.HasSuffix(month.Results[0].URL, "/app/#/doc/9?system=S02") {
 		t.Fatalf("month: %+v", month)
+	}
+	args["start_month"] = 4
+	callMCPRead(t, session, "get_recurring_view", args, &month)
+	if !strings.HasSuffix(month.URL, "/app/#/views?basis=issued&month=3&recurring=12&start_month=4&system=S02&year=2026") {
+		t.Fatalf("cross-year month: %+v", month)
 	}
 }

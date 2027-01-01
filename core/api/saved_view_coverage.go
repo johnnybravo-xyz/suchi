@@ -13,8 +13,9 @@ import (
 )
 
 type viewCoverage struct {
-	Months  [12]int `json:"months"`
-	Unknown int     `json:"unknown"`
+	StartMonth int     `json:"start_month"`
+	Months     [12]int `json:"months"`
+	Unknown    int     `json:"unknown"`
 }
 
 type coverageDocument struct {
@@ -144,7 +145,11 @@ func (s *Server) documentCoverage(w http.ResponseWriter, r *http.Request) {
 			s.serverErr(w, "coverage.documents", err)
 			return
 		}
-		s.writeJSON(w, http.StatusOK, map[string]any{"results": results[:min(len(results), pp.PageSize)], "has_more": len(results) > pp.PageSize})
+		s.writeJSON(w, http.StatusOK, map[string]any{
+			"start_month": start,
+			"results":     results[:min(len(results), pp.PageSize)],
+			"has_more":    len(results) > pp.PageSize,
+		})
 		return
 	}
 	rows, err := s.DB.Read.QueryContext(r.Context(), `
@@ -156,7 +161,7 @@ func (s *Server) documentCoverage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rows.Close()
-	var result viewCoverage
+	result := viewCoverage{StartMonth: start}
 	for rows.Next() {
 		var index, count int
 		if err := rows.Scan(&index, &count); err != nil {

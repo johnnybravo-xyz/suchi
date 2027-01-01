@@ -375,10 +375,15 @@ instead of manufacturing a live rich query from question words. See
 ## MCP
 
 The MCP adapter uses `/api/search/` for `search_documents` and
-`/api/autocomplete/` for `complete_query`. `get_view_coverage` runs a
-one-time query or checks an existing View without saving. `create_saved_view`
+`/api/autocomplete/` for `complete_query`. `get_recurring_view` checks 12 months
+starting at `start_month` (default January) for a one-time query or a saved
+View without saving anything. `create_saved_view`
 sends a confirmed search through the same View validation as the web app.
 The API owns query parsing, scoring, pagination and visibility.
+
+For documents that arrived in a period, filter by the date added in UTC,
+not Calendar dates. For example, `added:>=2026-03-01 added:<2026-04-01`
+finds documents added in March 2026 regardless of their issue date.
 
 For Inbox documents, call `search_documents` with `query: "is:inbox"`.
 `list_approvals` is for human decisions and `list_jobs` is for background

@@ -277,10 +277,10 @@ func TestMCPResolveApprovalTask(t *testing.T) {
 	}
 }
 
-func TestMCPViewCoverageDoesNotSave(t *testing.T) {
+func TestMCPRecurringViewDoesNotSave(t *testing.T) {
 	const query = `sender:"HDFC Bank" tag:"Savings & current"`
 	session, requests := connectMCPTestSession(t, nil, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/api/documents/coverage" || r.URL.Query().Get("q") != query {
+		if r.Method != "GET" || r.URL.Path != "/api/documents/coverage" || r.URL.Query().Get("q") != query || r.URL.Query().Get("start_month") != "1" {
 			t.Errorf("unexpected one-time check: %s %s", r.Method, r.URL)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -297,7 +297,7 @@ func TestMCPViewCoverageDoesNotSave(t *testing.T) {
 		{"", -1, false},
 	} {
 		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
-			Name: "get_view_coverage", Arguments: map[string]any{"query": tc.query, "view_id": tc.id, "year": 2026, "basis": "start"},
+			Name: "get_recurring_view", Arguments: map[string]any{"query": tc.query, "view_id": tc.id, "year": 2026, "basis": "start"},
 		})
 		if err != nil || result.IsError == tc.valid {
 			t.Fatalf("%+v: result = %+v, err = %v", tc, result, err)
@@ -308,6 +308,26 @@ func TestMCPViewCoverageDoesNotSave(t *testing.T) {
 	}
 	if len(*requests) != 1 {
 		t.Fatalf("ambiguous or empty scope reached the API: %+v", *requests)
+	}
+}
+
+func TestMCPRecurringViewRequiresMatchingStartMonth(t *testing.T) {
+	session, _ := connectMCPTestSession(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Has("month") {
+			_, _ = io.WriteString(w, `{"start_month":1,"results":[],"has_more":false}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"months":[1,0,0,0,0,0,0,0,0,0,0,0],"unknown":0}`)
+	})
+	for _, args := range []map[string]any{
+		{"query": "invoice", "year": 2026, "basis": "issued", "start_month": 4},
+		{"view_id": 12, "year": 2026, "basis": "issued", "start_month": 4, "month": "3"},
+	} {
+		result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_recurring_view", Arguments: args})
+		if err != nil || !result.IsError || !strings.Contains(mcpResultText(t, result), "start_month") {
+			t.Fatalf("%+v: result = %+v, err = %v", args, result, err)
+		}
 	}
 }
 
@@ -344,7 +364,7 @@ func TestMCPViewNeedsConfirmation(t *testing.T) {
 			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{
 				Name: "create_saved_view", Arguments: map[string]any{
 					"name": "Statements", "query": query,
-					"coverage": map[string]string{"from": "2025-12", "to": "2026-02", "basis": "start"},
+					"recurring": map[string]string{"from": "2025-12", "to": "2026-02", "basis": "start"},
 				},
 			})
 			if err != nil || result.IsError == tc.save {
@@ -371,8 +391,14 @@ func TestMCPViewNeedsConfirmation(t *testing.T) {
 				filter.Query != query || filter.Coverage.From != "2025-12" || filter.Coverage.To != "2026-02" || filter.Coverage.Basis != "start" {
 				t.Fatalf("did not save the approved private filter: %+v", view)
 			}
-			var link struct{ URL string }
-			if json.Unmarshal([]byte(mcpResultText(t, result)), &link) != nil || !strings.HasSuffix(link.URL, "/app/#/views?recurring=42&system=S02") {
+			var link struct {
+				URL    string
+				Filter string `json:"filter_json"`
+			}
+			if json.Unmarshal([]byte(mcpResultText(t, result)), &link) != nil || !strings.Contains(link.Filter, `"recurring":`) || strings.Contains(link.Filter, `"coverage":`) {
+				t.Fatalf("unexpected MCP filter: %s", link.Filter)
+			}
+			if !strings.HasSuffix(link.URL, "/app/#/views?recurring=42&system=S02") {
 				t.Fatalf("wrong filing system in link: %s", link.URL)
 			}
 		})

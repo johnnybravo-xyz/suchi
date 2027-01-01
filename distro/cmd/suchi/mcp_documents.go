@@ -83,6 +83,7 @@ func registerSearch(server *mcp.Server, client *suchiClient) {
 		Name:        "search_documents",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 		Description: "Search visible documents. For the document Inbox use query is:inbox. Use complete_query for exact filter names; never guess. " +
+			"For documents that arrived in a period, use added:>=YYYY-MM-DD added:<YYYY-MM-DD (UTC), not Calendar dates. " +
 			"Returns ranked hits with signed-in URLs, count and total_pages. Keep query and page_size unchanged between pages. Confidential and restricted hits have no excerpts.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args searchArgs) (*mcp.CallToolResult, any, error) {
 		if strings.TrimSpace(args.Query) == "" {
@@ -103,6 +104,9 @@ func registerSearch(server *mcp.Server, client *suchiClient) {
 		if err := client.linkDocumentResults(out, args.IncludeSnippets); err != nil {
 			return nil, nil, err
 		}
+		// REST links repeat the query; clients page by number.
+		delete(out, "next")
+		delete(out, "previous")
 		out["page"], out["page_size"] = page, size
 		count := mcpInteger(out["count"])
 		pages := count / int64(size)
@@ -161,6 +165,9 @@ func registerGetDocument(server *mcp.Server, client *suchiClient) {
 				}
 			}
 		}
+		delete(doc, "original_blob")
+		delete(doc, "archive_blob")
+		delete(doc, "thumb_sha")
 		doc["url"] = client.documentURL(args.ID)
 		return textResult(json.Marshal(doc))
 	})
@@ -244,9 +251,6 @@ func (c *suchiClient) listTasks(ctx context.Context, q url.Values, limit *int) (
 		row, ok := item.(map[string]any)
 		if !ok {
 			return nil, nil, errors.New("suchi returned an invalid task")
-		}
-		if key == "approval_tasks" {
-			row["url"] = out["url"]
 		}
 		if id := mcpInteger(row["doc_id"]); id > 0 {
 			row["document_url"] = c.documentURL(id)
