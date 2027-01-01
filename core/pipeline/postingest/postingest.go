@@ -7,6 +7,7 @@ package postingest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -71,11 +72,16 @@ type postIngestPayload struct {
 	SkipMarkerPlanning bool   `json:"skip_marker_planning,omitempty"`
 	ProtectFirstPage   bool   `json:"protect_first_page,omitempty"`
 	EmailFilesOnly     bool   `json:"email_files_only,omitempty"`
+	FirstImport        bool   `json:"first_import,omitempty"`
+
+	AcceptedOCRSHA256 string `json:"accepted_ocr_sha256,omitempty"`
 
 	OCRLanguages []string `json:"ocr_languages,omitempty"`
 	OCREngine    string   `json:"ocr_engine,omitempty"`
 	VisionTarget string   `json:"vision_target,omitempty"`
 	vision       visionocr.Options
+
+	visionAttempted bool
 }
 
 // PostClassifyKind is the job kind the LLM classifier plugin's Subscriber
@@ -123,7 +129,7 @@ const (
 	OCREngineTesseract = "tesseract"
 	OCREngineOCRmyPDF  = "ocrmypdf"
 	OCREngineHTTP      = "http"
-	OCREngineVision    = "vision" // manual rescan only, never an archive fallback
+	OCREngineVision    = "vision" // not part of the ordinary engine list
 )
 
 // Handler chains qpdf → pdf-inspector → ocrmypdf, updates the
@@ -260,7 +266,7 @@ func WithHTTPOCR(opts httpocr.Options) Option {
 	return func(h *Handler) { h.httpOCR = opts }
 }
 
-// WithVisionOCR supplies the validated provider for explicit vision rescans.
+// WithVisionOCR supplies the current provider and its image transfer policy.
 func WithVisionOCR(resolve func(context.Context) (visionocr.Options, error)) Option {
 	return func(h *Handler) { h.visionOCR = resolve }
 }
@@ -330,12 +336,34 @@ func (h *Handler) Kinds() []string { return []string{Kind} }
 // Handle runs the pipeline. Errors bubble up to the dispatcher's
 // backoff/retry loop; a persistent error (5 attempts) parks the job
 // in state=dead and shows up in /api/tasks/.
-func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
+func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) (result error) {
 	log := h.log.With("doc_id", e.DocID)
 	job, err := decodePostIngestPayload(e.Payload)
 	if err != nil {
 		return fmt.Errorf("%w: invalid post-ingest payload", jobs.ErrTerminal)
 	}
+	if job.AcceptedOCRSHA256 != "" {
+		// Duplicate uploads add sources without superseding the accepted text.
+		var content []byte
+		err := h.db.Read.QueryRowContext(ctx, `SELECT content FROM documents
+			WHERE id=? AND system_id=? AND trashed_at IS NULL`, e.DocID, e.SystemID).Scan(&content)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(content)) != job.AcceptedOCRSHA256 {
+			return nil
+		}
+		return h.finishContent(ctx, log, e.DocID, OCREngineVision, false)
+	}
+	// A retry after either manual or automatic Vision would resend every page.
+	defer func() {
+		if result != nil && job.visionAttempted && ctx.Err() == nil && !errors.Is(result, jobs.ErrTerminal) {
+			result = fmt.Errorf("%w: %w", jobs.ErrTerminal, result)
+		}
+	}()
 	if job.OCREngine != "" {
 		if job.OCREngine != OCREngineVision || job.OCRLanguages != nil {
 			return fmt.Errorf("%w: invalid OCR override", jobs.ErrTerminal)
@@ -512,7 +540,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 	// parent doc, fan out one child doc per attachment. See
 	// core/pipeline/eml/ for the parser + docs/formats.mdx#email.
 	if format.IsEmail() {
-		retired, err := h.handleEmail(ctx, log, e.DocID, origBytes, job.EmailFilesOnly)
+		retired, err := h.handleEmail(ctx, log, e.DocID, origBytes, &job)
 		if err != nil {
 			return fmt.Errorf("email: %w", err)
 		}
@@ -582,7 +610,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 			"mime", mime, "pdf_bytes", len(pdfRes.PDF),
 			"took", pdfRes.Duration.String())
 
-		ocr, err := h.runOCR(ctx, log, pdfRes.PDF, true, &job)
+		ocr, err := h.ocrWithVision(ctx, log, e.DocID, pdfRes.PDF, true, &job)
 		if err != nil {
 			return fmt.Errorf("image.ocr: %w", err)
 		}
@@ -611,7 +639,8 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		} else if barcodeTokens != "" {
 			content += "\n" + barcodeTokens
 		}
-		if err := h.updateDoc(ctx, e.DocID, content, ocr.Note, archiveBlob, archiveSize); err != nil {
+		ocr.Text, ocr.ArchiveBlob, ocr.ArchiveSize = content, archiveBlob, archiveSize
+		if pending, err := h.storeOCR(ctx, e.DocID, ocr, "server"); err != nil || pending {
 			return err
 		}
 		return h.postContentSteps(ctx, log, e.DocID, ocr.Engine)
@@ -754,11 +783,11 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		note          string
 	)
 
-	if ins.HasText {
+	if job.OCREngine != OCREngineVision && ins.HasText {
 		// Text-native extraction is authoritative over provisional device OCR.
 		content = ins.Text
 		log.Info("post-ingest.route.text_native", "chars", ins.NonBlank)
-	} else if input.ContentSource == "device_ocr" && strings.TrimSpace(input.Content) != "" {
+	} else if job.OCREngine != OCREngineVision && input.ContentSource == "device_ocr" && strings.TrimSpace(input.Content) != "" {
 		// The API already applied the configured confidence threshold. Avoid
 		// repeating OCR for image-only PDFs when accepted device text exists.
 		content = input.Content
@@ -769,7 +798,11 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		if job.OCREngine == OCREngineVision && ins.Skipped {
 			return fmt.Errorf("%w: cannot inspect PDF before vision OCR", jobs.ErrTerminal)
 		}
-		ocr, err = h.runOCR(ctx, log, pdfBytes, false, &job)
+		if ins.Skipped {
+			ocr, err = h.runOCR(ctx, log, pdfBytes, false, &job)
+		} else {
+			ocr, err = h.ocrWithVision(ctx, log, e.DocID, pdfBytes, false, &job)
+		}
 		if err != nil {
 			return err
 		}
@@ -781,7 +814,8 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		note += "; " + ocr.Note
 	}
 
-	if err := h.updateDocWithSource(ctx, e.DocID, content, contentSource, note, ocr.ArchiveBlob, ocr.ArchiveSize); err != nil {
+	ocr.Text, ocr.Note = content, note
+	if pending, err := h.storeOCR(ctx, e.DocID, ocr, contentSource); err != nil || pending {
 		return err
 	}
 
@@ -1259,7 +1293,7 @@ func (h *Handler) fanOutPlan(
 			payload, err := json.Marshal(postIngestPayload{
 				SHA256: part.blob, Size: part.size, MIME: childMIME,
 				Filename: job.Filename, SourcePath: job.SourcePath,
-				MailRuleID: job.MailRuleID, SkipMarkerPlanning: true,
+				MailRuleID: job.MailRuleID, SkipMarkerPlanning: true, FirstImport: job.FirstImport,
 				ProtectFirstPage: segment.ASN > 0, OCRLanguages: job.OCRLanguages,
 			})
 			if err != nil {
@@ -1500,7 +1534,7 @@ func (h *Handler) applyPreConsumeMetadata(ctx context.Context, docID int64, tags
 // email metadata that would otherwise have lived on the parent
 // (subject prefix on title, email Date on source_mtime, sender via
 // the existing correspondent inheritance).
-func (h *Handler) handleEmail(ctx context.Context, log *slog.Logger, parentID int64, raw []byte, filesOnly bool) (bool, error) {
+func (h *Handler) handleEmail(ctx context.Context, log *slog.Logger, parentID int64, raw []byte, job *postIngestPayload) (bool, error) {
 	parsed, err := eml.Parse(raw)
 	if err != nil {
 		log.Warn("post-ingest.email.parse_failed", "err", err.Error())
@@ -1595,7 +1629,7 @@ func (h *Handler) handleEmail(ctx context.Context, log *slog.Logger, parentID in
 			// attachment or a filename+non-inline disposition.
 			continue
 		}
-		if err := h.createEmailAttachmentChild(ctx, log, parentID, ownerID, jdCategoryID, i+1, att, parsed, filesOnly); err != nil {
+		if err := h.createEmailAttachmentChild(ctx, log, parentID, ownerID, jdCategoryID, i+1, att, parsed, job); err != nil {
 			log.Warn("post-ingest.email.attachment_failed",
 				"index", i+1, "filename", att.Filename, "err", err.Error())
 			continue
@@ -1609,7 +1643,7 @@ func (h *Handler) handleEmail(ctx context.Context, log *slog.Logger, parentID in
 	// which shouldn't happen because the gate would drop) still
 	// leaves the operator with SOMETHING to look at rather than a
 	// silent no-op.
-	if filesOnly && childrenCreated > 0 {
+	if job.EmailFilesOnly && childrenCreated > 0 {
 		log.Info("post-ingest.email.parent_retired",
 			"parent_id", parentID, "children", childrenCreated,
 			"reason", "files_only")
@@ -1700,7 +1734,8 @@ func (h *Handler) attachEmailCorrespondent(ctx context.Context, docID int64, e *
 // the subject prefixes the child's title because the parent .eml is deleted.
 // email_parent_id is nil in that mode so the child never dangle-points at the
 // removed row.
-func (h *Handler) createEmailAttachmentChild(ctx context.Context, log *slog.Logger, parentID, ownerID, jdCategoryID int64, index int, att eml.Attachment, parsed *eml.Email, filesOnly bool) error {
+func (h *Handler) createEmailAttachmentChild(ctx context.Context, log *slog.Logger, parentID, ownerID, jdCategoryID int64, index int, att eml.Attachment, parsed *eml.Email, job *postIngestPayload) error {
+	filesOnly := job.EmailFilesOnly
 	ref, err := h.cas.Put(bytes.NewReader(att.Bytes))
 	if err != nil {
 		return fmt.Errorf("cas put: %w", err)
@@ -1771,6 +1806,7 @@ func (h *Handler) createEmailAttachmentChild(ctx context.Context, log *slog.Logg
 		}
 		payload, _ := json.Marshal(postIngestPayload{
 			SHA256: ref.SHA256, Size: ref.Size, MIME: mime, Filename: att.Filename,
+			FirstImport: job.FirstImport,
 		})
 		if err := jobs.Enqueue(ctx, tx, Kind, childID, systemID, string(payload)); err != nil {
 			return err
@@ -2009,14 +2045,17 @@ func (h *Handler) ocrLanguages() []string {
 // ocrOutput is the selected OCR result. ArchiveBlob is empty unless OCRmyPDF's
 // candidate won or every engine failed softly after it produced an archive.
 type ocrOutput struct {
-	Engine      string
-	Text        string
-	ArchiveBlob string
-	ArchiveSize int64
-	Note        string
+	LocalRan     bool
+	ManualVision bool
+	Engine       string
+	Text         string
+	ArchiveBlob  string
+	ArchiveSize  int64
+	Note         string
 }
 
 type ocrCandidate struct {
+	LocalRan   bool
 	Text       string
 	ArchivePDF []byte
 	Note       string
@@ -2057,7 +2096,7 @@ func (tesseractOCREngine) extract(ctx context.Context, log *slog.Logger, request
 	if err != nil {
 		return ocrCandidate{}, fmt.Errorf("tessocr: %w", err)
 	}
-	candidate := ocrCandidate{Text: res.Text}
+	candidate := ocrCandidate{Text: res.Text, LocalRan: !res.Skipped}
 	if strings.TrimSpace(candidate.Text) == "" {
 		if res.Skipped {
 			candidate.Note = "tesseract: " + firstNonEmpty(res.StderrTail, "tessocr skipped")
@@ -2080,7 +2119,7 @@ func (ocrmypdfOCREngine) extract(ctx context.Context, log *slog.Logger, request 
 	if err != nil {
 		return ocrCandidate{}, fmt.Errorf("ocrmypdf: %w", err)
 	}
-	candidate := ocrCandidate{Text: res.Text, ArchivePDF: res.ArchivePDF}
+	candidate := ocrCandidate{Text: res.Text, ArchivePDF: res.ArchivePDF, LocalRan: !res.Skipped}
 	if strings.TrimSpace(candidate.Text) == "" {
 		if res.Skipped || len(res.ArchivePDF) == 0 {
 			candidate.Note = "ocrmypdf: " + firstNonEmpty(res.StderrTail, "ocrmypdf skipped")
@@ -2125,21 +2164,55 @@ func (h *Handler) configuredOCREngine(name string) (ocrEngine, error) {
 	}
 }
 
-// runOCR handles explicit vision jobs separately: neither the archive chain
-// nor a failed vision transcription may fall back to the other.
-func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte, imageInput bool, job *postIngestPayload) (ocrOutput, error) {
-	if job.OCREngine == OCREngineVision {
-		limit := h.limits.PDF
-		if limit == 0 {
-			limit = pdfinspector.DefaultMaxTextBytes
+func (h *Handler) ocrWithVision(ctx context.Context, log *slog.Logger, id int64, pdf []byte, image bool, job *postIngestPayload) (ocrOutput, error) {
+	opts := job.vision
+	var out ocrOutput
+	manual := job.OCREngine == OCREngineVision
+	if !manual {
+		var err error
+		out, err = h.runOCR(ctx, log, pdf, image, job)
+		if err != nil || !job.FirstImport || !out.LocalRan || out.Text != "" || h.visionOCR == nil {
+			return out, err
 		}
-		text, err := visionocr.Extract(ctx, pdfBytes, job.vision, int(limit))
+		opts, err = h.visionOCR(ctx)
 		if err != nil {
-			return ocrOutput{}, err
+			log.Warn("post-ingest.vision.settings", "err", err)
+			return out, ctx.Err()
 		}
-		return h.persistOCRCandidate(log, OCREngineVision, ocrCandidate{Text: text})
+		if !opts.AutoEmpty || opts.Model == "" {
+			return out, nil
+		}
+		// Local OCR can take minutes. Recheck for edits before sending pages.
+		var empty bool
+		if err := h.db.Read.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM documents
+			WHERE id=? AND trashed_at IS NULL AND COALESCE(octet_length(content), 0)=0)`, id).Scan(&empty); err != nil || !empty {
+			return out, err
+		}
 	}
 
+	limit := h.limits.PDF
+	if limit == 0 {
+		limit = pdfinspector.DefaultMaxTextBytes
+	}
+	job.visionAttempted = true
+	text, err := visionocr.Extract(ctx, pdf, opts, int(limit))
+	if err != nil {
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		if manual {
+			return out, err
+		}
+		log.Warn("post-ingest.vision.fallback_failed", "err", err)
+		return out, nil
+	}
+	log.Info("post-ingest.route.ocr", "engine", OCREngineVision, "text_chars", len(text))
+	out.Engine, out.Text, out.Note = OCREngineVision, text, ""
+	out.ManualVision = manual
+	return out, nil
+}
+
+func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte, imageInput bool, job *postIngestPayload) (ocrOutput, error) {
 	languages := job.OCRLanguages
 	if len(languages) == 0 {
 		languages = h.ocrLanguages()
@@ -2163,6 +2236,7 @@ func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte,
 		notes          []string
 		retryable      []error
 		pendingArchive []byte
+		localRan       bool
 	)
 	for _, configuredName := range engines {
 		if err := ctx.Err(); err != nil {
@@ -2185,6 +2259,7 @@ func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte,
 		if strings.TrimSpace(candidate.Text) != "" {
 			return h.persistOCRCandidate(log, engineName, candidate)
 		}
+		localRan = localRan || candidate.LocalRan
 		if len(candidate.ArchivePDF) > 0 {
 			pendingArchive = candidate.ArchivePDF
 		}
@@ -2197,13 +2272,14 @@ func (h *Handler) runOCR(ctx context.Context, log *slog.Logger, pdfBytes []byte,
 		return ocrOutput{}, errors.Join(retryable...)
 	}
 	return h.persistOCRCandidate(log, "", ocrCandidate{
+		LocalRan:   localRan,
 		ArchivePDF: pendingArchive,
 		Note:       strings.Join(notes, "; "),
 	})
 }
 
 func (h *Handler) persistOCRCandidate(log *slog.Logger, engine string, candidate ocrCandidate) (ocrOutput, error) {
-	out := ocrOutput{Engine: engine, Text: candidate.Text, Note: candidate.Note}
+	out := ocrOutput{Engine: engine, Text: candidate.Text, Note: candidate.Note, LocalRan: candidate.LocalRan}
 	if len(candidate.ArchivePDF) > 0 {
 		ref, err := h.cas.Put(bytes.NewReader(candidate.ArchivePDF))
 		if err != nil {
@@ -2260,6 +2336,10 @@ func usableOCRLanguages(ctx context.Context, log *slog.Logger, configured []stri
 // LLM classify handoff. Extracted so both entry paths share exactly
 // one implementation.
 func (h *Handler) postContentSteps(ctx context.Context, log *slog.Logger, docID int64, ocrEngine string) error {
+	return h.finishContent(ctx, log, docID, ocrEngine, true)
+}
+
+func (h *Handler) finishContent(ctx context.Context, log *slog.Logger, docID int64, ocrEngine string, refreshThumb bool) error {
 	var systemID int64
 	if err := h.db.Read.QueryRowContext(ctx, `SELECT system_id FROM documents WHERE id = ?`, docID).Scan(&systemID); err != nil {
 		return err
@@ -2292,7 +2372,9 @@ func (h *Handler) postContentSteps(ctx context.Context, log *slog.Logger, docID 
 	// First-page thumbnail. Best-effort — a missing pdftoppm skips, non-PDFs
 	// fall through the same skip path. On success the endpoint
 	// GET /api/documents/{id}/thumb/ serves it with an immutable ETag.
-	h.generateThumb(ctx, log, docID)
+	if refreshThumb {
+		h.generateThumb(ctx, log, docID)
+	}
 
 	// LLM classification handoff: enqueue a post-classify job that
 	// the llm-classifier plugin's Subscriber picks up. Only enqueue
@@ -2467,18 +2549,15 @@ func (h *Handler) readBlob(sha string) ([]byte, error) {
 // updateDoc writes server-authoritative output. A blank rescan must not erase
 // the current device or server text, even if it landed while OCR was running.
 func (h *Handler) updateDoc(ctx context.Context, id int64, content, note, archBlob string, archSize int64) error {
-	return h.updateDocWithSource(ctx, id, content, "server", note, archBlob, archSize)
+	_, err := h.storeOCR(ctx, id, ocrOutput{Text: content, Note: note, ArchiveBlob: archBlob, ArchiveSize: archSize}, "server")
+	return err
 }
 
-func (h *Handler) updateDocWithSource(
-	ctx context.Context,
-	id int64,
-	content string,
-	contentSource string,
-	note string,
-	archBlob string,
-	archSize int64,
-) error {
+// Check the live text inside the write transaction: an editor may have
+// accepted another result while the provider was transcribing the pages.
+// A pending replacement must not reclassify the unchanged document.
+func (h *Handler) storeOCR(ctx context.Context, id int64, out ocrOutput, contentSource string) (bool, error) {
+	content, note := out.Text, out.Note
 	// note explains why content is empty; it is cleared whenever text lands.
 	if strings.TrimSpace(content) == "" {
 		content = ""
@@ -2487,14 +2566,28 @@ func (h *Handler) updateDocWithSource(
 		note = ""
 	}
 	if contentSource != "" && contentSource != "device_ocr" && contentSource != "server" {
-		return fmt.Errorf("post-ingest: invalid content source %q", contentSource)
+		return false, fmt.Errorf("post-ingest: invalid content source %q", contentSource)
 	}
-	return h.db.WriteTx(ctx, func(tx *sql.Tx) error {
+	var pending bool
+	err := h.db.WriteTx(ctx, func(tx *sql.Tx) error {
+		if out.Engine == OCREngineVision {
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(octet_length(content), 0) > 0
+				FROM documents WHERE id=? AND trashed_at IS NULL`, id).Scan(&pending); err != nil {
+				return err
+			}
+			if pending {
+				if !out.ManualVision {
+					return nil
+				}
+				_, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO ocr_reviews(document_id, content) VALUES (?, ?)`, id, content)
+				return err
+			}
+		}
 		var archBlobArg any
 		var archSizeArg any
-		if archBlob != "" {
-			archBlobArg = archBlob
-			archSizeArg = archSize
+		if out.ArchiveBlob != "" {
+			archBlobArg = out.ArchiveBlob
+			archSizeArg = out.ArchiveSize
 		}
 		emptyOutput := content == ""
 		_, err := tx.ExecContext(ctx, `
@@ -2520,6 +2613,7 @@ func (h *Handler) updateDocWithSource(
 			time.Now().Unix(), id)
 		return err
 	})
+	return pending, err
 }
 
 func firstNonEmpty(a, b string) string {

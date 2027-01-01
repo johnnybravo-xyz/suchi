@@ -477,10 +477,32 @@ func TestHandlerUsesConfiguredConfidenceForMetadataAndDates(t *testing.T) {
 	}
 }
 
+func TestQueuedClassificationHonorsSuggestionsOptOut(t *testing.T) {
+	ctx := t.Context()
+	d, docID := openHandlerDocument(t, "Receipt", "Warranty period is two years.")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("sent queued document without a matching automation question")
+	}))
+	defer srv.Close()
+	p, err := New(Config{EndpointURL: srv.URL, Model: "test"}, silentLog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(p, d, silentLog())
+	event := pluginapi.Event{SystemID: 1, Kind: Kind, DocID: docID}
+	if _, err := d.Write.ExecContext(ctx, `INSERT INTO settings(key,value_json,updated_at) VALUES ('llm.suggestions_enabled','false',0)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := handler.Handle(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHandlerMapsAskAnswerActionsWithAnswerConfidence(t *testing.T) {
 	ctx := t.Context()
 	d, docID := openHandlerDocument(t, "Warranty receipt", "Warranty period is two years.")
 	if _, err := d.Write.ExecContext(ctx, `
+		INSERT INTO settings(key,value_json,updated_at) VALUES ('llm.suggestions_enabled','false',0);
 		INSERT INTO custom_fields(id,name,data_type,extra_data,created_at,updated_at,system_id)
 		VALUES (41,'Warranty proof','bool','{}',0,0,1),
 		       (43,'Existing warranty decision','bool','{}',0,0,1);
@@ -507,6 +529,7 @@ func TestHandlerMapsAskAnswerActionsWithAnswerConfidence(t *testing.T) {
 	}
 	response := classifierResponse(t, map[string]any{
 		"confidence": 0.1,
+		"tags":       []string{"unsolicited"},
 		"automation_answers": []any{map[string]any{
 			"automation_id": rule.ID,
 			"answer":        "yes",

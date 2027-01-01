@@ -183,24 +183,27 @@ func (s *Server) BulkEdit(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if body.Method == "rescan_enqueue" {
+			authorized = slices.DeleteFunc(authorized, func(id int64) bool { return !decisions[id] })
+			issues, err := rescan.EnqueueBulkInTx(r.Context(), tx, rescan.Options{
+				SystemID: systemID, IDs: authorized, OCREngine: ocrEngine, OCRLanguages: ocrLanguages, VisionTarget: visionTarget,
+			}, len(authorized) != len(results))
+			if err != nil {
+				return err
+			}
+			for i, result := range results {
+				if !decisions[result.ID] {
+					results[i].Code = "forbidden"
+				} else {
+					results[i].Code = issues[result.ID]
+				}
+			}
+			return nil
+		}
 		for _, id := range authorized {
 			if !decisions[id] {
 				return errSystemUnavailable
 			}
-		}
-		if body.Method == "rescan_enqueue" {
-			// Empty IDs would otherwise select the entire filing system.
-			if len(authorized) == 0 {
-				return nil
-			}
-			n, err := rescan.EnqueueInTx(r.Context(), tx, rescan.Options{
-				SystemID: systemID, IDs: authorized, OCREngine: ocrEngine, OCRLanguages: ocrLanguages, VisionTarget: visionTarget,
-			})
-			// Selection excludes Trash. Don't report a vision job for a skipped ID.
-			if err == nil && ocrEngine != "" && n != len(decisions) {
-				return rescan.ErrUnsupportedVisionInput
-			}
-			return err
 		}
 		if err := s.applyBulkEdit(r, tx, systemID, body.Method, body.Parameters, authorized); err != nil {
 			return err
@@ -225,7 +228,7 @@ func (s *Server) BulkEdit(w http.ResponseWriter, r *http.Request) {
 			s.writeError(w, http.StatusConflict, "rendered_layout_requires_archive_number", "this folder layout requires an archive serial number")
 			return
 		}
-		if errors.Is(err, errBadParams) || errors.Is(err, rescan.ErrUnsupportedVisionInput) {
+		if errors.Is(err, errBadParams) {
 			s.writeError(w, http.StatusBadRequest, "bad_parameters", err.Error())
 			return
 		}
@@ -238,7 +241,7 @@ func (s *Server) BulkEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	applied := 0
 	for i := range results {
-		if authorizedSet[results[i].ID] {
+		if results[i].Code == "" {
 			results[i].OK = true
 			applied++
 		}
@@ -538,7 +541,9 @@ func (s *Server) rescanLanguages(w http.ResponseWriter, r *http.Request) {
 	if !auth.RequireScope(w, r, auth.ScopeDocumentsRead) {
 		return
 	}
-	if _, ok := s.requireSystem(w, r, auth.FromContext(r.Context())); !ok {
+	p := auth.FromContext(r.Context())
+	systemID, ok := s.requireSystem(w, r, p)
+	if !ok {
 		return
 	}
 	status, err := s.effectivePreferences(r.Context())
@@ -556,10 +561,49 @@ func (s *Server) rescanLanguages(w http.ResponseWriter, r *http.Request) {
 	}
 	choices := map[string]any{"available": available}
 	if opts, err := s.ResolveVisionOCR(r.Context()); err != nil {
-		s.Log.Warn("vision.unavailable", "err", err)
+		s.serverErr(w, "vision.resolve", err)
+		return
 	} else if opts.Model != "" {
 		_, local, _ := netutil.ValidateLLMEndpoint(opts.Endpoint, true)
-		choices["vision"] = map[string]any{"model": opts.Model, "hosted": !local, "target": opts.Target()}
+		vision := map[string]any{"model": opts.Model, "hosted": !local, "target": opts.Target()}
+		if raw := r.URL.Query().Get("documents"); raw != "" {
+			ids := []int64{}
+			for part := range strings.SplitSeq(raw, ",") {
+				id, err := strconv.ParseInt(part, 10, 64)
+				if err != nil || id <= 0 || len(ids) >= bulkEditMaxDocuments {
+					s.writeError(w, http.StatusBadRequest, "bad_parameters", "documents must list up to 500 positive document IDs")
+					return
+				}
+				ids = append(ids, id)
+			}
+			decisions, err := s.documentPermissionDecisions(r.Context(), nil, p, ids, authz.PermChange)
+			if err != nil {
+				s.serverErr(w, "vision.authorize", err)
+				return
+			}
+			authorized := make([]int64, 0, len(ids))
+			for _, id := range ids {
+				if decisions[id] {
+					authorized = append(authorized, id)
+				}
+			}
+			var rows []rescan.Row
+			if len(authorized) > 0 {
+				rows, err = rescan.Select(r.Context(), s.DB, rescan.Options{SystemID: systemID, IDs: authorized})
+				if err != nil {
+					s.serverErr(w, "vision.selection", err)
+					return
+				}
+			}
+			issues := rescan.VisionIssues(authorized, rows)
+			for _, id := range ids {
+				if !decisions[id] {
+					issues[id] = "forbidden"
+				}
+			}
+			vision["issues"] = issues
+		}
+		choices["vision"] = vision
 	}
 	s.writeJSON(w, http.StatusOK, choices)
 }

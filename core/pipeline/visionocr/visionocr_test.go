@@ -130,6 +130,8 @@ func TestTranscribeRejectsUnsafeResponses(t *testing.T) {
 		body   string
 	}{
 		{"redirect", 307, "private"},
+		{"unsupported image", 400, "private"},
+		{"invalid image input", 422, "private"},
 		{"provider failure", 500, "private"},
 		{"partial response", 206, valid},
 		{"malformed", 200, valid + "private"},
@@ -150,6 +152,9 @@ func TestTranscribeRejectsUnsafeResponses(t *testing.T) {
 			}))
 			defer srv.Close()
 			got, err := transcribe(t.Context(), []byte("private"), Options{Endpoint: srv.URL + "/private", Model: "local"})
+			if (tc.status == 400 || tc.status == 422) && (err == nil || !strings.Contains(err.Error(), "accepts images")) {
+				t.Fatalf("missing model guidance: %v", err)
+			}
 			if got != "" || err == nil || strings.Contains(err.Error(), "private") {
 				t.Fatalf("unexpected result %q, %v", got, err)
 			}

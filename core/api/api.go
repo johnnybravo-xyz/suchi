@@ -19,6 +19,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	pluginapi "github.com/johnnybravo-xyz/suchi/plugin-api"
 
@@ -48,6 +49,7 @@ type LLMSettingsStatus struct {
 	Mode                string  `json:"mode"`
 	HasAPIKey           bool    `json:"has_api_key"`
 	ConfidenceThreshold float64 `json:"confidence_threshold"`
+	SuggestionsEnabled  bool    `json:"suggestions_enabled"`
 	AutoApply           bool    `json:"auto_apply"`
 	ArchiveEnabled      bool    `json:"archive_enabled"`
 	ArchiveAuto         float64 `json:"archive_auto_threshold"`
@@ -200,9 +202,10 @@ type Server struct {
 	TokenIssuer func(ctx context.Context, tx *sql.Tx, userID, systemID int64, name, scopes, source string) (string, int64, error)
 	// Authz is the permission decision layer. New wires ACLAuthorizer;
 	// focused tests may substitute another implementation.
-	Authz            authz.Authorizer
-	ManagedVision    settings.VisionOCRConfig
-	VisionClassifier func() visionocr.Options
+	Authz authz.Authorizer
+	// ActiveVisionModel reads the live AI model and whether it uses a subscription.
+	ActiveVisionModel func() (visionocr.Options, bool)
+	modelMu           sync.Mutex // serialize image consent with model saves and reloads
 	// deviceOCRMinConfidence gates provisional mobile OCR content. Mobile
 	// provenance is retained regardless of the threshold decision.
 	deviceOCRMinConfidence float64
@@ -290,6 +293,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/documents/folders", s.listDocumentFolders)
 	mux.HandleFunc("GET /api/documents/coverage", s.documentCoverage)
 	mux.HandleFunc("GET /api/documents/{id}", s.GetDocument)
+	mux.HandleFunc("GET /api/documents/{id}/ocr-review", s.ocrReview)
+	mux.HandleFunc("POST /api/documents/{id}/ocr-review", s.ocrReview)
 	mux.HandleFunc("PATCH /api/documents/{id}", s.PatchDocument)
 	mux.HandleFunc("DELETE /api/documents/{id}", s.SoftDeleteDocument)
 	mux.HandleFunc("POST /api/documents/{id}/restore", s.RestoreDocument)

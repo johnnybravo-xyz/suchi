@@ -419,7 +419,7 @@ func (s *Server) UploadNewVersion(w http.ResponseWriter, r *http.Request) {
 
 		payload, err := json.Marshal(postIngestPayload{
 			SHA256: upload.SHA256, Size: upload.Size, MIME: upload.MIME,
-			Filename: upload.Filename,
+			Filename: upload.Filename, FirstImport: true,
 		})
 		if err != nil {
 			return err

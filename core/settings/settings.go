@@ -32,6 +32,7 @@ const (
 	KeyLLMAPIKeySealed         = "llm.api_key_sealed"
 	KeyLLMEgressAck            = "llm.egress_ack"
 	KeyLLMDisabled             = "llm.disabled"
+	KeyLLMSuggestionsEnabled   = "llm.suggestions_enabled"
 	KeyLLMConfidence           = "llm.confidence_threshold"
 	KeyResearchContext         = "llm.research_context_mode"
 	KeyArchiveEnabled          = "classification.archive_enabled"
@@ -313,16 +314,27 @@ func FilingTreeChosen(ctx context.Context, database *db.DB, systemID int64) (boo
 
 // ResolveAutoApply reads the host's inference policy from the same database
 // snapshot as its eventual writes. Missing is the default; invalid is not.
-func ResolveAutoApply(ctx context.Context, q interface {
+func ResolveAutoApply(ctx context.Context, q policyReader) (bool, error) {
+	return readPolicy(ctx, q, KeyClassificationAutoApply)
+}
+
+// ResolveLLMSuggestions governs metadata inference, not explicit automation questions.
+func ResolveLLMSuggestions(ctx context.Context, q policyReader) (bool, error) {
+	return readPolicy(ctx, q, KeyLLMSuggestionsEnabled)
+}
+
+type policyReader interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}) (bool, error) {
+}
+
+func readPolicy(ctx context.Context, q policyReader, key string) (bool, error) {
 	var payload string
-	err := q.QueryRowContext(ctx, `SELECT value_json FROM settings WHERE key=?`, KeyClassificationAutoApply).Scan(&payload)
+	err := q.QueryRowContext(ctx, `SELECT value_json FROM settings WHERE key=?`, key).Scan(&payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read automatic classification policy: %w", err)
+		return false, fmt.Errorf("read %s: %w", key, err)
 	}
 	switch strings.TrimSpace(payload) {
 	case "true":
@@ -330,7 +342,7 @@ func ResolveAutoApply(ctx context.Context, q interface {
 	case "false":
 		return false, nil
 	default:
-		return false, errors.New("automatic classification policy must be a boolean")
+		return false, fmt.Errorf("%s must be a boolean", key)
 	}
 }
 
@@ -417,7 +429,21 @@ func SaveLLMConfig(ctx context.Context, database *db.DB, cfg LLMConfig, box Secr
 		}
 		values[KeyLLMAPIKeySealed] = secret
 	}
-	return SetMany(ctx, database, values)
+	return database.WriteTx(ctx, func(tx *sql.Tx) error {
+		// Revoke in the same transaction so switching back cannot restore
+		// consent. Rotating only the credential keeps the same destination.
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM settings WHERE key = ? AND (
+				? OR ? <> '' OR
+				(SELECT json_extract(value_json, '$') FROM settings WHERE key = ?) IS NOT ? OR
+				(SELECT json_extract(value_json, '$') FROM settings WHERE key = ?) IS NOT ?
+			)`, KeyVisionOCR, cfg.Disabled, cfg.SubscriptionProvider,
+			KeyLLMEndpointURL, cfg.EndpointURL, KeyLLMModel, cfg.Model); err != nil {
+			return err
+		}
+		_, err := SetManyInTx(ctx, tx, values, time.Now().Unix())
+		return err
+	})
 }
 
 func sealLLMAPIKey(box SecretBox, apiKey string) (sealedSecret, error) {
@@ -449,59 +475,25 @@ func openLLMAPIKey(box SecretBox, secret sealedSecret) (string, error) {
 }
 
 // VisionOCRConfig binds image consent to a specific endpoint and model.
-// Classifier mode records that destination but never copies its credential.
 type VisionOCRConfig struct {
-	Mode        string `json:"mode"`
-	EndpointURL string `json:"endpoint_url"`
-	Model       string `json:"model"`
-	EgressAck   bool   `json:"egress_ack"`
-	APIKey      string `json:"-"`
+	Target    string `json:"target"`
+	AutoEmpty bool   `json:"auto_empty"`
 }
 
-// Keep the destination and sealed key in one row so a concurrent replacement
-// cannot pair one endpoint with another endpoint's credential.
-type storedVisionOCR struct {
-	VisionOCRConfig
-	APIKeySealed *sealedSecret `json:"api_key_sealed,omitempty"`
+func LoadVisionOCR(ctx context.Context, d *db.DB) (VisionOCRConfig, error) {
+	var cfg VisionOCRConfig
+	err := Get(ctx, d, KeyVisionOCR, &cfg)
+	if errors.Is(err, ErrNotFound) {
+		return VisionOCRConfig{}, nil
+	}
+	return cfg, err
 }
 
-// LoadVisionOCR returns the saved configuration, or off if unset. Diagnostics
-// can pass a nil box to read just the public fields.
-func LoadVisionOCR(ctx context.Context, d *db.DB, box SecretBox) (VisionOCRConfig, error) {
-	var stored storedVisionOCR
-	var target any = &stored
-	if box == nil {
-		target = &stored.VisionOCRConfig
-	}
-	if err := Get(ctx, d, KeyVisionOCR, target); errors.Is(err, ErrNotFound) {
-		return VisionOCRConfig{Mode: "off"}, nil
-	} else if err != nil {
-		return VisionOCRConfig{}, err
-	}
-	if stored.APIKeySealed != nil {
-		key, err := openLLMAPIKey(box, *stored.APIKeySealed)
-		if err != nil {
-			return VisionOCRConfig{}, err
-		}
-		stored.APIKey = key
-	}
-	return stored.VisionOCRConfig, nil
-}
-
-// SaveVisionOCR replaces the entire validated configuration, including the key.
-func SaveVisionOCR(ctx context.Context, d *db.DB, cfg VisionOCRConfig, box SecretBox) error {
-	if cfg.Mode == "off" {
+func SaveVisionOCR(ctx context.Context, d *db.DB, cfg VisionOCRConfig) error {
+	if cfg.Target == "" {
 		return Delete(ctx, d, KeyVisionOCR)
 	}
-	stored := storedVisionOCR{VisionOCRConfig: cfg}
-	if cfg.Mode == "custom" && cfg.APIKey != "" {
-		secret, err := sealLLMAPIKey(box, cfg.APIKey)
-		if err != nil {
-			return err
-		}
-		stored.APIKeySealed = &secret
-	}
-	return Set(ctx, d, KeyVisionOCR, stored)
+	return Set(ctx, d, KeyVisionOCR, cfg)
 }
 
 // ResolveLLMConfig starts with boot configuration and fills unconfigured

@@ -333,10 +333,11 @@ func makeFixtureIngest(d *db.DB, cas *blob.CAS, ownerID int64, now int64) func(c
 			}
 
 			payload, err := json.Marshal(map[string]any{
-				"sha256":    ref.SHA256,
-				"size":      ref.Size,
-				"mime_type": mimeType,
-				"filename":  f.Filename,
+				"first_import": true,
+				"sha256":       ref.SHA256,
+				"size":         ref.Size,
+				"mime_type":    mimeType,
+				"filename":     f.Filename,
 			})
 			if err != nil {
 				return err

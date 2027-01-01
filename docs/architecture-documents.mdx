@@ -45,8 +45,18 @@ only after that decision, so later text discards a pending archive and job
 retries persist none. No engine-attempt or provider provenance schema is added.
 
 A manual `ocr_engine: "vision"` rescan uses the same queue but bypasses the
-ordered chain for OCR-eligible inputs. The choice follows job retries, not
-new split children. Native and accepted device text still take precedence.
+ordered chain and native/device shortcuts for the selected document only.
+A new transcription fills empty text directly. When text already exists,
+the worker stores a single replacement in `ocr_reviews` instead of running
+classification again. Editors can accept or discard it on the exact revision.
+Acceptance waits until no ingestion or classification job is pending or
+running (`409 document_processing`); discarding remains available. Acceptance
+queues the post-content steps in the same transaction. The worker checks the
+accepted text's SHA-256, so a duplicate upload that adds a source does not
+cancel classification. It skips superseded text and never reruns extraction
+or thumbnail generation for an approval.
+Automatic Vision is limited to first imports with no text after local OCR.
+It never creates review proposals or runs during ordinary rescans.
 See [manual Vision OCR](/formats#manual-vision-ocr) for limits and consent.
 
 For an explicit rescan, `GET /api/documents/rescan-languages` exposes only

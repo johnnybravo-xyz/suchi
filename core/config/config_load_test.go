@@ -407,30 +407,6 @@ func TestParseOCREngines(t *testing.T) {
 	}
 }
 
-func TestVisionOCRConsent(t *testing.T) {
-	isolateConfigEnv(t)
-	t.Setenv("PUBLIC_URL", "http://localhost")
-	t.Setenv("VISION_OCR_MODEL", "reader")
-	t.Setenv("VISION_OCR_URL", "http://localhost:11434/v1/chat/completions")
-	if cfg, err := Load(); err != nil || cfg.VisionOCRHosted {
-		t.Fatalf("local vision: %v", err)
-	}
-	t.Setenv("VISION_OCR_URL", "https://vision.example/v1/chat/completions")
-	t.Setenv("EXTRACT_EGRESS_ACK", "true")
-	t.Setenv("LLM_EGRESS_ACK", "true")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "VISION_OCR_EGRESS_ACK") {
-		t.Fatalf("missing image consent: %v", err)
-	}
-	t.Setenv("VISION_OCR_EGRESS_ACK", "true")
-	if cfg, err := Load(); err != nil || !cfg.VisionOCRHosted {
-		t.Fatalf("hosted vision: %v", err)
-	}
-	t.Setenv("VISION_OCR_URL", "http://vision.example/v1/chat/completions")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "https") {
-		t.Fatalf("insecure hosted vision: %v", err)
-	}
-}
-
 func TestOCRHTTPConfigValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

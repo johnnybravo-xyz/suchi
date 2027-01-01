@@ -376,7 +376,7 @@ func (w *Watcher) ingestOpen(ctx context.Context, path, relativePath string, f *
 		}
 		payload, _ := json.Marshal(map[string]any{
 			"sha256": ref.SHA256, "size": ref.Size, "mime_type": mime,
-			"source_path": path, "filename": filepath.Base(path),
+			"source_path": path, "filename": filepath.Base(path), "first_import": true,
 		})
 		if err := jobs.Enqueue(ctx, tx, postingest.Kind, docID, w.systemID, string(payload)); err != nil {
 			return err

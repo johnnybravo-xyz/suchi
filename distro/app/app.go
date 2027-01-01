@@ -102,8 +102,7 @@ func HasSealedCredentials(ctx context.Context, d *db.DB) (bool, error) {
 		    OR EXISTS (SELECT 1 FROM email_accounts WHERE length(sealed_secret) > 0)
 		    OR EXISTS (SELECT 1 FROM local_auth_totp)
 		    OR EXISTS (SELECT 1 FROM settings WHERE key GLOB 'llm.*_sealed')
-		    OR EXISTS (SELECT 1 FROM settings WHERE key = ? AND json_type(value_json, '$.api_key_sealed') IS NOT NULL)
-	`, settings.KeyVisionOCR).Scan(&sealed)
+	`).Scan(&sealed)
 	return sealed, err
 }
 
@@ -456,16 +455,29 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("main.api.new: %w", err)
 	}
 	apiSrv.LLMAEAD = decryptKey
-	apiSrv.ManagedVision = settings.VisionOCRConfig{
-		Mode: "custom", EndpointURL: cfg.VisionOCRURL, Model: cfg.VisionOCRModel,
-		APIKey: cfg.VisionOCRAPIKey, EgressAck: cfg.VisionOCRHosted,
-	}
-	apiSrv.VisionClassifier = func() visionocr.Options {
+	apiSrv.ActiveVisionModel = func() (visionocr.Options, bool) {
 		c := llm.Config()
-		if c.SubscriptionProvider != "" || c.EndpointURL == "" {
-			return visionocr.Options{}
+		if c.SubscriptionProvider != "" {
+			return visionocr.Options{Model: c.Model}, true
 		}
-		return visionocr.Options{Endpoint: strings.TrimRight(c.EndpointURL, "/") + "/chat/completions", Model: c.Model, APIKey: c.APIKey}
+		if c.EndpointURL == "" {
+			return visionocr.Options{}, false
+		}
+		return visionocr.Options{
+			Endpoint: strings.TrimRight(c.EndpointURL, "/") + "/chat/completions",
+			Model:    c.Model,
+			APIKey:   c.APIKey,
+		}, false
+	}
+	// File and environment changes bypass the settings save transaction.
+	consent, err := settings.LoadVisionOCR(ctx, d)
+	if err != nil {
+		return fmt.Errorf("load Vision OCR consent: %w", err)
+	}
+	if active, subscription := apiSrv.ActiveVisionModel(); consent.Target != "" && (subscription || active.Target() != consent.Target) {
+		if err := settings.Delete(ctx, d, settings.KeyVisionOCR); err != nil {
+			return fmt.Errorf("clear stale Vision OCR consent: %w", err)
+		}
 	}
 
 	disp.Register(postingest.New(

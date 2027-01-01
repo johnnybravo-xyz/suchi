@@ -445,23 +445,40 @@ printf '%s\n' eng chi_sim script/Latin osd equ --help ../eng
 	check(`{"available":["chi_sim","eng","fra","script/Latin"]}`)
 	engines = []string{"http"}
 	check(`{"available":["eng","fra"]}`)
-	s.ManagedVision = settings.VisionOCRConfig{Mode: "custom", EndpointURL: "http://localhost/ocr", Model: "local-reader"}
-	target := func() string {
-		return (visionocr.Options{Endpoint: s.ManagedVision.EndpointURL, Model: s.ManagedVision.Model}).Target()
-	}
+	model := visionocr.Options{Endpoint: "http://localhost/ocr", Model: "local-reader"}
+	enableBulkVision(t, s, model)
+	target := func() string { return model.Target() }
 	check(`{"available":["eng","fra"],"vision":{"hosted":false,"model":"local-reader","target":"` + target() + `"}}`)
 	t.Setenv("PATH", t.TempDir())
 	engines = []string{"tesseract"}
 	check(`{"available":[],"vision":{"hosted":false,"model":"local-reader","target":"` + target() + `"}}`)
 	languages = []string{"eng"}
-	s.ManagedVision.EndpointURL = "https://hosted.example/ocr"
-	s.ManagedVision.EgressAck = true
+	model.Endpoint = "https://hosted.example/ocr"
+	enableBulkVision(t, s, model)
 	check(`{"available":[],"vision":{"hosted":true,"model":"local-reader","target":"` + target() + `"}}`)
+
+	if err := settings.Set(t.Context(), s.DB, settings.KeyVisionOCR, "invalid"); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req.WithContext(auth.WithPrincipal(req.Context(), memberPrincipal(1))))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("unreadable vision settings must not start an archive rescan: %d", rec.Code)
+	}
+}
+
+func enableBulkVision(t *testing.T, s *Server, model visionocr.Options) {
+	t.Helper()
+	s.ActiveVisionModel = func() (visionocr.Options, bool) { return model, false }
+	if err := settings.SaveVisionOCR(t.Context(), s.DB, settings.VisionOCRConfig{Target: model.Target()}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBulkRescanLanguagesAreValidatedAndLimitedToAuthorizedJobs(t *testing.T) {
 	s := newBulkServer(t)
-	s.ManagedVision = settings.VisionOCRConfig{Mode: "custom", EndpointURL: "http://localhost/ocr", Model: "reader"}
+	enableBulkVision(t, s, visionocr.Options{Endpoint: "http://localhost/ocr", Model: "reader"})
 	inbox := seedStatsJDInbox(t, s.DB)
 	allowed := seedStatsDoc(t, s.DB, 1, "rescan-allowed", "Allowed", inbox, false, 0)
 	denied := seedStatsDoc(t, s.DB, 1, "rescan-denied", "Denied", inbox, false, 0)
@@ -541,7 +558,7 @@ func TestBulkVisionRescanValidatesSelectionAndPreservesContent(t *testing.T) {
 	if code, _ := doBulkEdit(t, s, body, p); code != http.StatusBadRequest {
 		t.Fatalf("disabled vision status=%d", code)
 	}
-	s.ManagedVision = settings.VisionOCRConfig{Mode: "custom", EndpointURL: "http://localhost/ocr", Model: "reader"}
+	enableBulkVision(t, s, visionocr.Options{Endpoint: "http://localhost/ocr", Model: "reader"})
 	params["vision_target"] = "old-destination"
 	if code, _ := doBulkEdit(t, s, body, p); code != http.StatusBadRequest {
 		t.Fatalf("stale target status=%d", code)
@@ -559,21 +576,46 @@ func TestBulkVisionRescanValidatesSelectionAndPreservesContent(t *testing.T) {
 		t.Fatalf("mixed overrides status=%d", code)
 	}
 	delete(params, "ocr_languages")
-	// The unsupported text document is only checked when authorized.
-	if code, _ := doBulkEdit(t, s, body, adminPrincipal(1)); code != http.StatusBadRequest {
-		t.Fatalf("unsupported batch status=%d", code)
+	locked := seedStatsDoc(t, s.DB, 1, "vision-locked", "Locked", inbox, false, 0)
+	if _, err := s.DB.ExecWrite(t.Context(), `UPDATE documents SET encryption_state='encrypted' WHERE id=?`, locked); err != nil {
+		t.Fatal(err)
 	}
-	code, result := doBulkEdit(t, s, body, p)
-	if code != http.StatusOK || result.Applied != 2 || result.Results[1].Code != "forbidden" {
-		t.Fatalf("mixed vision rescan status=%d result=%+v", code, result)
-	}
-	body.Documents = []int64{pdf, trashed}
-	if code, _ := doBulkEdit(t, s, body, p); code != http.StatusBadRequest {
-		t.Fatalf("trashed vision rescan status=%d", code)
+	body.Documents = []int64{pdf, other, image, trashed, locked}
+	for _, tc := range []struct {
+		principal *pluginapi.Principal
+		otherCode string
+	}{{adminPrincipal(1), "unsupported_format"}, {p, "forbidden"}} {
+		path := "/api/documents/rescan-languages?documents=" + strconv.FormatInt(pdf, 10) + "," + strconv.FormatInt(other, 10) + "," + strconv.FormatInt(locked, 10)
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		rec := httptest.NewRecorder()
+		s.RuntimePreferencesReader = func(context.Context) (RuntimePreferencesStatus, error) {
+			return RuntimePreferencesStatus{}, nil
+		}
+		s.rescanLanguages(rec, req.WithContext(auth.WithPrincipal(req.Context(), tc.principal)))
+		var choices struct {
+			Vision struct{ Issues map[int64]string }
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &choices); err != nil || len(choices.Vision.Issues) != 2 ||
+			choices.Vision.Issues[other] != tc.otherCode || choices.Vision.Issues[locked] != "locked" {
+			t.Fatalf("vision preflight: %s", rec.Body)
+		}
+		code, result := doBulkEdit(t, s, body, tc.principal)
+		if code != http.StatusOK || result.Applied != 0 || len(result.Results) != len(body.Documents) {
+			t.Fatalf("mixed vision rescan status=%d result=%+v", code, result)
+		}
+		for i, want := range []string{"not_queued", tc.otherCode, "not_queued", "unavailable", "locked"} {
+			if got := result.Results[i]; got.ID != body.Documents[i] || got.OK || got.Code != want {
+				t.Fatalf("result %d: %+v, want %s", i, got, want)
+			}
+		}
 	}
 	body.Documents = []int64{other}
 	if code, result := doBulkEdit(t, s, body, p); code != http.StatusOK || result.Applied != 0 {
 		t.Fatalf("denied vision rescan status=%d result=%+v", code, result)
+	}
+	body.Documents = []int64{pdf, image}
+	if code, result := doBulkEdit(t, s, body, p); code != http.StatusOK || result.Applied != 2 {
+		t.Fatalf("eligible vision rescan status=%d result=%+v", code, result)
 	}
 	var total, valid int
 	if err := s.DB.Read.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT j.doc_id) FILTER (

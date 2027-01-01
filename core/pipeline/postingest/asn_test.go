@@ -91,7 +91,7 @@ func TestASNFanoutIsAtomicAndPreservesContext(t *testing.T) {
 		{Start: 3, End: 4, ASN: 43, MarkerPage: 3},
 	}}
 	fanOut, err := h.fanOutPlan(t.Context(), h.log, parentID, "", []byte("source"), plan,
-		&postIngestPayload{Filename: "batch.pdf", SourcePath: "/scanner/batch.pdf", MailRuleID: 7, OCRLanguages: []string{"hin", "eng"}},
+		&postIngestPayload{FirstImport: true, Filename: "batch.pdf", SourcePath: "/scanner/batch.pdf", MailRuleID: 7, OCRLanguages: []string{"hin", "eng"}},
 		"application/pdf", nil)
 	if err != nil || !fanOut {
 		t.Fatalf("fanout=%v err=%v", fanOut, err)
@@ -123,6 +123,7 @@ func TestASNFanoutIsAtomicAndPreservesContext(t *testing.T) {
 		if !strings.Contains(payload, `"filename":"batch.pdf"`) ||
 			!strings.Contains(payload, `"source_path":"/scanner/batch.pdf"`) ||
 			!strings.Contains(payload, `"mail_rule_id":7`) ||
+			!strings.Contains(payload, `"first_import":true`) ||
 			!strings.Contains(payload, `"ocr_languages":["hin","eng"]`) ||
 			!strings.Contains(payload, `"skip_marker_planning":true`) ||
 			!strings.Contains(payload, `"protect_first_page":true`) {

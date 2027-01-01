@@ -5,113 +5,89 @@ package api
 import (
 	"context"
 	"net/http"
-	"strings"
 
-	"github.com/johnnybravo-xyz/suchi/core/netutil"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/visionocr"
 	"github.com/johnnybravo-xyz/suchi/core/settings"
 )
 
-func (s *Server) visionConfig(ctx context.Context) (settings.VisionOCRConfig, error) {
-	if s.ManagedVision.Model != "" {
-		return s.ManagedVision, nil
-	}
-	return settings.LoadVisionOCR(ctx, s.DB, s.LLMAEAD)
+type visionStatus struct {
+	Model        string `json:"model"`
+	Target       string `json:"target"`
+	Enabled      bool   `json:"enabled"`
+	AutoEmpty    bool   `json:"auto_empty"`
+	Subscription bool   `json:"subscription"`
 }
 
-func (s *Server) visionClassifier() visionocr.Options {
-	if s.VisionClassifier == nil {
-		return visionocr.Options{}
+func (s *Server) visionModel() (visionocr.Options, visionStatus) {
+	if s.demo.Enabled || s.ActiveVisionModel == nil {
+		return visionocr.Options{}, visionStatus{}
 	}
-	return s.VisionClassifier()
-}
-
-// Never follow classifier changes to a different model or destination without
-// fresh image consent. Key rotations at the approved endpoint take effect live.
-func visionOptions(c settings.VisionOCRConfig, classifier visionocr.Options) visionocr.Options {
-	if c.Model == "" {
-		return visionocr.Options{}
+	model, subscription := s.ActiveVisionModel()
+	status := visionStatus{Model: model.Model, Subscription: subscription}
+	if !subscription && model.Endpoint != "" && model.Model != "" {
+		status.Target = model.Target()
 	}
-	if _, _, err := netutil.ValidateLLMEndpoint(c.EndpointURL, c.EgressAck); err != nil {
-		return visionocr.Options{}
-	}
-	switch c.Mode {
-	case "custom":
-		return visionocr.Options{Endpoint: c.EndpointURL, Model: c.Model, APIKey: c.APIKey}
-	case "classifier":
-		if classifier.Endpoint == c.EndpointURL && classifier.Model == c.Model {
-			return classifier
-		}
-	}
-	return visionocr.Options{}
+	return model, status
 }
 
 // ResolveVisionOCR supplies the picker and worker with the same live provider.
 func (s *Server) ResolveVisionOCR(ctx context.Context) (visionocr.Options, error) {
-	c, err := s.visionConfig(ctx)
-	if err != nil {
+	model, status := s.visionModel()
+	if status.Target == "" {
+		return visionocr.Options{}, nil
+	}
+	cfg, err := settings.LoadVisionOCR(ctx, s.DB)
+	if err != nil || cfg.Target != status.Target {
 		return visionocr.Options{}, err
 	}
-	var classifier visionocr.Options
-	if c.Mode == "classifier" {
-		classifier = s.visionClassifier()
-	}
-	return visionOptions(c, classifier), nil
+	model.AutoEmpty = cfg.AutoEmpty
+	return model, nil
 }
 
 func (s *Server) visionSettings(w http.ResponseWriter, r *http.Request) {
 	if s.requireAdmin(w, r) == nil {
 		return
 	}
-	managed := s.ManagedVision.Model != ""
-	if managed && r.Method == http.MethodPatch {
-		s.writeError(w, 409, "managed_setting", "Vision OCR is managed by server configuration")
+	if s.demo.Enabled {
+		s.writeError(w, http.StatusForbidden, "demo_restricted", "Vision OCR is unavailable in demo mode")
 		return
 	}
-	c, err := s.visionConfig(r.Context())
-	if err != nil {
-		s.serverErr(w, "settings.vision.read", err)
-		return
+	var in struct {
+		Target    string `json:"target"`
+		Enabled   *bool  `json:"enabled"`
+		AutoEmpty bool   `json:"auto_empty"`
 	}
-	classifier := s.visionClassifier()
 	if r.Method == http.MethodPatch {
-		var in struct {
-			Mode     string  `json:"mode"`
-			Endpoint string  `json:"endpoint_url"`
-			Model    string  `json:"model"`
-			Key      *string `json:"api_key"`
-			Ack      bool    `json:"egress_ack"`
-		}
-		if err := decodeJSON(r, &in); err != nil {
+		if err := decodeJSON(r, &in); err != nil || in.Enabled == nil {
 			s.writeError(w, 400, "bad_json", "Invalid Vision OCR settings")
 			return
 		}
-		next := settings.VisionOCRConfig{Mode: in.Mode}
-		if in.Mode != "off" {
-			next.EndpointURL, next.Model = strings.TrimSpace(in.Endpoint), strings.TrimSpace(in.Model)
-			next.EgressAck = in.Ack
-			if in.Mode == "custom" {
-				if in.Key != nil {
-					next.APIKey = strings.TrimSpace(*in.Key)
-				} else if c.Mode == "custom" && c.EndpointURL == next.EndpointURL {
-					next.APIKey = c.APIKey
-				}
-			}
-			if !modelSafe.MatchString(next.Model) || visionOptions(next, classifier).Model == "" || (in.Mode != "custom" && in.Key != nil) {
-				s.writeError(w, 400, "bad_vision_ocr", "Check the model, endpoint and image transfer consent")
-				return
-			}
+		s.modelMu.Lock()
+		defer s.modelMu.Unlock()
+	}
+	_, status := s.visionModel()
+	var cfg settings.VisionOCRConfig
+	if in.Enabled != nil {
+		if in.Target != status.Target || (*in.Enabled && status.Target == "") {
+			s.writeError(w, 400, "bad_vision_ocr", "Choose the current AI model again")
+			return
 		}
-		if err := settings.SaveVisionOCR(r.Context(), s.DB, next, s.LLMAEAD); err != nil {
+		if *in.Enabled {
+			cfg = settings.VisionOCRConfig{Target: in.Target, AutoEmpty: in.AutoEmpty}
+		}
+		if err := settings.SaveVisionOCR(r.Context(), s.DB, cfg); err != nil {
 			s.serverErr(w, "settings.vision.save", err)
 			return
 		}
-		c = next
+	} else {
+		var err error
+		cfg, err = settings.LoadVisionOCR(r.Context(), s.DB)
+		if err != nil {
+			s.serverErr(w, "settings.vision.read", err)
+			return
+		}
 	}
-	out := map[string]any{"mode": c.Mode, "endpoint_url": c.EndpointURL, "model": c.Model, "managed": managed,
-		"egress_ack": c.EgressAck, "has_key": c.APIKey != "", "active": visionOptions(c, classifier).Model != ""}
-	if classifier.Model != "" {
-		out["classifier"] = map[string]string{"endpoint_url": classifier.Endpoint, "model": classifier.Model}
-	}
-	s.writeJSON(w, 200, out)
+	status.Enabled = status.Target != "" && status.Target == cfg.Target
+	status.AutoEmpty = status.Enabled && cfg.AutoEmpty
+	s.writeJSON(w, 200, status)
 }

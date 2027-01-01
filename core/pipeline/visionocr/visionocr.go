@@ -33,9 +33,10 @@ const (
 
 // Options holds the approved chat completions URL and its model credentials.
 type Options struct {
-	Endpoint string
-	Model    string
-	APIKey   string
+	Endpoint  string
+	Model     string
+	APIKey    string
+	AutoEmpty bool
 }
 
 // Target binds a rescan to the approved model and URL without exposing the
@@ -157,6 +158,9 @@ func transcribe(ctx context.Context, image []byte, opts Options) (string, error)
 		return "", errors.New("request failed")
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity {
+		return "", fmt.Errorf("HTTP %d: page image rejected; check that the AI model accepts images", resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}

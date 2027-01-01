@@ -413,6 +413,10 @@ func (s *Server) loadLLMSettingsStatus(ctx context.Context) (LLMSettingsStatus, 
 	if err != nil {
 		return LLMSettingsStatus{}, err
 	}
+	suggestions, err := settings.ResolveLLMSuggestions(ctx, s.DB.Read)
+	if err != nil {
+		return LLMSettingsStatus{}, err
+	}
 	if s.LLMStatusReader != nil {
 		status, err := s.LLMStatusReader(ctx)
 		if status.Provider != "" {
@@ -420,6 +424,7 @@ func (s *Server) loadLLMSettingsStatus(ctx context.Context) (LLMSettingsStatus, 
 				return LLMSettingsStatus{}, err
 			}
 		}
+		status.SuggestionsEnabled = suggestions
 		status.AutoApply = autoApply
 		status.ArchiveEnabled = archive.Enabled
 		status.ArchiveAuto = archive.AutoThreshold
@@ -448,6 +453,7 @@ func (s *Server) loadLLMSettingsStatus(ctx context.Context) (LLMSettingsStatus, 
 		EgressAck:           cfg.EgressAck,
 		HasAPIKey:           cfg.APIKey != "",
 		ConfidenceThreshold: cfg.ConfidenceThreshold,
+		SuggestionsEnabled:  suggestions,
 		AutoApply:           autoApply,
 		ArchiveEnabled:      archive.Enabled,
 		ArchiveAuto:         archive.AutoThreshold,
@@ -475,6 +481,7 @@ func (s *Server) PatchLLMSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		SuggestionsEnabled   json.RawMessage `json:"suggestions_enabled"`
 		AutoApply            json.RawMessage `json:"auto_apply"`
 		ResearchContextMode  json.RawMessage `json:"research_context_mode"`
 		SubscriptionModel    json.RawMessage `json:"subscription_model"`
@@ -488,7 +495,7 @@ func (s *Server) PatchLLMSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fields := 0
-	for _, value := range []json.RawMessage{body.AutoApply, body.ResearchContextMode, body.SubscriptionModel} {
+	for _, value := range []json.RawMessage{body.SuggestionsEnabled, body.AutoApply, body.ResearchContextMode, body.SubscriptionModel} {
 		if value != nil {
 			fields++
 		}
@@ -499,7 +506,7 @@ func (s *Server) PatchLLMSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if fields != 1 {
 		s.writeError(w, http.StatusBadRequest, "bad_settings_patch",
-			"provide one settings group: local matching, auto_apply, research_context_mode or subscription_model")
+			"provide one settings group: local matching, suggestions_enabled, auto_apply, research_context_mode or subscription_model")
 		return
 	}
 	if body.SubscriptionModel == nil && body.SubscriptionProvider != "" {
@@ -552,18 +559,22 @@ func (s *Server) PatchLLMSettings(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, http.StatusOK, map[string]string{"subscription_provider": body.SubscriptionProvider, "subscription_model": model})
 		return
 	}
-	if body.AutoApply != nil {
-		value := strings.TrimSpace(string(body.AutoApply))
+	if body.AutoApply != nil || body.SuggestionsEnabled != nil {
+		field, key, raw := "auto_apply", settings.KeyClassificationAutoApply, body.AutoApply
+		if body.SuggestionsEnabled != nil {
+			field, key, raw = "suggestions_enabled", settings.KeyLLMSuggestionsEnabled, body.SuggestionsEnabled
+		}
+		value := strings.TrimSpace(string(raw))
 		if value != "true" && value != "false" {
-			s.writeError(w, http.StatusBadRequest, "bad_auto_apply", "auto_apply must be a boolean")
+			s.writeError(w, http.StatusBadRequest, "bad_"+field, field+" must be a boolean")
 			return
 		}
 		enabled := value == "true"
-		if err := settings.Set(r.Context(), s.DB, settings.KeyClassificationAutoApply, enabled); err != nil {
-			s.serverErr(w, "settings.classification.auto_apply", err)
+		if err := settings.Set(r.Context(), s.DB, key, enabled); err != nil {
+			s.serverErr(w, "settings."+key, err)
 			return
 		}
-		s.writeJSON(w, http.StatusOK, map[string]bool{"auto_apply": enabled})
+		s.writeJSON(w, http.StatusOK, map[string]bool{field: enabled})
 		return
 	}
 	var mode settings.ResearchContextMode
@@ -602,6 +613,8 @@ func (s *Server) SaveLLMSettings(w http.ResponseWriter, r *http.Request) {
 			"LLM API keys cannot be stored until secret storage is initialized")
 		return
 	}
+	s.modelMu.Lock()
+	defer s.modelMu.Unlock()
 	current, err := settings.ResolveLLMConfig(r.Context(), s.DB, settings.LLMConfig{}, s.LLMAEAD)
 	if err != nil {
 		s.serverErr(w, "settings.llm.resolve", err)

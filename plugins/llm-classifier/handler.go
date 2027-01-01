@@ -94,21 +94,34 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 	if content == "" && title == "" {
 		return nil
 	}
-	jdCats, err := h.loadJDCategories(ctx, baseline.SystemID)
-	if err != nil {
-		return err
-	}
-	vocabulary, err := h.loadClassificationVocabulary(ctx, baseline.SystemID)
-	if err != nil {
-		return err
-	}
-	siblings, supporters, err := h.loadNamingContext(ctx, e.DocID, baseline, 5)
+	suggestions, err := settings.ResolveLLMSuggestions(ctx, h.db.Read)
 	if err != nil {
 		return err
 	}
 	matchedQuestions, customFieldBaselines, err := h.loadAutomationQuestionContext(
 		ctx, baseline.SystemID, e.DocID,
 	)
+	if err != nil {
+		return err
+	}
+	if !suggestions && len(matchedQuestions) == 0 {
+		return nil
+	}
+	var jdCats []JDCat
+	var vocabulary ClassificationVocabulary
+	siblingLimit := 0
+	if suggestions {
+		jdCats, err = h.loadJDCategories(ctx, baseline.SystemID)
+		if err != nil {
+			return err
+		}
+		vocabulary, err = h.loadClassificationVocabulary(ctx, baseline.SystemID)
+		if err != nil {
+			return err
+		}
+		siblingLimit = 5
+	}
+	siblings, supporters, err := h.loadNamingContext(ctx, e.DocID, baseline, siblingLimit)
 	if err != nil {
 		return err
 	}
@@ -123,10 +136,10 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 	for i := range matchedQuestions {
 		questions[i] = matchedQuestions[i].Question
 	}
-	res, err := h.plugin.Classify(ctx, title, content, jdCats, siblings, vocabulary, questions)
-	if errors.Is(err, ErrDisabled) {
-		return nil
+	if h.plugin.rt.Load() != startRuntime {
+		return errors.New("classifier configuration changed before request")
 	}
+	res, err := h.plugin.classify(ctx, startRuntime, title, content, jdCats, siblings, vocabulary, questions, suggestions)
 	if err != nil {
 		return fmt.Errorf("classify: %w", err)
 	}
@@ -164,8 +177,22 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 			return err
 		}
 		now := time.Now().Unix()
-		if err := replaceDateCandidatesInTx(ctx, tx, e.DocID, baseline, dates, autoApply, now); err != nil {
-			return err
+		// A queued or in-flight request cannot override a later opt-out.
+		if suggestions {
+			suggestions, err = settings.ResolveLLMSuggestions(ctx, tx)
+			if err != nil {
+				return err
+			}
+		}
+		if suggestions {
+			if err := replaceDateCandidatesInTx(ctx, tx, e.DocID, baseline, dates, autoApply, now); err != nil {
+				return err
+			}
+		} else {
+			if len(matchedQuestions) == 0 {
+				return nil
+			}
+			res = &Result{AutomationAnswers: res.AutomationAnswers}
 		}
 		applicationBaseline := current
 		var pending []approvals.DocumentChange
@@ -419,7 +446,7 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 			if _, err := upsertTagAndAttach(ctx, tx, "needs-review", e.DocID, now, true); err != nil {
 				return err
 			}
-		} else if res.Confidence >= threshold && !modelRequestedReview && baseline.FieldRevision("tag") == current.FieldRevision("tag") {
+		} else if suggestions && res.Confidence >= threshold && !modelRequestedReview && baseline.FieldRevision("tag") == current.FieldRevision("tag") {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM document_tags
 				WHERE document_id=? AND classifier_owned=1 AND tag_id IN (
 					SELECT id FROM tags WHERE system_id=? AND slug='needs-review'
@@ -430,8 +457,10 @@ func (h *Handler) Handle(ctx context.Context, e pluginapi.Event) error {
 		if h.plugin.rt.Load() != startRuntime {
 			return errors.New("classifier configuration changed while persisting result")
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET pipeline_version_llm=?, updated_at=? WHERE id=?`, PipelineVersionLLM, now, e.DocID); err != nil {
-			return err
+		if suggestions {
+			if _, err := tx.ExecContext(ctx, `UPDATE documents SET pipeline_version_llm=?, updated_at=? WHERE id=?`, PipelineVersionLLM, now, e.DocID); err != nil {
+				return err
+			}
 		}
 		return view.EnqueueMove(ctx, tx, e.DocID)
 	})
@@ -651,6 +680,9 @@ func (h *Handler) loadNamingContext(ctx context.Context, docID int64, baseline d
 	}
 	if current != baseline {
 		return nil, nil, errors.New("classifier document changed while loading naming context")
+	}
+	if limit == 0 {
+		return nil, nil, checkNamingContext(ctx, tx, docID, baseline, nil)
 	}
 	groups, err := authz.LoadGroupsInTx(ctx, tx, baseline.OwnerID)
 	if err != nil {

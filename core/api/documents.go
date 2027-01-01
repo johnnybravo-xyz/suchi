@@ -302,10 +302,11 @@ func (s *Server) UploadDocument(w http.ResponseWriter, r *http.Request) {
 		// the doc row. There is no window where a doc exists but its
 		// work is lost — the whole point of the outbox pattern.
 		payload := postIngestPayload{
-			SHA256:   upload.SHA256,
-			Size:     upload.Size,
-			MIME:     upload.MIME,
-			Filename: upload.Filename, // consumption trigger filter
+			FirstImport: true,
+			SHA256:      upload.SHA256,
+			Size:        upload.Size,
+			MIME:        upload.MIME,
+			Filename:    upload.Filename, // consumption trigger filter
 		}
 		payloadJSON, err := json.Marshal(payload)
 		if err != nil {
@@ -892,6 +893,7 @@ type DocumentDetail struct {
 	Content             string                  `json:"content"`
 	ContentTruncated    bool                    `json:"content_truncated,omitempty"`
 	ContentSource       string                  `json:"content_source"`
+	OCRReviewID         int64                   `json:"ocr_review_id,omitempty"`
 	// ExtractionNote says why processing stored no text; empty otherwise.
 	ExtractionNote string `json:"extraction_note,omitempty"`
 	// Device OCR provenance remains visible after server text supersedes it.
@@ -1102,6 +1104,7 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 		       d.source_mtime, d.content_source, d.device_content_confidence,
 		       d.device_ocr_language, d.device_content_received_at, COALESCE(d.encryption_state, ''),
 		       d.extraction_note, COALESCE(d.thumb_sha, ''),
+		       COALESCE((SELECT id FROM ocr_reviews WHERE document_id = d.id), 0),
 		       EXISTS (SELECT 1 FROM jobs j WHERE j.doc_id = d.id AND j.state IN ('pending', 'running') AND j.kind IN (?, ?))
 		FROM documents d
 		JOIN jd_systems js ON js.id = d.system_id
@@ -1115,7 +1118,7 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 		&d.JDCategoryID, &sensitivity, &d.CreatedAt, &d.AddedAt, &d.UpdatedAt, &trashed,
 		&jdCode, &jdName, &jdAreaName, &languagesStored, &languagesLocked,
 		&sourceMTime, &d.ContentSource, &deviceContentConfidence,
-		&d.DeviceOCRLanguage, &deviceContentReceivedAt, &d.EncryptionState, &d.ExtractionNote, &d.ThumbSHA, &d.Processing)
+		&d.DeviceOCRLanguage, &deviceContentReceivedAt, &d.EncryptionState, &d.ExtractionNote, &d.ThumbSHA, &d.OCRReviewID, &d.Processing)
 	if errors.Is(err, sql.ErrNoRows) {
 		s.writeError(w, http.StatusNotFound, "not_found", "document not found")
 		return
@@ -1123,6 +1126,18 @@ func (s *Server) GetDocument(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, "db_read", "failed to read doc")
 		return
+	}
+	if trashed.Valid || !ocrReviewSession(principal) {
+		d.OCRReviewID = 0
+	} else if d.OCRReviewID != 0 {
+		allowed, err := s.authorized(r.Context(), nil, principal, authz.KindDocument, id, authz.PermChange)
+		if err != nil {
+			s.serverErr(w, "documents.ocr_review", err)
+			return
+		}
+		if !allowed {
+			d.OCRReviewID = 0
+		}
 	}
 	d.Content = content
 	if contentMode == "preview" && len(content) > previewRunes {

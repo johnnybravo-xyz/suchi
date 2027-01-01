@@ -37,6 +37,27 @@ const OCREngineVision = "vision"
 
 var ErrUnsupportedVisionInput = errors.New("vision OCR requires live, unlocked PDFs or raster images")
 
+// VisionIssues reports only rejected IDs. Selection omits Trash and documents
+// outside the system, so absence must not count as eligibility.
+func VisionIssues(ids []int64, picks []Row) map[int64]string {
+	issues := make(map[int64]string, len(ids))
+	for _, id := range ids {
+		issues[id] = "unavailable"
+	}
+	for _, row := range picks {
+		format := mimeutil.Lookup(row.MIME)
+		switch {
+		case row.Encrypted:
+			issues[row.ID] = "locked"
+		case !format.IsPDF() && !format.IsRasterImage():
+			issues[row.ID] = "unsupported_format"
+		default:
+			delete(issues, row.ID)
+		}
+	}
+	return issues
+}
+
 // Recheck the same exclusions when an approved rescan selects its work.
 // A document can have been queued or stopped since the proposal was created.
 const runnableDocumentWhere = `COALESCE(d.encryption_state, '') != 'encrypted' AND NOT EXISTS (
@@ -196,6 +217,9 @@ func EnqueueSelected(ctx context.Context, d *db.DB, opts Options, picks []Row) (
 	if err := opts.Validate(); err != nil {
 		return 0, err
 	}
+	if opts.OCREngine == OCREngineVision && len(VisionIssues(opts.IDs, picks)) != 0 {
+		return 0, ErrUnsupportedVisionInput
+	}
 	const batchSize = 200
 	enqueued := 0
 	for i := 0; i < len(picks); i += batchSize {
@@ -216,20 +240,51 @@ func EnqueueInTx(ctx context.Context, tx *sql.Tx, opts Options) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if opts.OCREngine == OCREngineVision && len(VisionIssues(opts.IDs, picks)) != 0 {
+		return 0, ErrUnsupportedVisionInput
+	}
 	if err := enqueueRows(ctx, tx, opts, picks); err != nil {
 		return 0, err
 	}
 	return len(picks), nil
 }
 
+// EnqueueBulkInTx returns per-ID exclusions for an explicit selection. Vision
+// is all-or-nothing, including when the caller has already refused an ID.
+func EnqueueBulkInTx(ctx context.Context, tx *sql.Tx, opts Options, refused bool) (map[int64]string, error) {
+	// Empty IDs in selectRows would select the entire filing system.
+	if len(opts.IDs) == 0 {
+		return nil, nil
+	}
+	picks, err := selectRows(ctx, tx, opts)
+	if err != nil {
+		return nil, err
+	}
+	if opts.OCREngine == OCREngineVision {
+		issues := VisionIssues(opts.IDs, picks)
+		if refused || len(issues) > 0 {
+			for _, id := range opts.IDs {
+				if issues[id] == "" {
+					issues[id] = "not_queued"
+				}
+			}
+			return issues, nil
+		}
+	} else if len(picks) < len(opts.IDs) {
+		missing := make(map[int64]string)
+		for _, id := range opts.IDs {
+			missing[id] = "unavailable"
+		}
+		for _, row := range picks {
+			delete(missing, row.ID)
+		}
+		return missing, enqueueRows(ctx, tx, opts, picks)
+	}
+	return nil, enqueueRows(ctx, tx, opts, picks)
+}
+
 func enqueueRows(ctx context.Context, tx *sql.Tx, opts Options, picks []Row) error {
 	for _, row := range picks {
-		if opts.OCREngine == OCREngineVision {
-			format := mimeutil.Lookup(row.MIME)
-			if row.Encrypted || (!format.IsPDF() && !format.IsRasterImage()) {
-				return ErrUnsupportedVisionInput
-			}
-		}
 		payload, err := json.Marshal(struct {
 			SHA256       string   `json:"sha256"`
 			Size         int64    `json:"size"`

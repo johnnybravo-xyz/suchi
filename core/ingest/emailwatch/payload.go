@@ -13,6 +13,7 @@ import (
 // `email_*` are read by the automations engine's trigger matcher; keep
 // them in sync with core/automations.Context.
 type PostIngestPayload struct {
+	FirstImport        bool   `json:"first_import"`
 	SHA256             string `json:"sha256"`
 	Size               int64  `json:"size"`
 	MimeType           string `json:"mime_type"`
@@ -46,6 +47,7 @@ type PostIngestPayload struct {
 // matchers can distinguish "false" from "absent".
 func BuildPostIngestPayload(sha256 string, size int64, mimeType, filename, folder string, envelope *imap.Envelope, hasAttachment, filesOnly bool) ([]byte, error) {
 	p := PostIngestPayload{
+		FirstImport:        true,
 		SHA256:             sha256,
 		Size:               size,
 		MimeType:           mimeType,

@@ -8,6 +8,8 @@ package api
 // the API and the post-ingest handler — small enough to duplicate at
 // the handler side if we ever split modules.
 type postIngestPayload struct {
+	FirstImport bool `json:"first_import,omitempty"`
+
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
 	MIME   string `json:"mime_type"`

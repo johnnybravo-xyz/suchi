@@ -67,7 +67,7 @@ func TestEnumerateEgressIncludesDatabaseRowsAndRedactsSecrets(t *testing.T) {
 	joined := strings.Join(got, "\n")
 	for _, want := range []string{
 		"imap mail.example.test:993 (Bills)",
-		"llm-classifier https://api.openai.com",
+		"ai-model https://api.openai.com",
 		"ocr-http https://extract.example.test",
 		"oauth.microsoft https://login.microsoftonline.com/common",
 		"oidc.discovery https://id.example.test/tenant",
@@ -140,7 +140,7 @@ func TestResolveDoctorSubscriptionEgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(inventory, "\n"), "llm-classifier https://chatgpt.com") {
+	if !strings.Contains(strings.Join(inventory, "\n"), "ai-model https://chatgpt.com") {
 		t.Fatalf("inventory = %v", inventory)
 	}
 	if got := resolveDoctorLLMEndpoint(ctx, d, &config.Config{LLMEndpointURL: "http://127.0.0.1:11434/v1"}); got != endpoint {

@@ -127,10 +127,9 @@ These gates remain distinct:
   assembled policy with `go test ./distro/app -run
   TestTokenPolicyProtectsDocumentAndAccountHandlers`.
 - **Roles/capabilities:** scopes grant neither admin status nor feature capabilities.
-  `browse_folders` requires an explicit grant even for admins. It allows
-  category counts and the Browse view, not filesystem access. Its query
-  applies ordinary collection ACLs before counting. Queue control is
-  session-only; neither a write token nor the Browse grant can pause work.
+  Browse is a layout for the document list, not a capability or filesystem
+  access. Its query applies ordinary collection ACLs before counting.
+  Queue control is session-only; a write token cannot pause work.
   User creation rechecks admin authority under the writer after password hashing.
   Updates read current role/capabilities there, reject self-disable/last-admin loss,
   store no hidden member grants on admins and derive revocations from effective
@@ -280,13 +279,13 @@ outside the local network. Settings save/test, classifier startup and reload,
 and the diagnostic inventory use the same rule. A blocked startup leaves local
 archive operations available; a rejected reload leaves the active model intact.
 
-Manual Vision OCR uses the same endpoint restrictions as HTTP OCR below but
-requires separate image consent in settings or `VISION_OCR_EGRESS_ACK=true`
-at boot for hosted endpoints. The picker gets the model, hosted flag and
-an opaque endpoint/model fingerprint. Enqueue and worker both check it so
-a changed destination requires a new rescan. `core/pipeline/visionocr` sends
-page images and an optional bearer token without following redirects. Boot
-and doctor list the origin as on-demand.
+Vision OCR uses the active AI model's API connection, never a subscription.
+**Send page images** records consent for the endpoint/model fingerprint.
+The picker and worker verify that target, so a queued rescan cannot follow
+a model change. Automatic image transfer requires separate permission and
+only applies to new imports after local OCR returns no text. Both permissions
+default off. Demo mode resolves no provider, even for queued jobs.
+`core/pipeline/visionocr` sends images without following redirects.
 
 External OCR has a separate boot-time egress gate. `core/config` accepts one
 full HTTP(S) endpoint without userinfo, query, or fragment; only hosts classified

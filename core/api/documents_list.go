@@ -37,7 +37,9 @@ import (
 	"strings"
 
 	"github.com/johnnybravo-xyz/suchi/core/auth"
+	"github.com/johnnybravo-xyz/suchi/core/authz"
 	"github.com/johnnybravo-xyz/suchi/core/jd/systems"
+	"github.com/johnnybravo-xyz/suchi/core/pipeline/postingest"
 )
 
 // DocumentListRow is the projection each result carries. Slimmer
@@ -65,6 +67,8 @@ type DocumentListRow struct {
 	// this to render an inline unlock affordance on the Inbox row —
 	// no separate /pending-decryption round-trip needed.
 	EncryptionState string `json:"encryption_state,omitempty"`
+	Processing      bool   `json:"processing,omitempty"`
+	OCRReviewID     int64  `json:"ocr_review_id,omitempty"`
 	// AddedAt is when Suchi ingested the document; CreatedAt carries the
 	// upstream date (an email's Date header or an import sidecar).
 	AddedAt   int64  `json:"added_at"`
@@ -200,7 +204,9 @@ func (s *Server) ListDocuments(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pp := ParsePageParams(r, 50, 200)
-	rowArgs := append([]any{}, args...)
+	rowArgs := make([]any, 0, len(args)+5)
+	rowArgs = append(rowArgs, ocrReviewSession(p), postingest.Kind, postingest.PostClassifyKind)
+	rowArgs = append(rowArgs, args...)
 	rowArgs = append(rowArgs, pp.PageSize, pp.Offset())
 
 	rows, err := s.DB.Read.QueryContext(r.Context(), `
@@ -213,6 +219,10 @@ func (s *Server) ListDocuments(w http.ResponseWriter, r *http.Request) {
 		       d.split_origin_id, d.split_index,
 		       d.archive_serial_number,
 		       COALESCE(d.encryption_state, ''),
+		       CASE WHEN ? AND d.trashed_at IS NULL THEN
+		           COALESCE((SELECT id FROM ocr_reviews WHERE document_id = d.id), 0)
+		       ELSE 0 END,
+		       EXISTS (SELECT 1 FROM jobs j WHERE j.doc_id = d.id AND j.state IN ('pending', 'running') AND j.kind IN (?, ?)),
 		       COALESCE(d.added_at, d.created_at), d.created_at, d.updated_at, d.trashed_at
 		  FROM `+fromSQL+`
 		  JOIN jd_systems js ON js.id = d.system_id
@@ -228,7 +238,7 @@ func (s *Server) ListDocuments(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 
 	out := []DocumentListRow{}
-	var ids []int64
+	var ids, reviewIDs []int64
 	for rows.Next() {
 		var (
 			row           DocumentListRow
@@ -239,7 +249,8 @@ func (s *Server) ListDocuments(w http.ResponseWriter, r *http.Request) {
 		if err := rows.Scan(&row.ID, &row.Title, &row.SystemCode, &row.MIME, &row.OriginalSize,
 			&row.JDCategoryID, &row.JDCategoryCode, &row.JDCategoryName, &row.JDAreaName,
 			&row.Sensitivity, &row.ThumbSHA, &row.SplitOriginID, &splitIndex, &archiveNumber,
-			&row.EncryptionState, &row.AddedAt, &row.CreatedAt, &row.UpdatedAt, &trashed); err != nil {
+			&row.EncryptionState, &row.OCRReviewID, &row.Processing,
+			&row.AddedAt, &row.CreatedAt, &row.UpdatedAt, &trashed); err != nil {
 			s.serverErr(w, "docs.list.scan", err)
 			return
 		}
@@ -259,10 +270,26 @@ func (s *Server) ListDocuments(w http.ResponseWriter, r *http.Request) {
 		row.Tags = []string{}
 		out = append(out, row)
 		ids = append(ids, row.ID)
+		if row.OCRReviewID != 0 {
+			reviewIDs = append(reviewIDs, row.ID)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		s.serverErr(w, "docs.list.rows", err)
 		return
+	}
+
+	if len(reviewIDs) > 0 {
+		editable, err := s.documentPermissionDecisions(r.Context(), nil, p, reviewIDs, authz.PermChange)
+		if err != nil {
+			s.serverErr(w, "docs.list.review_permissions", err)
+			return
+		}
+		for i := range out {
+			if out[i].OCRReviewID != 0 && !editable[out[i].ID] {
+				out[i].OCRReviewID = 0
+			}
+		}
 	}
 
 	// Hydrate tags + correspondents in one batch per relation.

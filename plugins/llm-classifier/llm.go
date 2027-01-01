@@ -397,10 +397,14 @@ func (p *Plugin) Classify(ctx context.Context, title, content string, jdCats []J
 	if rt == nil {
 		return nil, ErrDisabled
 	}
+	return p.classify(ctx, rt, title, content, jdCats, siblingTitles, vocabulary, questions, true)
+}
+
+func (p *Plugin) classify(ctx context.Context, rt *runtime, title, content string, jdCats []JDCat, siblingTitles []string, vocabulary ClassificationVocabulary, questions []automations.ModelQuestion, suggestions bool) (*Result, error) {
 	cfg := rt.cfg
 	originalContent := content
 	content = selectClassificationContent(content, cfg.MaxContentChars)
-	body := buildRequestBody(cfg.Model, title, content, jdCats, siblingTitles, vocabulary, questions)
+	body := buildRequestBody(cfg.Model, title, content, jdCats, siblingTitles, vocabulary, questions, suggestions)
 	rb, err := p.doCompletion(ctx, rt, body)
 	if err != nil {
 		return nil, err
@@ -643,7 +647,7 @@ func boundedVocabularyTerms(values []string, maxRunes int) []string {
 // it can reach persistence. JD categories go in the user message so the
 // static system prompt stays cacheable server-side; only the
 // per-installation taxonomy varies per request.
-func buildRequestBody(model, title, content string, jdCats []JDCat, siblingTitles []string, vocabulary ClassificationVocabulary, questions []automations.ModelQuestion) []byte {
+func buildRequestBody(model, title, content string, jdCats []JDCat, siblingTitles []string, vocabulary ClassificationVocabulary, questions []automations.ModelQuestion, suggestions bool) []byte {
 	var cats strings.Builder
 	if len(jdCats) > 0 {
 		cats.WriteString("\n\nAvailable Johnny-Decimal categories as code – area › name: description (pick the most specific code from this list only; return 0 if none fit):\n")
@@ -670,6 +674,9 @@ func buildRequestBody(model, title, content string, jdCats []JDCat, siblingTitle
 		vocabularyInput.Write(input)
 	}
 	system := systemPrompt
+	if !suggestions {
+		system = `Respond with a JSON object containing only the automation_answers array.`
+	}
 	var automationInput strings.Builder
 	if len(questions) > 0 {
 		system += "\n\n" + automationSystemPrompt

@@ -43,11 +43,8 @@ func TestIsolateClone(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	vision := settings.VisionOCRConfig{
-		Mode: "classifier", EndpointURL: "https://model.example.test/v1/chat/completions",
-		Model: "vision", EgressAck: true,
-	}
-	if err := settings.SaveVisionOCR(ctx, d, vision, nil); err != nil {
+	vision := settings.VisionOCRConfig{Target: "approved-model", AutoEmpty: true}
+	if err := settings.SaveVisionOCR(ctx, d, vision); err != nil {
 		t.Fatal(err)
 	}
 	if err := IsolateClone(ctx, d); err != nil {
@@ -85,10 +82,10 @@ func TestIsolateClone(t *testing.T) {
 	if watch := settings.ResolveFSWatchConfig(ctx, d, settings.FSWatchConfig{}); watch != (settings.FSWatchConfig{}) {
 		t.Fatal("watcher still configured")
 	}
-	if got, err := settings.LoadVisionOCR(ctx, d, nil); err != nil || got != (settings.VisionOCRConfig{Mode: "off"}) {
+	if got, err := settings.LoadVisionOCR(ctx, d); err != nil || got != (settings.VisionOCRConfig{}) {
 		t.Fatalf("vision OCR still configured or unreadable: %v", err)
 	}
-	if err := settings.SaveVisionOCR(ctx, d, vision, nil); err != nil {
+	if err := settings.SaveVisionOCR(ctx, d, vision); err != nil {
 		t.Fatal(err)
 	}
 	if err := CheckClone(ctx, d); err == nil {

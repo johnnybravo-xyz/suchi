@@ -480,6 +480,7 @@ func TestApplicationModeIsIndependentAndNeverAcceptsPendingDates(t *testing.T) {
 		t.Fatalf("member changed application mode: %d %s", rec.Code, rec.Body.String())
 	}
 	for _, body := range []string{`{}`, `{"auto_apply":null}`, `{"auto_apply":"false"}`,
+		`{"suggestions_enabled":null}`, `{"suggestions_enabled":"false"}`, `{"suggestions_enabled":false,"auto_apply":true}`,
 		`{"auto_apply":false,"research_context_mode":"focused"}`,
 		`{"auto_apply":false,"research_context_mode":null}`, `{"auto_apply":false,"enabled":true}`} {
 		if rec := patch(body, adminPrincipal(1)); rec.Code != http.StatusBadRequest {
@@ -487,6 +488,17 @@ func TestApplicationModeIsIndependentAndNeverAcceptsPendingDates(t *testing.T) {
 		}
 	}
 	for _, enabled := range []bool{false, true} {
+		before, err := s.loadLLMSettingsStatus(ctx)
+		if err != nil || before.SuggestionsEnabled == enabled {
+			t.Fatalf("unexpected initial suggestions policy: %+v %v", before, err)
+		}
+		if rec := patch(fmt.Sprintf(`{"suggestions_enabled":%t}`, enabled), adminPrincipal(1)); rec.Code != http.StatusOK {
+			t.Fatalf("suggestions patch failed: %d %s", rec.Code, rec.Body.String())
+		}
+		after, err := s.loadLLMSettingsStatus(ctx)
+		if err != nil || after.SuggestionsEnabled != enabled || after.AutoApply != before.AutoApply || after.Enabled {
+			t.Fatalf("suggestions patch changed model or application policy: %+v %v", after, err)
+		}
 		body := fmt.Sprintf(`{"auto_apply":%t}`, enabled)
 		if rec := patch(body, adminPrincipal(1)); rec.Code != http.StatusOK {
 			t.Fatalf("policy patch failed: %d %s", rec.Code, rec.Body.String())

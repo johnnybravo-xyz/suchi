@@ -655,8 +655,8 @@ Administrator session only. Sparse updates accept `display_name`, `role`
 user.
 
 Admin creation (`POST /api/admin/users`) and updates validate all supplied
-slugs. Only the explicit `browse_folders` opt-in is stored for admins. It
-survives a role change unless replaced. On demotion, other capabilities must
+slugs. Admins have all capabilities implicitly and store no member grants.
+On demotion, capabilities must
 be supplied explicitly so legacy hidden grants cannot reappear.
 
 When OIDC is configured, `POST /api/admin/users` returns **409**
@@ -900,8 +900,8 @@ send `q` with its coverage URL.
 
 ### `GET /api/documents/folders`
 
-Requires `documents:read`, system access and an explicit `browse_folders`
-grant, including for admins. Returns nonempty category IDs mapped to counts,
+Requires `documents:read` and system access. No additional capability is
+required. Returns nonempty category IDs mapped to counts of readable documents,
 e.g. `{"42":3}`.
 Names come from `/api/jd/categories/`. Open a folder with
 `GET /api/documents/?jd_category_id=42`. Both use the same visible live
@@ -924,14 +924,30 @@ When configured, the response also includes a `vision` object, for example
 model and ask for consent before sending images to a hosted provider.
 Use `parameters: {"ocr_engine":"vision","vision_target":"…"}` with the
 opaque `target` returned by discovery instead of `ocr_languages`. A stale
-target is rejected. Select unlocked PDFs or supported raster images. An
-unsupported authorized input, unavailable engine or conflicting override
-returns `400 bad_parameters`. Vision is not inherited by split children.
+target, unavailable engine or conflicting override returns `400 bad_parameters`.
+Vision is not inherited by split children.
+
+Pass `?documents=42,43` (up to 500 IDs) to check the selection before asking
+for consent. When Vision is configured, `vision.issues` maps rejected IDs to
+`locked`, `unsupported_format`, `unavailable` (not live), or `forbidden`
+(no change permission). An empty object means all are eligible. If discovery
+fails, do not submit a default rescan.
+
+`bulk_edit` rechecks eligibility. If any ID fails, **no Vision job is queued**.
+The response is `200` with `applied: 0`, a rejection code for each ineligible
+ID and `not_queued` for otherwise eligible IDs. Correct the selection and
+confirm again. Ordinary rescans can still succeed for part of a selection.
 
 ### `GET /api/documents/`
 
 Paginated ACL-scoped document list. Every SPA list view + mobile
 client walks the archive through this. Scope: `documents:read`.
+
+A row includes `processing: true` while reading or classification is pending
+or running. Refresh the list after processing finishes: a live document may
+then have an `ocr_review_id` for a pending Vision OCR proposal. Only browser
+sessions with permission to edit that document receive the ID. The list
+never includes proposed text.
 
 Query params (all optional):
 
@@ -1209,6 +1225,23 @@ alone do not resolve a review marker.
 Empty lists always serialize as `[]` (never `null`) so mobile clients
 can iterate them safely.
 
+### `GET|POST /api/documents/{id}/ocr-review`
+
+Requires a browser session and permission to change the document. When a
+replacement is pending, document detail includes `ocr_review_id` for these
+editors only. The current text remains searchable until acceptance.
+
+`GET` returns the proposed text, for example `{"id":42,"content":"Invoice"}`,
+or `404` if no review is available.
+
+`POST` the ID you reviewed with an explicit decision: `{"id":42,"accept":true}`
+replaces the document text, sets `content_source` to `server` and clears
+`extraction_note`. Use `false` to discard the proposal without changing the
+document. Either decision returns `204 No Content`. If the proposal has been
+replaced or removed, `409` means you must refresh before deciding again.
+Acceptance during processing returns `409 document_processing`. After
+acceptance, Suchi processes the updated text without repeating OCR.
+
 ### `GET|HEAD /api/documents/{id}/download`
 
 `/api/documents/{id}/download` and the browser-facing `/download/{id}` use the
@@ -1410,7 +1443,8 @@ Scope: `documents:write`. Cap: 500 documents per call.
 
 - Every id is ACL-checked per the same rule as `PATCH
 /api/documents/{id}`. Refused ids appear in the array with
-  `ok: false, code: "forbidden"`; the rest still run.
+  `ok: false, code: "forbidden"`. The rest still run **except for Vision OCR**:
+  any refused or ineligible document blocks the entire Vision selection.
 - One `documents.bulk_edit` audit event per call (with `method` +
   `total` + `applied`), not per doc — the granular outcome lives in
   the response array.
@@ -1637,6 +1671,8 @@ document access still apply.
 Optional `start_month=1` through `12` sets the first month of the requested
 year. With `year=2026&start_month=4`, `months` runs from April 2026 through
 March 2027. `month=3` selects March 2027, not the third slot.
+Counts and month results echo `start_month` (default `1`). Clients requesting
+a non-January start should reject a missing or mismatched echo.
 
 Pass `month=1` through `12` or `month=unknown` to list that bucket instead:
 `results` contains document `id` and `title`, with `has_more` and standard
@@ -2953,6 +2989,7 @@ endpoint modes the shipped default account provider is shown, without activating
   "subscription_connected": false,
   "subscription_model": "",
   "confidence_threshold": 0.7,
+  "suggestions_enabled": true,
   "auto_apply": true,
   "archive_enabled": true,
   "archive_auto_threshold": 0.9,
@@ -2998,7 +3035,18 @@ key rotation, disable, and re-enable all apply immediately.
 
 ### `PATCH /api/admin/settings/llm`
 
-Updates one standalone global settings group. Choose application mode:
+Updates one standalone global settings group. To turn off model suggestions
+for document metadata and dates, including queued work:
+
+```json
+{ "suggestions_enabled": false }
+```
+
+This boolean defaults to `true`. It does not enable the model or change chat,
+automation questions, or local matching. With suggestions off, classification
+only calls the model for matching automation questions.
+
+Or choose application mode:
 
 ```json
 { "auto_apply": false }
@@ -3101,13 +3149,18 @@ See [LLM classifier](/llm-classifier).
 ## Runtime archive settings
 
 `GET /api/admin/settings/vision-ocr` (administrator session only) returns
-`mode`, `endpoint_url`, `model`, `has_key`, `egress_ack`, `active`, `managed`
-and, when available, `classifier` with its full `endpoint_url` and `model`.
-`PATCH` returns the same shape. Send `mode: "off"` to clear, `"classifier"`
-with the displayed classifier endpoint and model to reuse its live credentials,
-or `"custom"` with a full endpoint, model and optional `api_key`. Omitting
-the key preserves it only at the same custom URL; `""` removes it. Hosted
-endpoints require `egress_ack: true`. Server-managed writes return `409`.
+`{model, target, enabled, auto_empty, subscription}`. Vision uses the active
+AI model. `target` is empty when no model is active or the model uses a
+subscription, which does not support Vision.
+
+`PATCH` accepts `{"target":"…","enabled":true,"auto_empty":false}` and
+returns the same shape as `GET`. Use the opaque `target` from `GET`; a stale
+target returns `400`. Enabling Vision allows manual rescans to send page
+images to this model. Set `auto_empty` to also allow automatic image
+transfers when ordinary OCR returns no text. Changing the model or endpoint
+clears both permissions, even if you switch back. Send `enabled: false`
+with the current target to revoke consent. Demo mode returns `403` for
+reads and writes.
 
 `GET /api/admin/settings/preferences` returns `backup_interval_hours`,
 `ocr_languages` and `ocr_engines` in configured order. When server configuration

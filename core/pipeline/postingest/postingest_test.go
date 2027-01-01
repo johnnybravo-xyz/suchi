@@ -5,6 +5,7 @@ package postingest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -29,6 +30,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/db"
 	migrations "github.com/johnnybravo-xyz/suchi/core/db/migrations"
 	ingestmeta "github.com/johnnybravo-xyz/suchi/core/ingest"
+	"github.com/johnnybravo-xyz/suchi/core/jobs"
 	"github.com/johnnybravo-xyz/suchi/core/lang"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/docsplit"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/eml"
@@ -65,6 +67,26 @@ func TestLanguageStateAppliesWithoutRebuildingHandler(t *testing.T) {
 	if got := h.ocrLanguages(); len(got) != 2 || got[0] != "deu" {
 		t.Fatalf("reloaded languages = %#v", got)
 	}
+}
+
+func TestAcceptedOCRRunsOnlyPostContentSteps(t *testing.T) {
+	d, cas := openPostIngestHarness(t)
+	id := seedPostIngestDocument(t, d, cas, "application/pdf", []byte("%PDF-1.7"))
+	// A text-only approval must not open the original for extraction or a thumbnail.
+	h := New(d, nil, testActions(t), slog.New(slog.NewTextHandler(io.Discard, nil)), WithLLMClassifier(true))
+	if err := h.updateDoc(t.Context(), id, "approved text", "", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecWrite(t.Context(), `INSERT INTO document_sources(document_id,kind,observed_at) VALUES(?,'upload',unixepoch())`, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"superseded text", "approved text"} {
+		if err := h.Handle(t.Context(), pluginapi.Event{DocID: id, SystemID: 1,
+			Payload: map[string]any{"accepted_ocr_sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(text)))}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertPostContentEffects(t, d, id, true, "approved text")
 }
 
 func TestPostContentUsesOneClassifierStateSnapshot(t *testing.T) {
@@ -283,9 +305,6 @@ func TestPDFContentAuthority(t *testing.T) {
 			if err := h.Handle(ctx, pluginapi.Event{DocID: docID}); err != nil {
 				t.Fatal(err)
 			}
-			if err := h.Handle(ctx, pluginapi.Event{DocID: docID, Payload: map[string]any{"ocr_engine": "vision", "vision_target": testVisionTarget(server.URL)}}); err != nil {
-				t.Fatal(err)
-			}
 
 			var (
 				content       string
@@ -469,7 +488,8 @@ func testVisionTarget(endpoint string) string {
 	return (visionocr.Options{Endpoint: endpoint, Model: "reader"}).Target()
 }
 
-func TestManualVisionOCR(t *testing.T) {
+func visionTools(t *testing.T) (string, []byte) {
+	t.Helper()
 	bin := t.TempDir()
 	var page bytes.Buffer
 	if err := jpeg.Encode(&page, image.NewGray(image.Rect(0, 0, 8, 8)), nil); err != nil {
@@ -491,13 +511,98 @@ esac
 	writeExecutable(t, filepath.Join(bin, "magick"), "#!/bin/sh\necho '%PDF-1.7' > out.pdf\n")
 	writeExecutable(t, filepath.Join(bin, "ocrmypdf"), "#!/bin/sh\n/bin/cp in.pdf out.pdf\necho 'ordinary text' > text.txt\n")
 	t.Setenv("PATH", bin)
+	return bin, page.Bytes()
+}
 
+func TestAutomaticVisionOCR(t *testing.T) {
+	bin, _ := visionTools(t)
+	for _, tc := range []struct {
+		name, local, want       string
+		empty, fail, send       bool
+		writeFailure, reprocess bool
+		existing, concurrent    bool
+	}{
+		{name: "disabled"},
+		{name: "empty only", empty: true, send: true, want: "transcription"},
+		{name: "storage failure after fallback", empty: true, send: true, writeFailure: true},
+		{name: "provider refused", empty: true, fail: true, send: true},
+		{name: "reprocess", empty: true, reprocess: true},
+		{name: "existing content", empty: true, existing: true, want: "edited"},
+		{name: "concurrent edit", empty: true, concurrent: true, send: true, want: "edited"},
+		{name: "damaged text", local: "��a", want: "��a", empty: true},
+		{name: "short multilingual", local: "二 १", want: "二 १", empty: true},
+		{name: "skipped tool", empty: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := "/bin/cp in.pdf out.pdf\nprintf '%s' '" + tc.local + "' > text.txt"
+			if tc.name == "skipped tool" {
+				cmd = "exit 1"
+			}
+			writeExecutable(t, filepath.Join(bin, "ocrmypdf"), "#!/bin/sh\n"+cmd+"\n")
+			d, cas := openPostIngestHarness(t)
+			id := seedPostIngestDocument(t, d, cas, "application/pdf", []byte("%PDF-1.7 "+tc.name))
+			event := pluginapi.Event{DocID: id}
+			if !tc.reprocess {
+				event.Payload = map[string]any{"first_import": true}
+			}
+			edit := func() {
+				if _, err := d.ExecWrite(t.Context(), `UPDATE documents SET content='edited', content_source='server' WHERE id=?`, id); err != nil {
+					t.Error(err)
+				}
+			}
+			if tc.existing {
+				edit()
+			}
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if tc.concurrent {
+					edit()
+				}
+				if tc.fail {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"transcription"}}]}`)
+			}))
+			defer srv.Close()
+			h := New(d, cas, testActions(t), slog.New(slog.NewTextHandler(io.Discard, nil)),
+				WithOCREngines([]string{OCREngineOCRmyPDF}),
+				WithVisionOCR(func(context.Context) (visionocr.Options, error) {
+					return visionocr.Options{Endpoint: srv.URL, Model: "reader", AutoEmpty: tc.empty}, nil
+				}))
+			if tc.writeFailure {
+				if _, err := d.ExecWrite(t.Context(), `CREATE TRIGGER fail_save BEFORE UPDATE OF content ON documents
+					WHEN NEW.content='transcription' BEGIN SELECT RAISE(ABORT, 'cannot save'); END`); err != nil {
+					t.Fatal(err)
+				}
+				err := h.Handle(t.Context(), event)
+				if !errors.Is(err, jobs.ErrTerminal) || calls.Load() != 1 {
+					t.Fatalf("failed fallback write: calls=%d error=%v", calls.Load(), err)
+				}
+				return
+			}
+			if err := h.Handle(t.Context(), event); err != nil {
+				t.Fatal(err)
+			}
+			var text, proposal string
+			err := d.Read.QueryRow(`SELECT d.content, COALESCE(r.content,'') FROM documents d
+				LEFT JOIN ocr_reviews r ON r.document_id=d.id WHERE d.id=?`, id).Scan(&text, &proposal)
+			if err != nil || text != tc.want || proposal != "" || (calls.Load() == 1) != tc.send || calls.Load() > 1 {
+				t.Fatalf("text=%q proposal=%q calls=%d err=%v", text, proposal, calls.Load(), err)
+			}
+		})
+	}
+}
+
+func TestManualVisionOCR(t *testing.T) {
+	bin, page := visionTools(t)
 	for _, mime := range []string{"application/pdf", "image/jpeg"} {
 		t.Run(mime, func(t *testing.T) {
 			d, cas := openPostIngestHarness(t)
 			body := []byte("%PDF-1.7")
 			if mime == "image/jpeg" {
-				body = page.Bytes()
+				body = page
 			}
 			docID := seedPostIngestDocument(t, d, cas, mime, body)
 			if _, err := d.ExecWrite(t.Context(), `
@@ -531,9 +636,12 @@ esac
 				t.Fatal(err)
 			}
 			event := pluginapi.Event{DocID: docID, Payload: map[string]any{"raw": raw}}
+			if mime == "application/pdf" {
+				writeExecutable(t, filepath.Join(bin, "pdftotext"), "#!/bin/sh\necho 'Native text with more than thirty-two characters in the original PDF.'\n")
+			}
 			for _, failure := range []string{"outage", "blank response"} {
-				if err := h.Handle(t.Context(), event); err == nil {
-					t.Fatalf("%s: vision rescan succeeded", failure)
+				if err := h.Handle(t.Context(), event); !errors.Is(err, jobs.ErrTerminal) {
+					t.Fatalf("%s: expected terminal Vision failure, got %v", failure, err)
 				}
 				var intact bool
 				if err := d.Read.QueryRow(`
@@ -543,6 +651,44 @@ esac
 					FROM documents WHERE id=?`, docID).Scan(&intact); err != nil || !intact {
 					t.Fatalf("%s: previous extraction intact=%v, err=%v", failure, intact, err)
 				}
+			}
+			if err := h.Handle(t.Context(), event); err != nil {
+				t.Fatal(err)
+			}
+			var current, proposed string
+			if err := d.Read.QueryRow(`SELECT d.content, r.content FROM documents d
+				JOIN ocr_reviews r ON r.document_id=d.id WHERE d.id=?`, docID).Scan(&current, &proposed); err != nil ||
+				current != "original text" || proposed != "vision transcription" {
+				t.Fatalf("review current=%q proposed=%q err=%v", current, proposed, err)
+			}
+			if mime == "application/pdf" {
+				writeExecutable(t, filepath.Join(bin, "pdftotext"), "#!/bin/sh\nexit 0\n")
+				if _, err := d.ExecWrite(t.Context(), `UPDATE documents SET content='phone OCR', content_source='device_ocr' WHERE id=?`, docID); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.Handle(t.Context(), event); err != nil {
+					t.Fatal(err)
+				}
+				if err := d.Read.QueryRow(`SELECT d.content, r.content FROM documents d
+					JOIN ocr_reviews r ON r.document_id=d.id WHERE d.id=?`, docID).Scan(&current, &proposed); err != nil ||
+					current != "phone OCR" || proposed != "vision transcription" {
+					t.Fatalf("device review current=%q proposed=%q err=%v", current, proposed, err)
+				}
+			}
+			if _, err := d.ExecWrite(t.Context(), `CREATE TRIGGER fail_review BEFORE INSERT ON ocr_reviews
+				BEGIN SELECT RAISE(ABORT, 'cannot save'); END`); err != nil {
+				t.Fatal(err)
+			}
+			before := requests.Load()
+			if err := h.Handle(t.Context(), event); !errors.Is(err, jobs.ErrTerminal) || requests.Load() != before+1 {
+				t.Fatalf("failed review write: calls=%d error=%v", requests.Load()-before, err)
+			}
+			if _, err := d.ExecWrite(t.Context(), `DROP TRIGGER fail_review`); err != nil {
+				t.Fatal(err)
+			}
+			wantCalls := requests.Load() + 1
+			if _, err := d.ExecWrite(t.Context(), `UPDATE documents SET content='', content_source='' WHERE id=?`, docID); err != nil {
+				t.Fatal(err)
 			}
 			for _, want := range []struct{ engine, text string }{
 				{"vision", "vision transcription"},
@@ -558,7 +704,7 @@ esac
 					WHERE d.id=? AND a.action='document.ingested' ORDER BY a.id DESC LIMIT 1`, docID).Scan(&text, &engine); err != nil {
 					t.Fatal(err)
 				}
-				if strings.TrimSpace(text) != want.text || engine != want.engine || requests.Load() != 3 {
+				if strings.TrimSpace(text) != want.text || engine != want.engine || requests.Load() != wantCalls {
 					t.Fatalf("text=%q engine=%q vision calls=%d", text, engine, requests.Load())
 				}
 				if !strings.Contains(logs.String(), "engine="+want.engine) || strings.Contains(logs.String(), want.text) {
@@ -593,7 +739,11 @@ func TestBlankOrdinaryOCRRetainsServerText(t *testing.T) {
 			docID := seedPostIngestDocument(t, d, cas, mime, body)
 			h := New(d, cas, testActions(t), slog.New(slog.NewTextHandler(io.Discard, nil)),
 				WithOCREngines([]string{OCREngineOCRmyPDF}))
-			if err := h.updateDoc(t.Context(), docID, "prior vision text", "", "", 0); err != nil {
+			prior := "prior vision text"
+			if mime == "image/png" {
+				prior += "\nbarcode:receipt-123"
+			}
+			if err := h.updateDoc(t.Context(), docID, prior, "", "", 0); err != nil {
 				t.Fatal(err)
 			}
 			if err := h.Handle(t.Context(), pluginapi.Event{DocID: docID}); err != nil {
@@ -603,7 +753,7 @@ func TestBlankOrdinaryOCRRetainsServerText(t *testing.T) {
 			if err := d.Read.QueryRow(`SELECT content, content_source, extraction_note FROM documents WHERE id=?`, docID).Scan(&text, &source, &note); err != nil {
 				t.Fatal(err)
 			}
-			if text != "prior vision text" || source != "server" || note != "" {
+			if text != prior || source != "server" || note != "" {
 				t.Fatalf("text=%q source=%q note=%q", text, source, note)
 			}
 		})
@@ -905,7 +1055,7 @@ func TestHandleEmailFilesOnlyDoesNotPopulateTrash(t *testing.T) {
 	parentID := seedPostIngestDocument(t, d, cas, "message/rfc822", []byte(msgConvertedEmail))
 	h := New(d, cas, testActions(t), slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-	retired, err := h.handleEmail(ctx, h.log, parentID, []byte(msgConvertedEmail), true)
+	retired, err := h.handleEmail(ctx, h.log, parentID, []byte(msgConvertedEmail), &postIngestPayload{EmailFilesOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -990,7 +1140,7 @@ func TestEmailAttachmentDateFollowsMessageDate(t *testing.T) {
 			parentID := seedPostIngestDocument(t, d, cas, "message/rfc822", []byte(tc.raw))
 			h := New(d, cas, testActions(t), slog.New(slog.NewTextHandler(io.Discard, nil)))
 
-			retired, err := h.handleEmail(ctx, h.log, parentID, []byte(tc.raw), tc.filesOnly)
+			retired, err := h.handleEmail(ctx, h.log, parentID, []byte(tc.raw), &postIngestPayload{EmailFilesOnly: tc.filesOnly})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1649,7 +1799,7 @@ func TestChildrenRetainSystemAcrossFanoutAndStagingDeletion(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				childErr = h.createEmailAttachmentChild(ctx, h.log, parentID, 1, 2, 1, parsed.Attachments[0], parsed, mode == "files-only")
+				childErr = h.createEmailAttachmentChild(ctx, h.log, parentID, 1, 2, 1, parsed.Attachments[0], parsed, &postIngestPayload{EmailFilesOnly: mode == "files-only"})
 			}
 			if childErr == nil || !strings.Contains(childErr.Error(), "test child outbox unavailable") {
 				t.Fatalf("expected child outbox failure, got %v", childErr)
@@ -1672,7 +1822,7 @@ func TestChildrenRetainSystemAcrossFanoutAndStagingDeletion(t *testing.T) {
 					t.Fatalf("split retry fanout=%v err=%v", fanOut, err)
 				}
 			} else {
-				retired, err := h.handleEmail(ctx, h.log, parentID, []byte(msgConvertedEmail), mode == "files-only")
+				retired, err := h.handleEmail(ctx, h.log, parentID, []byte(msgConvertedEmail), &postIngestPayload{EmailFilesOnly: mode == "files-only"})
 				if err != nil || retired != (mode == "files-only") {
 					t.Fatalf("email fanout retired=%v err=%v", retired, err)
 				}
