@@ -138,7 +138,7 @@ func (s *Server) CreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Role == "admin" {
-		caps = caps.AdminGrants()
+		caps = nil
 	}
 	capsJSON, err := json.Marshal(caps.SliceStrings())
 	if err != nil {

@@ -7,7 +7,7 @@
 // JSON array of slugs on users.capabilities; in-memory we round-trip
 // through Set to dedupe + validate.
 //
-// Admins have implicit access except for opt-in features such as Browse.
+// All capabilities are implicit for admins.
 //
 // Growth: add a Capability const, add it to KnownCapabilities, and
 // (optionally) register a revoke hook in core/api/users.go.
@@ -25,7 +25,6 @@ type Capability string
 const (
 	CapArchiveChat         Capability = "archive_chat"
 	CapArchiveIntelligence Capability = "archive_intelligence"
-	CapBrowseFolders       Capability = "browse_folders"
 	CapMailboxes           Capability = "mailboxes"
 	CapShareLinks          Capability = "share_links"
 	CapShareViews          Capability = "share_views"
@@ -37,7 +36,6 @@ const (
 var KnownCapabilities = map[Capability]bool{
 	CapArchiveChat:         true,
 	CapArchiveIntelligence: true,
-	CapBrowseFolders:       true,
 	CapMailboxes:           true,
 	CapShareLinks:          true,
 	CapShareViews:          true,
@@ -52,16 +50,6 @@ func NewSet() Set { return Set{} }
 func (s Set) Has(c Capability) bool { _, ok := s[c]; return ok }
 
 func (s Set) Add(c Capability) { s[c] = struct{}{} }
-
-func (c Capability) ImplicitForAdmin() bool { return c != CapBrowseFolders }
-
-// AdminGrants keeps explicit opt-ins without storing hidden member grants.
-func (s Set) AdminGrants() Set {
-	if s.Has(CapBrowseFolders) {
-		return Set{CapBrowseFolders: {}}
-	}
-	return nil
-}
 
 // Slice returns the caps as a stable, alpha-sorted []Capability so
 // the wire projection is deterministic (helpful for tests + audit
@@ -118,9 +106,7 @@ func ParseWire(raw []string) (Set, error) {
 	return out, nil
 }
 
-// ParseJSON decodes users.capabilities column bytes. Empty input
-// (never happens with the NOT NULL DEFAULT '[]' migration but be
-// defensive) returns an empty set.
+// ParseJSON decodes users.capabilities. Empty input returns an empty set.
 func ParseJSON(raw []byte) (Set, error) {
 	if len(raw) == 0 {
 		return NewSet(), nil

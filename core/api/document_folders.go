@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"github.com/johnnybravo-xyz/suchi/core/auth"
-	"github.com/johnnybravo-xyz/suchi/core/authz"
 )
 
 // The browser already has the filing tree. Count only categories the caller can
@@ -15,11 +14,7 @@ func (s *Server) listDocumentFolders(w http.ResponseWriter, r *http.Request) {
 	if !auth.RequireScope(w, r, auth.ScopeDocumentsRead) {
 		return
 	}
-	p, _ := s.requireCapability(w, r, authz.CapBrowseFolders)
-	if p == nil {
-		return
-	}
-	if _, ok := s.requireSystem(w, r, p); !ok {
+	if _, ok := s.requireSystem(w, r, auth.FromContext(r.Context())); !ok {
 		return
 	}
 	where, args, ok := s.documentListWhere(w, r, documentScope{}, false)

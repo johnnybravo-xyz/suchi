@@ -9,33 +9,6 @@ import (
 	"testing"
 )
 
-func TestDocumentFoldersAdminOptIn(t *testing.T) {
-	s, mux := newSystemsBoundaryServer(t)
-	seedSystemsBoundary(t, s)
-	admin := adminPrincipal(1)
-	check := func(status int) {
-		t.Helper()
-		w := systemsBoundaryRequest(mux, "GET", "/api/documents/folders?system=S01", "", admin)
-		if w.Code != status {
-			t.Fatalf("folders: got %d %s, want %d", w.Code, w.Body, status)
-		}
-	}
-	patch := func(body string) {
-		t.Helper()
-		w := systemsBoundaryRequest(mux, "PATCH", "/api/admin/users/1", body, admin)
-		if w.Code != http.StatusOK {
-			t.Fatalf("patch: got %d %s", w.Code, w.Body)
-		}
-	}
-	check(http.StatusForbidden)
-	patch(`{"capabilities":["browse_folders"]}`)
-	check(http.StatusOK)
-	patch(`{"display_name":"Archive admin"}`)
-	check(http.StatusOK)
-	patch(`{"capabilities":[]}`)
-	check(http.StatusForbidden)
-}
-
 func TestDocumentFolders(t *testing.T) {
 	s, mux := newSystemsBoundaryServer(t)
 	seedSystemsBoundary(t, s)
@@ -50,9 +23,9 @@ func TestDocumentFolders(t *testing.T) {
 			t.Fatalf("%s: got %d %s, want %d %v", system, w.Code, w.Body, status, want)
 		}
 	}
-	check("S01", http.StatusForbidden, nil)
-	if _, err := s.DB.Write.Exec(`UPDATE users SET capabilities='["browse_folders"]' WHERE id=5`); err != nil {
-		t.Fatal(err)
+	w := systemsBoundaryRequest(mux, "GET", "/api/documents/folders?system=S01", "", adminPrincipal(1))
+	if w.Code != http.StatusOK {
+		t.Fatalf("admin folders: %d %s", w.Code, w.Body)
 	}
 	check("S01", http.StatusOK, map[int64]int{101: 2})
 	check("S02", http.StatusNotFound, nil)
@@ -63,5 +36,5 @@ func TestDocumentFolders(t *testing.T) {
 	if _, err := s.DB.Write.Exec(`UPDATE users SET capabilities='[]' WHERE id=5`); err != nil {
 		t.Fatal(err)
 	}
-	check("S01", http.StatusForbidden, nil)
+	check("S01", http.StatusOK, map[int64]int{101: 1})
 }
