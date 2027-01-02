@@ -53,7 +53,7 @@ func TestVisionOCRSettings(t *testing.T) {
 	p = adminPrincipal(1)
 	check(off)
 	status := call("", 200)
-	if status != (visionStatus{Target: model.Target(), Model: model.Model}) {
+	if status != (visionStatus{Target: model.Target(), Model: model.Model, Hosted: true}) {
 		t.Fatalf("unexpected initial model: %+v", status)
 	}
 	call(`{"enabled":true}`, 400)
@@ -69,7 +69,10 @@ func TestVisionOCRSettings(t *testing.T) {
 	check(off)
 	call(enable, 400)
 	model.Model = "reader"
-	model.Endpoint += "/other"
+	model.Endpoint = "http://192.168.1.10:11434/v1"
+	if got := call("", 200); got.Hosted || got.Target == "" {
+		t.Fatalf("unexpected local model: %+v", got)
+	}
 	check(off)
 	call(enable, 400)
 	model.Endpoint = want.Endpoint

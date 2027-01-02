@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/johnnybravo-xyz/suchi/core/netutil"
 	"github.com/johnnybravo-xyz/suchi/core/pipeline/visionocr"
 	"github.com/johnnybravo-xyz/suchi/core/settings"
 )
@@ -13,6 +14,7 @@ import (
 type visionStatus struct {
 	Model        string `json:"model"`
 	Target       string `json:"target"`
+	Hosted       bool   `json:"hosted"`
 	Enabled      bool   `json:"enabled"`
 	AutoEmpty    bool   `json:"auto_empty"`
 	Subscription bool   `json:"subscription"`
@@ -65,7 +67,11 @@ func (s *Server) visionSettings(w http.ResponseWriter, r *http.Request) {
 		s.modelMu.Lock()
 		defer s.modelMu.Unlock()
 	}
-	_, status := s.visionModel()
+	model, status := s.visionModel()
+	if status.Target != "" {
+		_, local, _ := netutil.ValidateLLMEndpoint(model.Endpoint, true)
+		status.Hosted = !local
+	}
 	var cfg settings.VisionOCRConfig
 	if in.Enabled != nil {
 		if in.Target != status.Target || (*in.Enabled && status.Target == "") {
