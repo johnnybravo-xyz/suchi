@@ -237,6 +237,62 @@ func TestApprovedTagTakesOwnershipOfClassifierReview(t *testing.T) {
 	}
 }
 
+func TestReviewedTagSuggestionsApplyIndependently(t *testing.T) {
+	e := newEngine(t)
+	ctx := t.Context()
+	seedDocumentForChange(t, e.DB())
+	if _, err := e.DB().Write.ExecContext(ctx, `
+		INSERT INTO tags(system_id,id,name,slug,created_at,updated_at) VALUES
+			(1,91,'first','first',0,0), (1,92,'second','second',0,0), (1,93,'third','third',0,0);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	type review struct{ run, task int64 }
+	var reviews []review
+	for _, tagID := range []int64{91, 92, 93} {
+		run, task := proposeDocumentReview(t, e, approvals.DocumentChange{Field: "tag", ValueID: tagID, Confidence: .9, Source: "archive"})
+		reviews = append(reviews, review{run, task})
+	}
+	// A model may name an existing tag instead of reusing its ID.
+	duplicate, _ := proposeDocumentReview(t, e, approvals.DocumentChange{Field: "tag", Value: " First ", Confidence: .9, Source: "llm"})
+	resolve := func(r review) {
+		t.Helper()
+		if err := e.Resolve(ctx, r.task, "apply", interactiveReviewer(t, e)); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Advance(ctx, r.run, "apply"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply := func(r review) {
+		t.Helper()
+		if err := e.Advance(ctx, r.run, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Approve all: both decisions are queued before either tag is written.
+	resolve(reviews[0])
+	resolve(reviews[1])
+	apply(reviews[0])
+	apply(reviews[1])
+	// One by one: the remaining review is still open after the others applied.
+	resolve(reviews[2])
+	apply(reviews[2])
+
+	var tags string
+	if err := e.DB().Read.QueryRow(`SELECT group_concat(tag_id) FROM (SELECT tag_id FROM document_tags WHERE document_id=10 AND classifier_owned=0 ORDER BY tag_id)`).Scan(&tags); err != nil {
+		t.Fatal(err)
+	}
+	var duplicateState string
+	if err := e.DB().Read.QueryRow(`SELECT state FROM approval_runs WHERE id=?`, duplicate).Scan(&duplicateState); err != nil {
+		t.Fatal(err)
+	}
+	if tags != "91,92,93" || duplicateState != "cancelled" {
+		t.Fatalf("tags=%q duplicate review=%q, want 91,92,93 and cancelled", tags, duplicateState)
+	}
+}
+
 func TestApprovedCustomFieldChangeUsesCapturedValue(t *testing.T) {
 	e := newEngine(t)
 	ctx := t.Context()

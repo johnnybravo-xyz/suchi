@@ -451,6 +451,18 @@ func validateDestination(ctx context.Context, tx *sql.Tx, docID, systemID int64,
 		if err := tx.QueryRowContext(ctx, `SELECT languages_locked=0 FROM documents WHERE id=?`, docID).Scan(&eligible); err != nil {
 			return err
 		}
+	case "tag":
+		// Covers a duplicate suggestion that names a tag just approved by ID.
+		tagID := c.ValueID
+		if tagID == 0 {
+			var err error
+			if tagID, err = existingTagID(ctx, tx, systemID, c.Value); err != nil {
+				return err
+			}
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM document_tags WHERE document_id=? AND tag_id=? AND classifier_owned=0)`, docID, tagID).Scan(&eligible); err != nil {
+			return err
+		}
 	case "custom_field":
 		value, present, err := customfield.ReadRenderedValue(ctx, tx, docID, c.ValueID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -500,29 +512,28 @@ func validateDestination(ctx context.Context, tx *sql.Tx, docID, systemID int64,
 // insert, using taxonomy.UpsertByName's exact-name then canonical-slug order.
 // For these terms, a zero ID permits creation only for a current administrator.
 func documentChangeVocabulary(ctx context.Context, tx *sql.Tx, systemID int64, c DocumentChange, actor *pluginapi.Principal) (int64, error) {
-	if c.ValueID != 0 {
+	if c.ValueID != 0 || c.Field != "tag" {
 		return c.ValueID, nil
 	}
-	var table string
-	switch c.Field {
-	case "tag":
-		table = "tags"
-	default:
-		return 0, nil
-	}
-	name := strings.TrimSpace(c.Value)
-	var id int64
-	err := tx.QueryRowContext(ctx, "SELECT id FROM "+table+" WHERE system_id=? AND (name=? OR slug=?) ORDER BY CASE WHEN name=? THEN 0 ELSE 1 END, id LIMIT 1", systemID, name, slug.Make(name), name).Scan(&id)
-	if err == nil {
-		return id, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, err
+	id, err := existingTagID(ctx, tx, systemID, c.Value)
+	if err != nil || id != 0 {
+		return id, err
 	}
 	if actor == nil || actor.Role != "admin" {
 		return 0, ErrForbidden
 	}
 	return 0, nil
+}
+
+// existingTagID returns zero when no tag has this name or canonical slug.
+func existingTagID(ctx context.Context, tx *sql.Tx, systemID int64, name string) (int64, error) {
+	name = strings.TrimSpace(name)
+	var id int64
+	err := tx.QueryRowContext(ctx, "SELECT id FROM tags WHERE system_id=? AND (name=? OR slug=?) ORDER BY CASE WHEN name=? THEN 0 ELSE 1 END, id LIMIT 1", systemID, name, slug.Make(name), name).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
 }
 
 type documentChangeHandler struct{ log *slog.Logger }
@@ -616,6 +627,7 @@ func writeDocumentChangeValue(ctx context.Context, tx *sql.Tx, docID, systemID i
 	}
 	var result sql.Result
 	var err error
+	var tagsBefore int64
 	changed := false
 	switch c.Field {
 	case "jd_category":
@@ -684,7 +696,9 @@ func writeDocumentChangeValue(ctx context.Context, tx *sql.Tx, docID, systemID i
 		}
 		result, err = tx.ExecContext(ctx, `UPDATE documents SET languages=?,languages_locked=?,updated_at=? WHERE id=? AND (languages<>? OR languages_locked<>?)`, value, lock, now, docID, value, lock)
 	case "tag":
-		result, err = tx.ExecContext(ctx, `INSERT INTO document_tags(document_id,tag_id) VALUES(?,?) ON CONFLICT(document_id,tag_id) DO UPDATE SET classifier_owned=0 WHERE classifier_owned=1`, docID, c.ValueID)
+		if err = tx.QueryRowContext(ctx, `SELECT tags_revision FROM documents WHERE id=?`, docID).Scan(&tagsBefore); err == nil {
+			result, err = tx.ExecContext(ctx, `INSERT INTO document_tags(document_id,tag_id) VALUES(?,?) ON CONFLICT(document_id,tag_id) DO UPDATE SET classifier_owned=0 WHERE classifier_owned=1`, docID, c.ValueID)
+		}
 	default:
 		return ErrStaleProposal
 	}
@@ -700,6 +714,19 @@ func writeDocumentChangeValue(ctx context.Context, tx *sql.Tx, docID, systemID i
 	}
 	if !changed {
 		return ErrStaleProposal
+	}
+	if c.Field == "tag" {
+		// Suggested tags are independent additions. Move the document's other
+		// tag suggestions that were current past this write; tag edits by people
+		// or rules still supersede them. Reconcile cancels duplicates of this tag.
+		if _, err := tx.ExecContext(ctx, `UPDATE approval_runs
+			SET vars_json=json_set(vars_json,'$.baseline.tags_revision',(SELECT tags_revision FROM documents WHERE id=?))
+			WHERE doc_id=? AND state='running' AND def_id IN (SELECT id FROM approval_defs WHERE slug=?)
+			  AND json_extract(vars_json,'$.field')='tag' AND json_extract(vars_json,'$.value_id')<>?
+			  AND json_extract(vars_json,'$.baseline.tags_revision')=?`,
+			docID, docID, DocumentChangeSlug, c.ValueID, tagsBefore); err != nil {
+			return err
+		}
 	}
 	if _, err := ReconcileDocumentChangesInTx(ctx, tx, systemID, []int64{docID}); err != nil {
 		return err

@@ -48,6 +48,8 @@ the upgraded database.
 
 ### Fixed
 
+- Approving one suggested tag no longer cancels the other tag suggestions on
+  the same document.
 - **Extract dates** explains when AI filing suggestions are off instead of
   starting a rescan. Open documents show newly accepted dates as processing
   finishes without interrupting edits.
