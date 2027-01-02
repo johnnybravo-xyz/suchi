@@ -710,7 +710,7 @@ async function mockAPI(page, options = {}) {
   let researchContextMode = options.researchContextMode || 'balanced'
   let autoApply = options.autoApply
   let llmSettings = {
-    suggestions_enabled: true,
+    suggestions_enabled: options.llmActive ?? false,
     enabled: options.llmEnabled ?? false,
     active: options.llmActive ?? false,
     endpoint_url: options.llmEndpoint ?? (options.subscriptionConnected ? '' : 'http://host.suchi.local:11434/v1'),
@@ -1483,7 +1483,7 @@ test('opens Archive configuration after choosing a filing tree', async ({ page }
   await expect(overview.getByRole('link', { name: /People/ })).toContainText('2 users')
   await expect(configuration.getByRole('link', { name: /Automations/ })).toHaveCount(0)
   const processing = configuration.locator('.archive-rail .rail-group').filter({ hasText: 'Processing' })
-  await expect(processing.getByRole('link')).toHaveText(['AI model', 'Scan processing', 'OCR', 'Classification'])
+  await expect(processing.getByRole('link')).toHaveText(['Classification', 'OCR', 'Scan processing'])
   const intake = overview.getByRole('link', { name: /Email intake/ })
   await expect(intake).toContainText('2 connected mailboxes')
   await expect(intake).toContainText('1 active')
@@ -1602,11 +1602,15 @@ test('Vision OCR explains missing and subscription connections without offering 
   } }))
   await page.goto('/#/settings?tab=archive&section=ocr')
   const panel = page.getByRole('region', { name: 'Vision OCR' })
-  await expect(panel).toContainText('Set up and enable an AI model')
+  await expect(panel).toContainText('Enable the model in Classification')
   await expect(panel.getByRole('checkbox')).toHaveCount(0)
+  const setup = panel.getByRole('link', { name: 'Open Classification settings' })
+  await setup.click()
+  await expect(page.getByRole('button', { name: 'Set up model', exact: true })).toBeVisible()
   subscription = true
-  await page.reload()
+  await page.goBack()
   await expect(panel).toContainText('Vision OCR requires an API connection')
+  await expect(setup).toBeVisible()
   await expect(panel.getByRole('checkbox')).toHaveCount(0)
 })
 
@@ -1848,7 +1852,6 @@ test('separates completed archive administration from account settings', async (
 
   await expect(page).toHaveURL(/#\/settings\?tab=archive&section=llm$/)
   await expect(page.getByRole('heading', { name: 'Suggestions', exact: true })).toBeVisible()
-  await page.getByRole('link', { name: 'AI model', exact: true }).click()
   await page.getByRole('button', { name: 'Set up model', exact: true }).first().click()
   await expect(page.getByRole('button', { name: 'Hosted model' })).toBeVisible()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -1889,7 +1892,6 @@ test('saves application mode independently and retains only saved choices after 
   await expect(applyReview).toBeChecked()
   await expect(localThreshold).toBeDisabled()
   await expect(localThreshold).toHaveValue('0.9')
-  await page.getByRole('link', { name: 'AI model', exact: true }).click()
   await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await expect(modelThreshold).toBeDisabled()
@@ -1956,7 +1958,7 @@ test('model and matching saves preserve independent drafts and the persisted app
   await page.getByRole('button', { name: 'Save matching options' }).click()
   await expect.poll(() => archiveMatchingRequests.length).toBe(1)
   await expect(applyReview).toBeChecked()
-  await page.getByRole('link', { name: 'AI model', exact: true }).click()
+  await applyAuto.check()
   await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await modelThreshold.fill('0.8')
@@ -1965,7 +1967,7 @@ test('model and matching saves preserve independent drafts and the persisted app
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await page.getByRole('button', { name: 'Test connection' }).click()
   await page.getByRole('button', { name: 'Enable model' }).click()
-  await expect(page.getByText('Active', { exact: true })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'AI filing suggestions' })).toBeVisible()
   await expect(page.getByText('Model enabled', { exact: true })).toBeVisible()
   await expect(page.getByRole('radio', { name: /Detailed/ })).toBeChecked()
 
@@ -1985,7 +1987,7 @@ test('model and matching saves preserve independent drafts and the persisted app
   await expect(modelThreshold).toHaveValue('0.8')
   await expect(page.getByRole('radio', { name: /Detailed/ })).toBeChecked()
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('qwen2.5:7b')
-  await expect(page.getByText('Active', { exact: true })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'AI filing suggestions' })).toBeVisible()
   if (await page.getByRole('dialog').count()) await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: 'Adjust', exact: true }).click()
@@ -1994,11 +1996,12 @@ test('model and matching saves preserve independent drafts and the persisted app
 })
 
 test('keeps the model dialog and draft after a rejected save', async ({ page }) => {
-  await mockAPI(page, { filingTreeChosen: true })
+  const suggestionsRequests = []
+  await mockAPI(page, { filingTreeChosen: true, suggestionsRequests })
   await page.route('**/api/admin/settings/llm', route => route.request().method() === 'POST'
     ? route.fulfill({ status: 503, json: { error: 'Model settings unavailable' } })
     : route.fallback())
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: 'Set up model' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Model', { exact: true }).fill('draft-model')
@@ -2006,6 +2009,7 @@ test('keeps the model dialog and draft after a rejected save', async ({ page }) 
   await dialog.getByRole('button', { name: 'Enable model' }).click()
   await expect(dialog.getByRole('alert')).toContainText('Model settings unavailable')
   await expect(dialog.getByLabel('Model', { exact: true })).toHaveValue('draft-model')
+  expect(suggestionsRequests).toEqual([])
 })
 
 test('saves AI suggestions independently of model setup and local matching', async ({ page }) => {
@@ -2013,35 +2017,34 @@ test('saves AI suggestions independently of model setup and local matching', asy
   const llmSettingsRequests = []
   await mockAPI(page, { filingTreeChosen: true, suggestionsRequests, llmSettingsRequests })
   await page.goto('/#/settings?tab=archive&section=llm')
-  const suggestions = page.getByRole('checkbox', { name: /Use AI for suggestions/ })
+  const suggestions = page.getByRole('switch', { name: 'AI filing suggestions' })
   const local = page.getByRole('switch', { name: 'Offer filing suggestions from similar documents' })
-  await expect(suggestions).toBeChecked()
-  await suggestions.click()
-  await expect(suggestions).not.toBeChecked()
-  expect(suggestionsRequests).toEqual([{ suggestions_enabled: false }])
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await expect(local).toBeChecked()
+  await expect(suggestions).toHaveCount(0)
   await page.getByRole('button', { name: 'Set up model' }).click()
-  await expect(page.getByRole('dialog')).toContainText('AI suggestions are off')
   await page.getByRole('button', { name: 'Test connection' }).click()
   await page.getByRole('button', { name: 'Enable model' }).click()
   await expect(page.getByText('Model enabled', { exact: true })).toBeVisible()
   expect(llmSettingsRequests[0]).not.toHaveProperty('suggestions_enabled')
-  await page.goto('/#/settings?tab=archive&section=llm')
   await expect(suggestions).not.toBeChecked()
   await expect(local).toBeChecked()
   await suggestions.click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+  expect(suggestionsRequests).toEqual([])
+  await suggestions.click()
+  await page.getByRole('button', { name: 'Enable suggestions' }).click()
   await expect(suggestions).toBeChecked()
-  expect(suggestionsRequests[1]).toEqual({ suggestions_enabled: true })
+  expect(suggestionsRequests).toEqual([{ suggestions_enabled: true }])
   expect(llmSettingsRequests).toHaveLength(1)
 })
 
 test('keeps the saved AI suggestion choice when the server rejects a change', async ({ page }) => {
-  await mockAPI(page, { filingTreeChosen: true })
+  await mockAPI(page, { filingTreeChosen: true, llmEnabled: true, llmActive: true })
   await page.route('**/api/admin/settings/llm', route => route.request().method() === 'PATCH'
     ? route.fulfill({ status: 503, json: { error: 'Suggestions unavailable' } })
     : route.fallback())
   await page.goto('/#/settings?tab=archive&section=llm')
-  const suggestions = page.getByRole('checkbox', { name: /Use AI for suggestions/ })
+  const suggestions = page.getByRole('switch', { name: 'AI filing suggestions' })
   await suggestions.click()
   await expect(page.getByRole('alert')).toContainText('Suggestions unavailable')
   await expect(suggestions).toBeChecked()
@@ -2081,7 +2084,7 @@ test('separates model-free matching saves from validated model settings', async 
   expect(llmSettingsRequests).toEqual([])
   expect(archiveMatchingRequests[0]).toEqual({ archive_enabled: false, archive_review_threshold: 0.5, archive_auto_threshold: 0.9 })
 
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   const saveModel = page.getByRole('button', { name: 'Enable model' })
   const testConnection = page.getByRole('button', { name: 'Test connection' })
@@ -2141,19 +2144,19 @@ test('preserves an enabled model when saving archive matching', async ({ page })
   await page.reload()
   await page.getByRole('button', { name: 'Adjust', exact: true }).click()
   await expect(page.getByLabel(/Minimum similarity to suggest for review/)).toHaveValue('0.85')
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: 'Manage', exact: true }).click()
   await expect(page.getByLabel('Model service URL')).toHaveValue('https://models.example.test/v1')
   if (!await page.getByRole('dialog').count()) await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('archive-model')
   await expect(page.getByLabel('This model runs outside this machine. I understand document text will be sent to it.')).toBeChecked()
-  await expect(page.getByText('Active', { exact: true })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'AI filing suggestions' })).toBeVisible()
 })
 
 test('scrolls to reading controls when Change reveals them', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 500 })
   await mockAPI(page, { filingTreeChosen: true })
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
 
   const research = page.getByRole('region', { name: 'Ask your documents settings' })
   const change = research.getByRole('button', { name: 'Change', exact: true })
@@ -2177,7 +2180,7 @@ test('persists the reading amount independently without enabling the model', asy
     researchContextRequests,
     llmSettingsRequests,
   })
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: 'Change', exact: true }).click()
 
   const research = page.getByRole('region', { name: 'Ask your documents settings' })
@@ -2189,7 +2192,8 @@ test('persists the reading amount independently without enabling the model', asy
   await page.reload()
   await page.getByRole('button', { name: 'Change', exact: true }).click()
   await expect(research.getByRole('radio', { name: /Detailed/ })).toBeChecked()
-  await expect(page.getByText('AI features are off. Local matching works without a model.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Set up model', exact: true })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'AI filing suggestions' })).toHaveCount(0)
   expect(llmSettingsRequests).toEqual([])
 })
 
@@ -2202,7 +2206,7 @@ test('keeps the reading amount out of model test, save, and disable payloads', a
     llmSettingsRequests,
     llmTestRequests,
   })
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: 'Change', exact: true }).click()
 
   await page.getByRole('radio', { name: /Detailed/ }).check()
@@ -2215,14 +2219,16 @@ test('keeps the reading amount out of model test, save, and disable payloads', a
   await expect.poll(() => llmSettingsRequests.length).toBe(1)
   expect(llmSettingsRequests[0].enabled).toBe(true)
   await expect(page.getByRole('radio', { name: /Detailed/ })).toBeChecked()
-  await expect(page.getByText('Active', { exact: true })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'AI filing suggestions' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Manage', exact: true }).click()
   await page.getByRole('button', { name: 'Disable model' }).click()
   await expect.poll(() => llmSettingsRequests.length).toBe(2)
   expect(llmSettingsRequests[1].enabled).toBe(false)
+  expect(llmSettingsRequests[1]).not.toHaveProperty('suggestions_enabled')
   await expect(page.getByRole('radio', { name: /Detailed/ })).toBeChecked()
-  await expect(page.getByText('AI features are off. Local matching works without a model.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Set up model', exact: true })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'AI filing suggestions' })).toHaveCount(0)
   for (const payload of [...llmTestRequests, ...llmSettingsRequests]) {
     expect(payload).not.toHaveProperty('research_context_mode')
   }
@@ -2239,7 +2245,7 @@ test('keeps the reading amount editable when its standalone save fails', async (
     researchContextSaveFailure: true,
     failureMessage: 'reading amount unavailable',
   })
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: 'Change', exact: true }).click()
 
   const research = page.getByRole('region', { name: 'Ask your documents settings' })
@@ -2422,7 +2428,6 @@ test('offers ready-made trees, focused sets, and file tools without blocking oth
   await expect(page.getByRole('heading', { name: 'Export this filing tree' })).toBeVisible()
   await page.getByRole('link', { name: 'Classification', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Suggestions' })).toBeVisible()
-  await page.getByRole('link', { name: 'AI model', exact: true }).click()
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await expect(page.getByRole('button', { name: 'Local model', exact: true })).toBeVisible()
 })
@@ -10016,7 +10021,7 @@ test('Account subscription connects with device code and requires egress and mod
       ? { user_code: 'ABCD-1234', verification_url: 'https://auth.openai.com/codex/device', interval: 1 }
       : { connected: action !== 'disconnect' } })
   })
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await page.getByLabel('Clear the saved API key when saving. Config-file and environment keys are unchanged.').check()
   await page.getByRole('button', { name: 'Account subscription', exact: true }).click()
@@ -10063,7 +10068,7 @@ test('Account subscription reloads saved models and retries catalog failures', a
     if (++reads === 1) return route.fulfill({ status: 503, json: { error: 'Catalog temporarily unavailable' } })
     return route.fulfill({ json: { models: [{ id: 'first-model', name: 'First model' }, { id: 'saved-model', name: 'Saved model' }] } })
   })
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   const model = page.getByRole('combobox', { name: 'Model', exact: true })
   await expect(page.getByRole('alert')).toContainText('Catalog temporarily unavailable')
@@ -10084,7 +10089,7 @@ test('Account subscription discards a catalog that arrives after switching provi
   } }))
   let held
   await page.route('**/api/admin/settings/llm/subscriptions/openai_chatgpt/models', route => { held = route })
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await expect.poll(() => !!held).toBe(true)
   await page.getByRole('button', { name: 'Local model', exact: true }).click()
@@ -10107,7 +10112,7 @@ test('Account subscription saves model selection across page reload without acti
   await page.route('**/api/admin/settings/llm/subscriptions/openai_chatgpt/models', route => route.fulfill({ json: {
     models: [{ id: 'first-model', name: 'First model' }, { id: 'chosen-model', name: 'Chosen model' }],
   } }))
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   const model = page.getByRole('combobox', { name: 'Model', exact: true })
   await expect(model).toHaveValue('first-model')
@@ -10119,7 +10124,8 @@ test('Account subscription saves model selection across page reload without acti
   await page.reload()
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await expect(model).toHaveValue('chosen-model')
-  await expect(page.getByText('AI features are off. Local matching works without a model.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Set up model', exact: true })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'AI filing suggestions' })).toHaveCount(0)
   await expect(page.getByLabel('This model runs outside this machine. I understand document text will be sent to it.')).not.toBeChecked()
 })
 
@@ -10134,7 +10140,7 @@ test('Account subscription save errors do not block another provider', async ({ 
   await page.route('**/api/admin/settings/llm/subscriptions/openai_chatgpt/models', route => route.fulfill({ json: {
     models: [{ id: 'first-model', name: 'First model' }, { id: 'other-model', name: 'Other model' }],
   } }))
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await page.getByRole('combobox', { name: 'Model', exact: true }).selectOption('other-model')
   await expect(page.getByRole('alert')).toContainText('Selection save unavailable')
@@ -10153,7 +10159,7 @@ test('Account subscription allows local matching saves after disconnect without 
     models: [{ id: 'saved-model', name: 'Saved model' }],
   } }))
   await page.route('**/api/admin/settings/llm/subscriptions/openai_chatgpt/disconnect', route => route.fulfill({ json: { connected: false } }))
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue('saved-model')
   await page.getByRole('button', { name: 'Disconnect ChatGPT', exact: true }).click()
@@ -10177,7 +10183,7 @@ for (const [mode, endpoint] of [['Hosted model', 'https://models.example.com/v1'
     const settingsRequests = []
     await mockAPI(page, { filingTreeChosen: true, llmEnabled: true, llmActive: true,
       llmEndpoint: endpoint, llmModel: 'my-model', llmSettingsRequests: settingsRequests })
-    await page.goto('/#/settings?tab=archive&section=ai-model')
+    await page.goto('/#/settings?tab=archive&section=llm')
     await page.getByRole('button', { name: 'Manage', exact: true }).first().click()
     const endpointInput = page.getByLabel('Model service URL', { exact: true })
     const model = page.getByRole('textbox', { name: 'Model', exact: true })
@@ -10213,7 +10219,7 @@ test('Account subscription restores saved model after disconnect and reconnect',
         ? { user_code: 'ABCD-1234', verification_url: 'https://auth.openai.com/codex/device', interval: 1 }
         : { connected: action !== 'disconnect' } })
   })
-  await page.goto('/#/settings?tab=archive&section=ai-model')
+  await page.goto('/#/settings?tab=archive&section=llm')
   await page.getByRole('button', { name: /^(Set up model|Manage)$/ }).first().click()
   const model = page.getByRole('combobox', { name: 'Model', exact: true })
   await expect(model).toHaveValue('saved-model')

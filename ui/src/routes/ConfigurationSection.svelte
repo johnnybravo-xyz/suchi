@@ -12,6 +12,7 @@
   import { ocrOption } from '../lib/locale-options.js'
   import { compareLocalized } from '../lib/format.js'
   import Icon from '../lib/Icon.svelte'
+  import ConfirmDialog from '../lib/ConfirmDialog.svelte'
 
   let { section, notify } = $props()
   const RESEARCH_CONTEXT_MODES = [
@@ -25,7 +26,7 @@
   const LOAD_ERROR_MESSAGES = {
     users: translate("configurationSection.couldNotLoadArchiveUsers"),
     ingest: translate("configurationSection.couldNotLoadWatchedFolderSettings"),
-    get llm() { return translate(section === 'ai-model' ? "configurationSection.modelLoadError" : "configurationSection.couldNotLoadClassificationSettings") },
+    get llm() { return translate("configurationSection.couldNotLoadClassificationSettings") },
     scan: translate("configurationSection.couldNotLoadScanProcessingSettings"),
     preferences: translate("configurationSection.couldNotLoadOcrAndBackupSettings"),
     vision: translate("configurationSection.visionLoadError"),
@@ -55,6 +56,7 @@
   // Section form state.
   let owners = $state([])
   let modelDialogOpen = $state(false)
+  let confirmSuggestions = $state(false)
   let thresholdsOpen = $state(false)
   let researchOpen = $state(false)
   let researchOptions = $state()
@@ -270,7 +272,7 @@
     if (llmMode === 'subscription') {
       llm.endpoint_url = ''
       llm.model = st?.subscription_model || st?.model || ''
-      if (section === 'ai-model' && st?.subscription_connected) void loadSubscriptionModels()
+      if (st?.subscription_connected) void loadSubscriptionModels()
     }
   }
   let vision = $state.raw(null)
@@ -354,7 +356,6 @@
   const requiredLoadKeys = $derived(({
     sources: ['users', 'ingest'],
     llm: ['llm'],
-    'ai-model': ['llm'],
     ocr: ['preferences'],
     backups: ['preferences'],
     'scan-processing': ['scan'],
@@ -427,9 +428,8 @@
     }
   }
 
-  function toggleSuggestions(event) {
-    const enabled = event.currentTarget.checked
-    event.currentTarget.checked = llmStatus.suggestions_enabled
+  function setSuggestions(enabled) {
+    confirmSuggestions = false
     return saveAnd(async () => {
       await saveSuggestionsEnabled(enabled)
       llmStatus.suggestions_enabled = enabled
@@ -579,13 +579,6 @@
       <div class="cls-card">
         <div class="cls-head"><h3>{translate("configurationSection.suggestions")}</h3><p>{translate("configurationSection.howSuggestionsAreMadeAndApplied")}</p></div>
         <div class="cls-row">
-          <label class="cls-main">
-            <b><input type="checkbox" checked={llmStatus.suggestions_enabled} disabled={busy} onchange={toggleSuggestions} />
-              {translate("configurationSection.useAiSuggestions")}</b>
-            <small>{translate(llmStatus.active ? "configurationSection.aiSuggestionsHelp" : "configurationSection.needsTheDocumentModel")}</small>
-          </label>
-        </div>
-        <div class="cls-row">
           <div class="apply-mode" role="radiogroup" aria-label={translate("configurationSection.suggestionApplication")} aria-describedby="application-mode-help">
             <label class="apply-opt"><input type="radio" name="application-mode" value="review" checked={!autoApply} disabled={busy} onchange={() => (autoApply = false)} />
               <span><b>{translate("configurationSection.reviewFirst")}</b><small>{translate("configurationSection.everySuggestionWaitsInApprovals")}</small></span></label>
@@ -613,21 +606,25 @@
             {#if Number(llm.archive_review_threshold) >= Number(llm.archive_auto_threshold)}<p role="alert">{translate("configurationSection.theReviewLevelMustBeBelowThe")}</p>{/if}
           </div>
         {/if}
+        <div class="cls-row">
+          {#if llmStatus.active}
+            <button type="button" class="switch" role="switch" aria-checked={llmStatus.suggestions_enabled}
+                    aria-label={translate("configurationSection.useAiSuggestions")} disabled={busy}
+                    onclick={() => llmStatus.suggestions_enabled ? setSuggestions(false) : (confirmSuggestions = true)}></button>
+          {/if}
+          <div class="cls-main">
+            <b>{translate("configurationSection.useAiSuggestions")}</b>
+            {#if llmStatus.active}
+              <small>{translate(llmStatus.suggestions_enabled ? "configurationSection.sendNewText" : "configurationSection.aiSuggestionsOff", { model: llmStatus.model })}
+                · {llmStatus.mode === 'subscription' ? translate("configurationSection.accountSubscription2") : llmStatus.mode === 'hosted' ? translate("configurationSection.hostedModel2") : translate("configurationSection.localModel2")}</small>
+            {:else}<small>{translate("configurationSection.documentSuggestionsAndQuestionsOff")}</small>{/if}
+          </div>
+          <div class="cls-right">{#if llmStatus.active}<button class="act-link" onclick={() => (modelDialogOpen = true)}>{translate("configurationSection.manage")}</button>
+            {:else}<button class="btn sm" onclick={() => (modelDialogOpen = true)}>{translate("configurationSection.setUpModel")}</button>{/if}</div>
+        </div>
         <div class="cls-foot"><span class="cls-note">{translate("configurationSection.newDocumentsOnlyUseRescanInDocuments")}</span>
           <button class="btn primary sm" disabled={busy || Number(llm.archive_review_threshold) >= Number(llm.archive_auto_threshold)}
                   onclick={() => saveAnd(saveMatching, translate("configurationSection.similarDocumentMatchingSaved"))}>{translate("configurationSection.saveMatchingOptions")}</button></div>
-      </div>
-    {:else if section === 'ai-model'}
-      <div class="cls-card">
-        <div class="cls-row">
-          <div class="cls-main">
-            <b>{translate("configurationSection.documentModel")}{#if llmStatus?.active}<span class="mdot"></span><em>{translate("configurationSection.active")}</em>{/if}</b>
-            {#if llmStatus?.active}<small><span class="mono">{llmStatus.model}</span> · {llmStatus.mode === 'subscription' ? translate("configurationSection.accountSubscription2") : llmStatus.mode === 'hosted' ? translate("configurationSection.hostedModel2") : translate("configurationSection.localModel2")}</small>
-            {:else}<small>{translate("configurationSection.documentSuggestionsAndQuestionsOff")}</small>{/if}
-          </div>
-          <div class="cls-right">{#if llmStatus?.active}<button class="act-link" onclick={() => (modelDialogOpen = true)}>{translate("configurationSection.manage")}</button>
-            {:else}<button class="btn sm" onclick={() => (modelDialogOpen = true)}>{translate("configurationSection.setUpModel")}</button>{/if}</div>
-        </div>
       </div>
       <div class="cls-card" role="region" aria-label={translate("configurationSection.askYourDocumentsSettings")}>
         <div class="cls-head"><h3 id="research-context-title">{translate("configurationSection.askYourDocuments")}</h3><p>{translate("configurationSection.answersQuestionsFromYourDocuments")}</p><span class="cls-when">{translate("configurationSection.appliesToTheNextQuestion")}</span></div>
@@ -659,6 +656,12 @@
         </div>
       </div>{/if}
       </div>
+      {#if confirmSuggestions}
+        <ConfirmDialog title={translate("configurationSection.confirmSuggestions")}
+          message={translate("configurationSection.aiSuggestionsHelp", { model: llmStatus.model })}
+          confirmLabel={translate("configurationSection.enableSuggestions")}
+          onCancel={() => (confirmSuggestions = false)} onConfirm={() => setSuggestions(true)} />
+      {/if}
       {#if modelDialogOpen}
         <div class="mdl-dim" aria-hidden="true"></div>
         <div class="mdl" role="dialog" aria-label={translate("configurationSection.setUpDocumentModel")}>
@@ -793,7 +796,6 @@
           </div>
           {#if saveErrors.model}<div class="err" role="alert">{saveErrors.model}</div>{/if}
           <div class="mdl-foot modal-actions">
-            <span class="cls-note">{translate(llmStatus.suggestions_enabled ? "configurationSection.enablingStartsSuggestionsForNewDocuments" : "configurationSection.aiSuggestionsOff")}</span>
             {#if llmStatus?.enabled}<button class="act-link" style="color:var(--muted)" disabled={busy || llmTesting || modelSaving || loginBusy}
                 onclick={() => saveClassifier(false)}>{translate("configurationSection.disableModel")}</button>{/if}
             <button class="btn sm" disabled={busy} onclick={() => (modelDialogOpen = false)}>{translate("common.cancel")}</button>
@@ -935,6 +937,7 @@
         {:else if vision}
           {#if !vision.target}
             <p class="sub">{translate(vision.subscription ? "configurationSection.visionSubscription" : "configurationSection.visionUnavailable")}</p>
+            <a class="act-link" href="#/settings?tab=archive&section=llm">{translate("configurationSection.visionModelSetup")}</a>
           {:else}
             <p class="sub">{translate("configurationSection.visionHelp")}</p>
             <p class="sub">{translate(vision.hosted ? "documents.rescanVisionWarning" : "documents.rescanVisionLocalTransfer")}</p>
@@ -1024,8 +1027,6 @@
   .cls-row:first-child, .cls-head + .cls-row { border-top: 0 }
   .cls-main { min-width: 0 } .cls-main b { display: flex; align-items: center; gap: 8px; font-size: .9rem }
   .cls-main small { display: block; color: var(--muted); font-size: .78rem; margin-top: 2px }
-  .cls-main em { font-style: normal; font-size: .76rem; font-weight: 600; color: var(--ok) }
-  .mdot { width: 8px; height: 8px; border-radius: 4px; background: var(--ok) }
   .cls-right { margin-left: auto; display: flex; align-items: center; gap: 12px; flex: none }
   .mono-sum { font-family: 'Spline Sans Mono', ui-monospace, Menlo, monospace; font-size: .76rem; color: var(--faint) }
   .cls-disc { margin: 0 20px 14px 20px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); padding: 14px 16px }
@@ -1040,7 +1041,6 @@
   .mdl-body { padding: 22px 26px } .mdl-body .seg { display: flex; width: 100%; margin-bottom: 18px }
   .mdl-body .seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 1; }
   .mdl-foot { margin-top: 0; padding: 16px 26px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)) }
-  .mdl-foot .cls-note { flex: 1 1 240px; margin: 0; }
   .subscription-provider { margin-bottom: 14px; }
   .subscription-maturity { display: flex; margin: 0 0 8px; }
   .experimental-tag {

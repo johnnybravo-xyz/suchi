@@ -49,14 +49,9 @@ export const ARCHIVE_SETTINGS_GROUPS = [
     get label() { return t('configuration.processing.label') },
     items: [
       {
-        name: 'ai-model', get label() { return t('configurationSection.documentModel') }, icon: 'zap',
-        get description() { return t('configuration.aiModel.description') },
-        href: '#/settings?tab=archive&section=ai-model',
-      },
-      {
-        name: 'scan-processing', get label() { return t('configuration.scanProcessing.label') }, icon: 'upload',
-        get description() { return t('configuration.scanProcessing.description') },
-        href: '#/settings?tab=archive&section=scan-processing',
+        name: 'llm', get label() { return t('configuration.classification.label') }, icon: 'zap',
+        get description() { return t('configuration.classification.description') },
+        href: '#/settings?tab=archive&section=llm',
       },
       {
         name: 'ocr', get label() { return t('configuration.ocr.label') }, icon: 'docs',
@@ -64,9 +59,9 @@ export const ARCHIVE_SETTINGS_GROUPS = [
         href: '#/settings?tab=archive&section=ocr',
       },
       {
-        name: 'llm', get label() { return t('configuration.classification.label') }, icon: 'zap',
-        get description() { return t('configuration.classification.description') },
-        href: '#/settings?tab=archive&section=llm',
+        name: 'scan-processing', get label() { return t('configuration.scanProcessing.label') }, icon: 'upload',
+        get description() { return t('configuration.scanProcessing.description') },
+        href: '#/settings?tab=archive&section=scan-processing',
       },
     ],
   },

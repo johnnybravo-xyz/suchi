@@ -75,11 +75,7 @@
     show('mail', listEmailAccounts({ counts: 1 }), ({ count, enabled_count: enabled }) =>
       status(count ? translate("archiveSettings.valueActive", { enabled: formatNumber(enabled) }) : translate("archiveSettings.notSet"),
         count ? plural("archiveSettings.connectedMailboxCount", count) : translate("archiveSettings.noMailboxesConnected"), enabled ? 'ok' : 'warn'))
-    const model = getLLMSettings()
-    show('ai-model', model, value =>
-      status(translate(value.active ? "archiveSettings.modelActive" : "archiveSettings.notSet"),
-        value.active ? value.model || translate("archiveSettings.configuredModel") : '', value.active ? 'ok' : ''))
-    show('llm', model, value => {
+    show('llm', getLLMSettings(), value => {
       const ai = value.active && value.suggestions_enabled
       return status(translate(ai ? "archiveSettings.modelActive" : value.archive_enabled ? "archiveSettings.localMatching" : "archiveSettings.manual"),
         ai ? value.model : translate("archiveSettings.noExternalModel"), ai || value.archive_enabled ? 'ok' : '')
