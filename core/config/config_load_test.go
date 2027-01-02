@@ -220,6 +220,28 @@ func TestLLMConfidenceThreshold(t *testing.T) {
 	}
 }
 
+func TestLLMTimeout(t *testing.T) {
+	isolateConfigEnv(t)
+	t.Setenv("PUBLIC_URL", "http://localhost")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LLMTimeout != time.Minute {
+		t.Fatalf("default LLMTimeout = %s, want 1m", cfg.LLMTimeout)
+	}
+	t.Setenv("LLM_TIMEOUT", "5m")
+	if cfg, err = Load(); err != nil || cfg.LLMTimeout != 5*time.Minute {
+		t.Fatalf("configured LLMTimeout = %v, err %v", cfg, err)
+	}
+	for _, raw := range []string{"0s", "-1s", "five minutes"} {
+		t.Setenv("LLM_TIMEOUT", raw)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "LLM_TIMEOUT") {
+			t.Fatalf("LLM_TIMEOUT=%q error = %v", raw, err)
+		}
+	}
+}
+
 func TestDeviceOCRMinConfidence(t *testing.T) {
 	isolateConfigEnv(t)
 	t.Setenv("PUBLIC_URL", "http://localhost")

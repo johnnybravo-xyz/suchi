@@ -101,6 +101,7 @@ type Config struct {
 	LLMAPIKey              string
 	LLMEgressAck           bool
 	LLMConfidenceThreshold float64
+	LLMTimeout             time.Duration
 
 	// Per-format documents.content caps. Truncation is logged and ingest
 	// continues with the content that fit.
@@ -353,6 +354,12 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("LLM_CONFIDENCE_THRESHOLD: want float in [0.50,0.95], got %q", s)
 		}
 		c.LLMConfidenceThreshold = f
+	}
+	if c.LLMTimeout, err = time.ParseDuration(env("LLM_TIMEOUT", "60s")); err != nil {
+		return nil, fmt.Errorf("LLM_TIMEOUT: %w", err)
+	}
+	if c.LLMTimeout <= 0 {
+		return nil, errors.New("LLM_TIMEOUT: must be positive")
 	}
 
 	c.IngestPasswordsFile = env("INGEST_PASSWORDS_FILE", "")

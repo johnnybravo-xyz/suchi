@@ -382,6 +382,7 @@ func Run(ctx context.Context, opts Options) error {
 			APIKey:               resolvedLLM.APIKey,
 			EgressAck:            resolvedLLM.EgressAck,
 			ConfidenceThreshold:  resolvedLLM.ConfidenceThreshold,
+			Timeout:              cfg.LLMTimeout,
 		}, log)
 		if err != nil {
 			log.Error("main.llm.new", "err", err.Error())
@@ -780,6 +781,7 @@ func Run(ctx context.Context, opts Options) error {
 			APIKey:               apiKey,
 			EgressAck:            candidate.EgressAck,
 			ConfidenceThreshold:  candidate.ConfidenceThreshold,
+			Timeout:              cfg.LLMTimeout,
 		}, log)
 		if err != nil {
 			return api.LLMTestResult{}, err
@@ -819,6 +821,7 @@ func Run(ctx context.Context, opts Options) error {
 			APIKey:               fresh.APIKey,
 			EgressAck:            fresh.EgressAck,
 			ConfidenceThreshold:  fresh.ConfidenceThreshold,
+			Timeout:              cfg.LLMTimeout,
 		}); err != nil {
 			return err
 		}

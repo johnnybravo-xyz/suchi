@@ -511,6 +511,7 @@ depth independently of provider configuration; see
 | `LLM_API_KEY` or `LLM_API_KEY_FILE` | Optional; blank for local Ollama, required for hosted endpoints.                                                                                        |
 | `LLM_EGRESS_ACK`                    | Non-local endpoints require both HTTPS and `true`. Only loopback, private, link-local, `.local`, and `.localhost` endpoints may use HTTP without acknowledgement. |
 | `LLM_CONFIDENCE_THRESHOLD`          | Model metadata and per-date automatic threshold from `0.50` to `0.95`; default `0.70`. Below-threshold results are flagged for review. Automatic application also requires the shared mode and current guards. When configured, it wins over the stored web setting. |
+| `LLM_TIMEOUT`                       | Time limit for one model request, such as `5m`; default `60s`. Raise it for slow local models. Other background processing waits while a classification runs, and a reverse proxy may cut chat or **Test connection** sooner. Vision OCR keeps its own limits. |
 
 Archive Configuration AEAD-seals API keys before writing them to `settings` and
 never reads plaintext keys back. It exposes masked status, a synthetic

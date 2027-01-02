@@ -185,3 +185,4 @@ scan_split_dpi = 150
 # api_key      = ""                              # blank for local Ollama
 # egress_ack   = true                            # required for non-local endpoints
 # confidence_threshold = 0.70
+# timeout      = "60s"                           # raise for slow local models

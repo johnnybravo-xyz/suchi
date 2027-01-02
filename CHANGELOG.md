@@ -23,6 +23,7 @@ the upgraded database.
   pinned pairing links.
 - Choose which recurring views to compare and bookmark the selection.
   Start the year in any month for a checklist or comparison.
+- Give slow local models more time with `LLM_TIMEOUT` (default `60s`).
 
 ### Changed
 
