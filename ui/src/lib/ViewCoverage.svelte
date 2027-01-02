@@ -43,7 +43,7 @@
 
   function initialYear() {
     const requested = Number(query.get('year'))
-    if (Number.isInteger(requested) && requested >= first && requested <= last) return requested
+    if (Number.isInteger(requested) && requested >= 1000 && requested <= 9999) return requested
     // The current year can fall between two disjoint saved ranges.
     let nearest
     for (const range of ranges) {
@@ -59,7 +59,7 @@
     ? requestedBasis : comparing ? 'saved' : period?.basis ?? 'issued'))
   let onlyGaps = $state(query.has('gaps'))
   let initialMonth = $state(Number(query.get('month')))
-  const validYear = $derived(Number.isInteger(year) && year >= first && year <= last)
+  const validYear = $derived(Number.isInteger(year) && year >= 1000 && year <= 9999)
   const settings = $derived(`&year=${year}&basis=${basis}${query.has('start_month') ? `&start_month=${start}` : ''}${ids ? `&ids=${selected.map(v => v.id).join(',')}` : ''}${onlyGaps ? '&gaps=1' : ''}`)
   const inYear = $derived(ranges.filter(r => year >= r.first && year <= r.last))
 
@@ -116,14 +116,14 @@
           {#if validYear && start !== 1}<p>{cycleLabel(year, start)}</p>{/if}
         </div>
         <div class="controls">
-          {#if first === last}
+          {#if first === last && year === first}
             <b>{year}</b>
           {:else}
             <div class="years">
-              <button aria-label={t('views.previousYear')} disabled={!validYear || year === first} onclick={() => adjust(year - 1, basis)}><Icon name="left" /></button>
+              <button aria-label={t('views.previousYear')} disabled={!validYear || year <= first} onclick={() => adjust(Math.min(year - 1, last), basis)}><Icon name="left" /></button>
               <input aria-label={t('views.coverageYear')} type="number" inputmode="numeric" min={first} max={last} value={year} required
                      oninput={e => adjust(e.currentTarget.valueAsNumber, basis)} />
-              <button aria-label={t('views.nextYear')} disabled={!validYear || year === last} onclick={() => adjust(year + 1, basis)}><Icon name="chev" /></button>
+              <button aria-label={t('views.nextYear')} disabled={!validYear || year >= last} onclick={() => adjust(Math.max(year + 1, first), basis)}><Icon name="chev" /></button>
             </div>
           {/if}
           {#if comparing}
@@ -166,6 +166,8 @@
         <p role="status">{t('views.unavailableSelection')}</p>
       {:else if !validYear}
         <p role="status">{t('views.coverageYearHint', { first, last })}</p>
+      {:else if (period || comparing) && !inYear.length}
+        <p role="status">{t('views.outside')}</p>
       {:else if comparing}
         <div class="options">
           <label><input type="checkbox" checked={onlyGaps} onchange={e => adjust(year, basis, e.currentTarget.checked)} />{t('views.onlyGaps')}</label>
@@ -184,6 +186,10 @@
       {:else}
         <ViewMonths {view} {year} {start} {basis}>
           {#snippet children(data, strip)}
+            {@const requested = initialMonth && data.months.find(m => m.number === initialMonth)}
+            {#if requested && requested.outside}
+              <p role="status">{cycleLabel(requested.year, requested.number, 1)} · {t('views.outside')}</p>
+            {/if}
             <ViewChecklist id={view.id} {year} {start} {basis} {data} {strip} {initialMonth} />
           {/snippet}
         </ViewMonths>

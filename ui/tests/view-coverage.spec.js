@@ -182,6 +182,26 @@ test('a checklist defaults to the current saved cycle but honors an explicit Jan
   await expect(page.getByRole('link', { name: 'March statement' })).toBeVisible()
 })
 
+test('explicit recurring links never substitute a saved year or flag an outside month', async ({ page }) => {
+  const requests = await archive(page)
+  await page.goto('/#/views?recurring=4&year=2023&start_month=4&basis=issued&month=5')
+  await expect(page.getByText('Apr 2023 – Mar 2024')).toBeVisible()
+  await expect(page.getByText('Outside saved range')).toBeVisible()
+  expect(requests).toEqual([])
+  await page.getByRole('button', { name: 'Next year' }).click()
+  await expect(page.getByText('Apr 2025 – Mar 2026')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'April 2025 No match' })).toBeVisible()
+
+  await page.goto('/#/views?recurring=4&year=2025&start_month=4&basis=issued&month=3')
+  await expect(page.getByText('Mar 2026 · Outside saved range')).toBeVisible()
+  await expect(page.getByRole('button', { name: /March 2026/ })).toHaveCount(0)
+  expect(requests.every(r => r.year === '2025' && !r.month)).toBe(true)
+
+  await page.clock.setFixedTime(new Date(2028, 5, 15))
+  await page.goto('/#/views?recurring=4')
+  await expect(page.getByRole('button', { name: 'April 2025 No match' })).toBeVisible()
+})
+
 test('mobile comparison keeps labels and pending choices when filtering existing counts', async ({ page }) => {
   const requests = await archive(page)
   await page.setViewportSize({ width: 390, height: 900 })
