@@ -778,8 +778,7 @@ textarea.input { resize: vertical; font-family: ui-monospace, monospace; font-si
 .dgrid[data-size="small"] { --tile: 136px; gap: 10px; }
 .dgrid[data-size="large"] { --tile: 260px; }
 .dgrid[data-size="small"] .gmeta { padding: 0 8px 8px; gap: 6px; }
-.dgrid[data-size="small"] .grid-document-title { flex-wrap: wrap; gap: 4px; }
-.dgrid[data-size="small"] .grid-document-title > .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.dgrid[data-size="small"] .grid-document-title { gap: 4px; }
 @media (max-width: 460px) {
   .dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .dgrid[data-size="small"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -807,7 +806,9 @@ textarea.input { resize: vertical; font-family: ui-monospace, monospace; font-si
 .grid-document-link {
   display: grid; flex: 1; gap: 4px; min-width: 0; color: inherit; text-decoration: none;
 }
-.grid-document-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.grid-document-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.grid-document-title > .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.grid-document-title > .review-marker { white-space: normal; overflow-wrap: anywhere; }
 .gmeta .title { font-size: .84rem; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gmeta .sub { color: var(--muted); font-size: .8rem; }
 .hoveracts { display: inline-flex; gap: 6px; align-items: center; }

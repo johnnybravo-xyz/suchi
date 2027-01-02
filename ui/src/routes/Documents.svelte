@@ -345,7 +345,7 @@
         const visibleSelection = new Set()
         for (const d of docs) if (sel.has(d.id)) visibleSelection.add(d.id)
         if (!visibleSelection.size) clearSel()
-        else sel = visibleSelection
+        else if (visibleSelection.size !== sel.size) sel = visibleSelection
       }
       lastIdx = Math.min(lastIdx, docs.length - 1)
     } catch (ex) {
@@ -1043,7 +1043,7 @@
 
 {#snippet reviewMarker(d)}
   {#if d.ocr_review_id}
-    <span class="chip" id="review-{d.id}">{translate("documents.reviewVisionOCR")}</span>
+    <span class="chip review-marker" id="review-{d.id}">{translate("documents.reviewVisionOCR")}</span>
   {/if}
 {/snippet}
 

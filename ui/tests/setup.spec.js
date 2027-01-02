@@ -56,6 +56,27 @@ test('grid thumbnail size changes density without losing selections or reloading
   expect(await size.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth)).toBe(true)
 })
 
+test('grid keeps long titles and Vision review labels readable at every thumbnail size', async ({ page }, testInfo) => {
+  const title = 'Quarterly statement for the international investment portfolio'
+  await mockAPI(page, { documents: [{ id: 61, title, ocr_review_id: 7, archive_serial_number: 1234 }] })
+  await page.setViewportSize({ width: testInfo.project.name === 'mobile' ? 320 : 900, height: 740 })
+  await page.goto('/#/documents')
+  await page.getByRole('button', { name: 'Grid', exact: true }).click()
+  const link = page.getByRole('link', { name: title, exact: true })
+  await expect(link).toHaveAccessibleDescription('Review Vision OCR')
+  for (const size of ['medium', 'small', 'large']) {
+    await page.getByRole('combobox', { name: 'Thumbnail size' }).selectOption(size)
+    await expect(link.getByText(title)).toBeVisible()
+    const review = link.getByText('Review Vision OCR')
+    await expect(review).toBeVisible()
+    expect(await review.evaluate(el => {
+      const chip = el.getBoundingClientRect()
+      const card = el.closest('article').getBoundingClientRect()
+      return el.scrollWidth <= el.clientWidth && chip.right <= card.right && chip.bottom <= card.bottom
+    }), size).toBe(true)
+  }
+})
+
 test('keeps the document refresh control aligned without duplicating Trash navigation', async ({ page }) => {
   await mockAPI(page, { filingTreeChosen: true })
   await page.goto('/#/documents')
@@ -10673,6 +10694,25 @@ test('shows a Vision review when a scan finishes between stats polls', async ({ 
   await page.clock.runFor(15_000)
   await expect(link).toHaveAccessibleDescription('Review Vision OCR')
   await expect(link.getByText('Review Vision OCR')).toBeVisible()
+})
+
+test('keeps rescan choices open when another document finishes processing', async ({ page }) => {
+  const selected = { id: 61, title: 'Statement', mime_type: 'application/pdf' }
+  const other = { id: 62, title: 'Receipt' }
+  const options = { filingTreeChosen: true, documents: [selected, { ...other, processing: true }] }
+  await mockAPI(page, options)
+  await page.route('**/api/documents/rescan-languages?documents=61', route => route.fulfill({ json: { available: ['eng', 'hin'] } }))
+  await page.clock.install()
+  await page.goto('/#/documents')
+  await page.getByLabel('Select Statement', { exact: true }).check()
+  await page.getByRole('button', { name: 'Rescan', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Rescan 1 document' })
+  const choice = dialog.getByRole('radio', { name: 'Choose languages' })
+  await choice.check()
+  options.documents = [selected, { ...other, ocr_review_id: 7 }]
+  await page.clock.runFor(15_000)
+  await expect(page.getByText('Review Vision OCR')).toBeVisible()
+  await expect(choice).toBeChecked()
 })
 
 test('refreshes the processing list as documents finish and stays quiet when idle', async ({ page }) => {
