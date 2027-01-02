@@ -16,6 +16,8 @@ the upgraded database.
   In **Processing > OCR**, allow sending page images to the shared AI model.
   Compare proposed replacements before accepting. Optionally try Vision on
   new imports when local OCR finds no text.
+  Setup identifies hosted providers and explains automatic uploads from
+  watched folders and mail attachments.
 - Pair Companion with a self-signed or private-CA HTTPS server using
   `MOBILE_PAIRING_CERT_SHA256`. Requires a Companion build that supports
   pinned pairing links.
@@ -35,15 +37,19 @@ the upgraded database.
 - Failed Vision transcriptions no longer retry automatically. Ineligible
   selections stay selected, and failed settings reads no longer silently
   start ordinary OCR. Vision OCR is unavailable in demo mode.
-- **Processing** starts with the optional **AI model**, followed by
-  **Scan processing**, **OCR** and **Classification**. Turn off AI suggestions
-  without disabling chat, automation questions or Vision OCR. Find **Backups**
+- **Classification** comes first under **Processing**. Manage the shared
+  model there. New archives start with **AI filing suggestions** off;
+  upgrades retain the previous setting. Enable filing separately from chat,
+  automation questions or Vision OCR. Find **Backups**
   under **Advanced** and **Automations** in the main sidebar.
 - In Views, **New recurring view** is at the top right of Recurring Documents.
   **Compare all** is below the list.
 
 ### Fixed
 
+- **Extract dates** explains when AI filing suggestions are off instead of
+  starting a rescan. Open documents show newly accepted dates as processing
+  finishes without interrupting edits.
 - Recurring document trackers keep showing completed months across New Year
   instead of starting over in January.
 - First-time setup and sign-in over HTTP on a LAN no longer fail with

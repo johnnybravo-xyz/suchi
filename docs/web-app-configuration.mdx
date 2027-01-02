@@ -11,7 +11,7 @@ section while the status badges are still loading.
 | ------------------------ | -------------------------------------------------- |
 | **People and access**    | **People**, **Metadata**                            |
 | **Document intake**      | **Watched folder**, **Email intake**                |
-| **Processing**           | **AI model**, **Scan processing**, **OCR**, **Classification** |
+| **Processing**           | **Classification**, **OCR**, **Scan processing** |
 | **Advanced**             | **Folder layouts**, **Backups** |
 
 **Filing tree** is next to **Overview**, above the grouped sections.
@@ -130,13 +130,6 @@ manage only their own under **My account > Mailboxes**.
 
 ## Processing
 
-### AI model
-
-The [AI model](/llm-classifier) is optional. Set up the provider, model,
-credentials and permission to send text here. **Active** shows the model
-currently in use, not unsaved edits. Chat and automation questions use this
-connection. Local OCR and similar-document matching work without it.
-
 ### Scan processing
 
 **Processing > Scan processing** controls retained ASN QR handling for future PDF
@@ -164,8 +157,14 @@ fallback. For garbled text, choose Vision OCR manually and review the result.
 
 ### Classification
 
-Turn off AI suggestions to keep using the model for chat, automations and
-Vision OCR without asking it to classify documents. Under **Suggestions**,
+Under **Suggestions**, use **Set up model** or **Manage** to configure the
+optional [AI model](/llm-classifier). The row shows the connected model even when filing is off.
+**Ask your documents** controls how much text to read for each question.
+
+New archives start with AI filing off. Connecting a model preserves your
+filing preference. Once connected, the
+**AI filing suggestions** switch controls classification only. Turning it off
+keeps chat, automations and Vision OCR available. Under **Suggestions**,
 choose **Review first** or **Apply when confident**, then use **Save application
 mode**. **Similar documents** and its review/automatic thresholds expand under
 **Adjust** and use **Save matching options**.

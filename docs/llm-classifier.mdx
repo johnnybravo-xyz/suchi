@@ -28,7 +28,7 @@ compiled into Suchi and can be enabled or reconfigured from the web interface.
 
 ## Configure in the web app
 
-Open **Settings > Archive configuration > Processing > AI model** during or after
+Open **Settings > Archive configuration > Processing > Classification** during or after
 setup and choose:
 
 - **Local model** for Ollama or another service on the trusted network
@@ -122,6 +122,11 @@ LLM_ENDPOINT_URL=http://host.suchi.local:11434/v1
 LLM_MODEL=qwen2.5:7b
 LLM_CONFIDENCE_THRESHOLD=0.70
 ```
+
+These variables connect the model. New archives start with AI filing off.
+Turn on **AI filing suggestions** under **Processing > Classification**, or
+send `PATCH /api/admin/settings/llm` with `{"suggestions_enabled":true}`
+from an administrator session.
 
 ## Hosted providers
 

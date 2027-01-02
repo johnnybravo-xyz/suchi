@@ -2597,7 +2597,7 @@ array clears them); leave the key out to keep them as-is. `ask` accepts
 2–10 `choices`; send `null` to remove it. Conditional actions add
 `"when":"<declared answer>"`. The schema response advertises the enabled-question
 limit, supported answer types, trigger type, and action kinds. Full validation
-and examples are in [Automations: Ask the classifier](/automations#ask-the-classifier).
+and examples are in [Automations: Ask the AI model](/automations#ask-the-ai-model).
 
 ### Approvals surface: `/api/approvals/*`
 
@@ -2941,6 +2941,8 @@ call to the pipeline. New dates with usable source evidence follow the current
 application mode and each date's own score; automatic mode defaults on and the
 model/date threshold defaults to `0.70`. Other usable dates remain pending.
 Extraction failure never permits automatic acceptance.
+If AI filing suggestions are off, an authorized extraction returns
+`409` (`suggestions_disabled`) without queuing any jobs.
 
 ### `POST /api/intelligence/resolve`
 
@@ -3009,6 +3011,7 @@ activate a model, grant egress permission or change explicit user-authored rules
 Body: `{enabled, subscription_provider, endpoint_url, model, api_key, clear_api_key, egress_ack,
 confidence_threshold, archive_enabled, archive_review_threshold,
 archive_auto_threshold?}`.
+Saving the model preserves the filing choice. Use PATCH to change suggestions.
 The model/date threshold must be between `0.50` and `0.95`, default `0.70`.
 Each date is evaluated independently of the overall classification score.
 The local automatic threshold defaults to `0.90` and must be `0.55` to `0.95`;
@@ -3042,7 +3045,8 @@ for document metadata and dates, including queued work:
 { "suggestions_enabled": false }
 ```
 
-This boolean defaults to `true`. It does not enable the model or change chat,
+New archives start with suggestions off. Upgrades retain the previous choice,
+including the implicit on setting. This does not enable the model or change chat,
 automation questions, or local matching. With suggestions off, classification
 only calls the model for matching automation questions.
 
@@ -3149,7 +3153,8 @@ See [LLM classifier](/llm-classifier).
 ## Runtime archive settings
 
 `GET /api/admin/settings/vision-ocr` (administrator session only) returns
-`{model, target, enabled, auto_empty, subscription}`. Vision uses the active
+`{model, target, hosted, enabled, auto_empty, subscription}`. `hosted` distinguishes
+a hosted provider from a local network destination. Vision uses the active
 AI model. `target` is empty when no model is active or the model uses a
 subscription, which does not support Vision.
 
@@ -3157,7 +3162,8 @@ subscription, which does not support Vision.
 returns the same shape as `GET`. Use the opaque `target` from `GET`; a stale
 target returns `400`. Enabling Vision allows manual rescans to send page
 images to this model. Set `auto_empty` to also allow automatic image
-transfers when ordinary OCR returns no text. Changing the model or endpoint
+transfers only on first import after local OCR completes without finding text.
+This includes mail attachments and watched folders. Changing the model or endpoint
 clears both permissions, even if you switch back. Send `enabled: false`
 with the current target to revoke consent. Demo mode returns `403` for
 reads and writes.

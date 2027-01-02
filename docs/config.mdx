@@ -506,7 +506,7 @@ depth independently of provider configuration; see
 
 | Env var                             | Purpose                                                                                                                                                 |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LLM_ENDPOINT_URL`                  | e.g. `http://127.0.0.1:11434/v1` for Ollama, or an OpenAI-compatible URL. Unset = classifier disabled.                                                  |
+| `LLM_ENDPOINT_URL`                  | OpenAI-compatible endpoint, e.g. `http://127.0.0.1:11434/v1` for Ollama. Setting it does not enable AI filing. On new archives, turn on **AI filing suggestions** under **Processing > Classification**. |
 | `LLM_MODEL`                         | Model identifier passed to the endpoint (e.g. `llama3.1:8b`).                                                                                           |
 | `LLM_API_KEY` or `LLM_API_KEY_FILE` | Optional; blank for local Ollama, required for hosted endpoints.                                                                                        |
 | `LLM_EGRESS_ACK`                    | Non-local endpoints require both HTTPS and `true`. Only loopback, private, link-local, `.local`, and `.localhost` endpoints may use HTTP without acknowledgement. |
@@ -570,7 +570,9 @@ reload after a successful save; pinned fields retain their boot value.
 | `classification.archive_enabled` / `classification.archive_auto_threshold` / `classification.archive_review_threshold` | Live local matching, automatic threshold (default `0.90`) and minimum review-suggestion score (default `0.50`). Application also requires the shared mode and current guards. |
 | `llm.subscriptions.{provider}.model` | Saved provider model dropdown preference; selecting it does not activate inference or grant egress consent. |
 | `llm.subscription_provider` | Explicit registered provider ID for the active subscription configuration; empty for endpoint models. `LLM_ENDPOINT_URL` overrides this selection. |
-| `llm.chatgpt_sealed` | Encrypted instance-wide ChatGPT Codex access/refresh credentials. Connect/disconnect in AI model settings; see [LLM classifier](/llm-classifier). |
+| `llm.chatgpt_sealed` | Encrypted instance-wide ChatGPT Codex access/refresh credentials. Connect or disconnect in Classification; see [LLM classifier](/llm-classifier). |
+| `llm.suggestions_enabled` | Filing and date suggestions are off for new archives. Upgrades preserve the previous setting. To enable them, send `PATCH /api/admin/settings/llm` with `{"suggestions_enabled":true}` from an administrator session. |
+| `ocr.vision` | Image consent bound to the active endpoint and model, including the optional fallback for empty first imports. |
 | `llm.endpoint_url` / `llm.model` / `llm.api_key_sealed` / `llm.egress_ack` / `llm.confidence_threshold` / `llm.disabled` | Live model configuration. `_sealed` is AEAD-encrypted with the settings key. |
 | `ocr.languages`                                                                                       | JSON array form of `OCR_LANGUAGES`.                                                                          |
 
@@ -601,8 +603,8 @@ variant overrides either config-file variant.
   A stock install makes no automatic outbound connections. The startup log
   `main.egress.surface` and `suchi doctor` list redacted destinations, not
   observed traffic. `configured` covers enabled integrations such as OIDC,
-  IMAP polling, HTTP OCR and model inference. `on-demand` covers optional
-  Vision OCR, Microsoft sign-in and ChatGPT login and catalog requests. Microsoft OAuth
+  IMAP polling, HTTP OCR and the shared AI model, including Vision OCR.
+  `on-demand` covers Microsoft sign-in and ChatGPT login and catalog requests. Microsoft OAuth
   becomes configured when an enabled mailbox needs token refresh.
 </Note>
 

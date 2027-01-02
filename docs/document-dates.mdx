@@ -84,9 +84,11 @@ Choose **Save application mode**. The mode also covers inferred metadata
 and local archive matching, but not explicit rules. Changing the mode or
 threshold never accepts pending dates.
 
-To activate a model, choose **Test connection**, then **Enable model**.
-The test uses synthetic text and does not measure accuracy. Application mode
-does not authorize external text sharing. See [LLM classifier](/llm-classifier).
+Date extraction requires **AI filing suggestions**. Configure the shared
+model and turn on suggestions under **Processing → Classification**.
+Using the model for chat alone does not enable date extraction. Turning
+suggestions off leaves accepted dates on Calendar. See
+[LLM classifier](/llm-classifier).
 
 ## Automatic and reviewed dates
 
@@ -187,6 +189,10 @@ document dates**. Pending and rejected dates never match.
 
 In **Documents**, select the documents and choose **Rescan** or **Extract
 dates**. New suggestions follow the current application mode and threshold.
+If AI filing suggestions are off, **Extract dates** queues nothing. A
+**Rescan** can still update document text but won't suggest dates.
+When processing finishes, an open document shows newly accepted dates
+without a page reload.
 
 See [Pipeline versions and rescans](/pipeline-versions) for the difference
 between unprocessed, stale, and completed documents.
@@ -199,8 +205,8 @@ Check these in order:
 2. **Calendar filters:** check the date role and exact documents. On the full
    calendar, also check the month and Document view.
 3. **Document text:** open the document and confirm extraction captured the date.
-4. **Model settings:** confirm the model is active and check application mode
-   and threshold.
+4. **Model settings:** confirm **AI filing suggestions** is on and check
+   the model, application mode and threshold.
 5. **Processing:** select the document and run **Rescan** or **Extract dates**.
 6. **Access:** confirm you have **Manage document dates** and permission to
    change the document if you need to extract or review dates.

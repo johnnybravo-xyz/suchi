@@ -123,8 +123,11 @@ late login, catalog, and test results. Connecting still requires explicit egress
 acknowledgement, a successful test, and **Enable model**; tokens remain
 server-side. Verify with `bun run e2e --grep 'Account subscription'`.
 
-**AI model** owns the connection draft. **Classification** controls AI
-suggestions independently of the model's availability for other features.
+**Classification** groups the AI model dialog, suggestion controls and reading
+depth. Model setup and connection tests leave the filing choice alone.
+Only active models show
+the **AI filing suggestions** switch, which saves `suggestions_enabled`
+independently of the connection.
 Model tests and saves omit the independent matching fields.
 The Suggestion application radio group defaults to **Apply when confident** and
 saves independently through **Save application mode**, using a standalone
