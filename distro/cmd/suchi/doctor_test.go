@@ -276,7 +276,7 @@ func TestDoctorCredentialRecoveryAndInactiveRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := "synthetic-credential"
-	if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, key, &secret); err != nil {
+	if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, key, settings.LLMUpdates{APIKey: &secret}); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {

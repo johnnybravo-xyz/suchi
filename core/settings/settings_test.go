@@ -434,7 +434,7 @@ func TestResolveLLMConfig_StoredDisabledWhenUnpinned(t *testing.T) {
 		Model:       envFB.Model,
 		EgressAck:   true,
 		Disabled:    true,
-	}, testSecretBox{}, nil); err != nil {
+	}, testSecretBox{}, settings.LLMUpdates{}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := settings.ResolveLLMConfig(ctx, d, envFB, testSecretBox{})
@@ -454,7 +454,7 @@ func TestLLMAPIKey_SealedAndResolved(t *testing.T) {
 	ctx := context.Background()
 	box := testSecretBox{}
 	apiKey := "secret-key"
-	if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, box, &apiKey); err != nil {
+	if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, box, settings.LLMUpdates{APIKey: &apiKey}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -480,7 +480,7 @@ func TestVisionConsentDoesNotReturnWithOldModel(t *testing.T) {
 	original := settings.LLMConfig{EndpointURL: "http://localhost/v1", Model: "reader"}
 	save := func(model settings.LLMConfig, key *string) {
 		t.Helper()
-		if err := settings.SaveLLMConfig(ctx, d, model, testSecretBox{}, key); err != nil {
+		if err := settings.SaveLLMConfig(ctx, d, model, testSecretBox{}, settings.LLMUpdates{APIKey: key}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -537,7 +537,7 @@ func TestSaveLLMConfig_ExplicitEmptyKeyOverridesUnpinnedFallback(t *testing.T) {
 	empty := ""
 	if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{
 		EndpointURL: "http://127.0.0.1:11434/v1", Model: "local",
-	}, testSecretBox{}, &empty); err != nil {
+	}, testSecretBox{}, settings.LLMUpdates{APIKey: &empty}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := settings.ResolveLLMConfig(ctx, d, settings.LLMConfig{APIKey: "environment-key"}, testSecretBox{})
@@ -648,7 +648,7 @@ func TestSubscriptionConfigPersistsAndEndpointOverrideWins(t *testing.T) {
 	d := setupDB(t)
 	ctx := context.Background()
 	cfg := settings.LLMConfig{SubscriptionProvider: "example", Model: "account-model", EgressAck: true, ConfidenceThreshold: .7}
-	if err := settings.SaveLLMConfig(ctx, d, cfg, nil, nil); err != nil {
+	if err := settings.SaveLLMConfig(ctx, d, cfg, nil, settings.LLMUpdates{}); err != nil {
 		t.Fatal(err)
 	}
 	resolved, err := settings.ResolveLLMConfig(ctx, d, settings.LLMConfig{}, nil)

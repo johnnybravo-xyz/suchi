@@ -489,14 +489,14 @@ func TestApplicationModeIsIndependentAndNeverAcceptsPendingDates(t *testing.T) {
 	}
 	for _, enabled := range []bool{false, true} {
 		before, err := s.loadLLMSettingsStatus(ctx)
-		if err != nil || before.SuggestionsEnabled == enabled {
+		if err != nil || before.SuggestionsEnabled != enabled {
 			t.Fatalf("unexpected initial suggestions policy: %+v %v", before, err)
 		}
-		if rec := patch(fmt.Sprintf(`{"suggestions_enabled":%t}`, enabled), adminPrincipal(1)); rec.Code != http.StatusOK {
+		if rec := patch(fmt.Sprintf(`{"suggestions_enabled":%t}`, !enabled), adminPrincipal(1)); rec.Code != http.StatusOK {
 			t.Fatalf("suggestions patch failed: %d %s", rec.Code, rec.Body.String())
 		}
 		after, err := s.loadLLMSettingsStatus(ctx)
-		if err != nil || after.SuggestionsEnabled != enabled || after.AutoApply != before.AutoApply || after.Enabled {
+		if err != nil || after.SuggestionsEnabled == enabled || after.AutoApply != before.AutoApply || after.Enabled {
 			t.Fatalf("suggestions patch changed model or application policy: %+v %v", after, err)
 		}
 		body := fmt.Sprintf(`{"auto_apply":%t}`, enabled)
@@ -1327,7 +1327,7 @@ func TestPatchArchiveMatchingDoesNotTouchSubscription(t *testing.T) {
 	d := openTestDB(t)
 	ctx := context.Background()
 	cfg := settings.LLMConfig{SubscriptionProvider: "openai_chatgpt", Model: "saved-model", EgressAck: true, ConfidenceThreshold: .8}
-	if err := settings.SaveLLMConfig(ctx, d, cfg, nil, nil); err != nil {
+	if err := settings.SaveLLMConfig(ctx, d, cfg, nil, settings.LLMUpdates{}); err != nil {
 		t.Fatal(err)
 	}
 	s := &Server{DB: d, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),

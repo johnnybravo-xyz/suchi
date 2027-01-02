@@ -410,10 +410,15 @@ type sealedSecret struct {
 	Ciphertext []byte `json:"ciphertext"`
 }
 
-// SaveLLMConfig persists public fields and optionally replaces the API key.
-// apiKey=nil preserves the existing setting; a pointer to "" stores an
-// encrypted empty value. Explicit file and environment keys still win.
-func SaveLLMConfig(ctx context.Context, database *db.DB, cfg LLMConfig, box SecretBox, apiKey *string) error {
+// LLMUpdates are committed with the model. Nil fields preserve saved values.
+type LLMUpdates struct {
+	APIKey         *string // An empty string stores an encrypted empty value.
+	ArchiveEnabled *bool
+	ArchiveAuto    *float64
+	ArchiveReview  *float64
+}
+
+func SaveLLMConfig(ctx context.Context, database *db.DB, cfg LLMConfig, box SecretBox, updates LLMUpdates) error {
 	values := map[string]any{
 		KeyLLMSubscriptionProvider: cfg.SubscriptionProvider,
 		KeyLLMEndpointURL:          cfg.EndpointURL,
@@ -422,8 +427,17 @@ func SaveLLMConfig(ctx context.Context, database *db.DB, cfg LLMConfig, box Secr
 		KeyLLMDisabled:             cfg.Disabled,
 		KeyLLMConfidence:           cfg.ConfidenceThreshold,
 	}
-	if apiKey != nil {
-		secret, err := sealLLMAPIKey(box, *apiKey)
+	if updates.ArchiveEnabled != nil {
+		values[KeyArchiveEnabled] = *updates.ArchiveEnabled
+	}
+	if updates.ArchiveAuto != nil {
+		values[KeyArchiveAuto] = *updates.ArchiveAuto
+	}
+	if updates.ArchiveReview != nil {
+		values[KeyArchiveReview] = *updates.ArchiveReview
+	}
+	if updates.APIKey != nil {
+		secret, err := sealLLMAPIKey(box, *updates.APIKey)
 		if err != nil {
 			return err
 		}

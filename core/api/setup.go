@@ -604,11 +604,21 @@ func (s *Server) SaveLLMSettings(w http.ResponseWriter, r *http.Request) {
 	if !s.validateLLMSettings(r.Context(), w, body, enabled) {
 		return
 	}
-	var apiKeyUpdate *string
-	if body.APIKey != "" || body.ClearAPIKey {
-		apiKeyUpdate = &body.APIKey
+	updates := settings.LLMUpdates{
+		ArchiveEnabled: body.ArchiveEnabled,
+		ArchiveAuto:    body.ArchiveAuto,
+		ArchiveReview:  body.ArchiveReview,
 	}
-	if apiKeyUpdate != nil && s.LLMAEAD == nil {
+	// Preserve the effective automatic threshold for legacy review-only archives
+	// when an older client sends a partial matching update.
+	if updates.ArchiveAuto == nil && (updates.ArchiveEnabled != nil || updates.ArchiveReview != nil) {
+		archive := settings.ResolveArchiveClassifierConfig(r.Context(), s.DB)
+		updates.ArchiveAuto = &archive.AutoThreshold
+	}
+	if body.APIKey != "" || body.ClearAPIKey {
+		updates.APIKey = &body.APIKey
+	}
+	if updates.APIKey != nil && s.LLMAEAD == nil {
 		s.writeError(w, http.StatusServiceUnavailable, "secret_storage_unavailable",
 			"LLM API keys cannot be stored until secret storage is initialized")
 		return
@@ -631,22 +641,8 @@ func (s *Server) SaveLLMSettings(w http.ResponseWriter, r *http.Request) {
 		EgressAck:            body.EgressAck,
 		ConfidenceThreshold:  confidence,
 		Disabled:             !enabled,
-	}, s.LLMAEAD, apiKeyUpdate); err != nil {
+	}, s.LLMAEAD, updates); err != nil {
 		s.serverErr(w, "settings.llm.save", err)
-		return
-	}
-	archive := settings.ResolveArchiveClassifierConfig(r.Context(), s.DB)
-	if body.ArchiveEnabled != nil {
-		archive.Enabled = *body.ArchiveEnabled
-	}
-	if body.ArchiveAuto != nil {
-		archive.AutoThreshold = *body.ArchiveAuto
-	}
-	if body.ArchiveReview != nil {
-		archive.ReviewThreshold = *body.ArchiveReview
-	}
-	if err := settings.SaveArchiveClassifierConfig(r.Context(), s.DB, archive); err != nil {
-		s.serverErr(w, "settings.archive_classifier.save", err)
 		return
 	}
 	if s.LLMReloader != nil {

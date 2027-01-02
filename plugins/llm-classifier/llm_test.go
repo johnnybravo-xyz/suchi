@@ -51,6 +51,7 @@ func openHandlerDocument(t *testing.T, title, content string) (*db.DB, int64) {
 		t.Fatal(err)
 	}
 	res, err := d.Write.ExecContext(ctx, `
+		UPDATE settings SET value_json='true' WHERE key='llm.suggestions_enabled';
 		INSERT INTO users(email, display_name, role, created_at, updated_at)
 		VALUES ('owner@example.com', 'Owner', 'admin', 0, 0)
 	`)
@@ -490,7 +491,7 @@ func TestQueuedClassificationHonorsSuggestionsOptOut(t *testing.T) {
 	}
 	handler := NewHandler(p, d, silentLog())
 	event := pluginapi.Event{SystemID: 1, Kind: Kind, DocID: docID}
-	if _, err := d.Write.ExecContext(ctx, `INSERT INTO settings(key,value_json,updated_at) VALUES ('llm.suggestions_enabled','false',0)`); err != nil {
+	if _, err := d.Write.ExecContext(ctx, `UPDATE settings SET value_json='false' WHERE key='llm.suggestions_enabled'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := handler.Handle(ctx, event); err != nil {
@@ -502,7 +503,7 @@ func TestHandlerMapsAskAnswerActionsWithAnswerConfidence(t *testing.T) {
 	ctx := t.Context()
 	d, docID := openHandlerDocument(t, "Warranty receipt", "Warranty period is two years.")
 	if _, err := d.Write.ExecContext(ctx, `
-		INSERT INTO settings(key,value_json,updated_at) VALUES ('llm.suggestions_enabled','false',0);
+		UPDATE settings SET value_json='false' WHERE key='llm.suggestions_enabled';
 		INSERT INTO custom_fields(id,name,data_type,extra_data,created_at,updated_at,system_id)
 		VALUES (41,'Warranty proof','bool','{}',0,0,1),
 		       (43,'Existing warranty decision','bool','{}',0,0,1);

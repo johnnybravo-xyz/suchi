@@ -17,6 +17,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/documentstate"
 	"github.com/johnnybravo-xyz/suchi/core/intelligence"
 	"github.com/johnnybravo-xyz/suchi/core/rescan"
+	"github.com/johnnybravo-xyz/suchi/core/settings"
 	pluginapi "github.com/johnnybravo-xyz/suchi/plugin-api"
 )
 
@@ -391,6 +392,7 @@ func (s *Server) ExtractIntelligence(w http.ResponseWriter, r *http.Request) {
 		authorized = append(authorized, id)
 	}
 	systemID := selectedSystemID(r.Context())
+	errSuggestionsDisabled := errors.New("date extraction requires AI filing suggestions")
 	var enqueued int
 	err = s.DB.WriteTx(r.Context(), func(tx *sql.Tx) error {
 		current, err := s.currentWriterPrincipal(r.Context(), tx, p, systemID)
@@ -418,9 +420,20 @@ func (s *Server) ExtractIntelligence(w http.ResponseWriter, r *http.Request) {
 		if len(authorized) == 0 {
 			return nil
 		}
+		enabled, err := settings.ResolveLLMSuggestions(r.Context(), tx)
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			return errSuggestionsDisabled
+		}
 		enqueued, err = rescan.EnqueueInTx(r.Context(), tx, rescan.Options{SystemID: systemID, IDs: authorized})
 		return err
 	})
+	if errors.Is(err, errSuggestionsDisabled) {
+		s.writeError(w, http.StatusConflict, "suggestions_disabled", errSuggestionsDisabled.Error())
+		return
+	}
 	if err != nil {
 		s.serverErr(w, "intelligence.extract", err)
 		return

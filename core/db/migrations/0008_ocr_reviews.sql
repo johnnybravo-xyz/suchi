@@ -1,5 +1,10 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
+-- New archives opt in. Existing archives keep their saved or implicit policy.
+INSERT OR IGNORE INTO settings(key, value_json, updated_at)
+SELECT 'llm.suggestions_enabled', 'false', unixepoch()
+WHERE NOT EXISTS (SELECT 1 FROM users);
+
 -- Browse is a document layout, not a permission.
 UPDATE users SET capabilities = (
     SELECT json_group_array(value) FROM json_each(users.capabilities)

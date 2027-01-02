@@ -44,6 +44,7 @@ func TestStableCatalogAndBetaAdoption(t *testing.T) {
 			}
 		}
 		assertStableIdentity(t, d)
+		assertMigrationScalar(t, d, `SELECT count(*) FROM settings WHERE key='llm.suggestions_enabled' AND value_json='false'`, 1)
 		if snapshots := adoptionSnapshots(t, path); len(snapshots) != 0 {
 			t.Fatalf("fresh stable database created snapshots: %v", snapshots)
 		}
@@ -61,6 +62,7 @@ func TestStableCatalogAndBetaAdoption(t *testing.T) {
 		if err := migrations.Prepare(t.Context(), d, log); err != nil {
 			t.Fatal(err)
 		}
+		assertMigrationScalar(t, d, `SELECT count(*) FROM settings WHERE key='llm.suggestions_enabled'`, 0)
 		assertMigrationScalar(t, d, `SELECT count(*) FROM users WHERE id IN (1,3) AND capabilities='[]'`, 2)
 		assertMigrationScalar(t, d, `SELECT count(*) FROM users WHERE id=2 AND capabilities='["mailboxes","share_views"]'`, 1)
 	})

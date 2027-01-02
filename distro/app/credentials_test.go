@@ -21,7 +21,7 @@ func TestArchiveKeyDoesNotReplaceLostKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := "test model credential"
-	if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, key, &secret); err != nil {
+	if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, key, settings.LLMUpdates{APIKey: &secret}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(path); err != nil {

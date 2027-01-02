@@ -183,7 +183,7 @@ func TestFullModelCredentials(t *testing.T) {
 			}
 			if setting == settings.KeyLLMAPIKeySealed {
 				apiKey := "test-api-key"
-				if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, box, &apiKey); err != nil {
+				if err := settings.SaveLLMConfig(ctx, d, settings.LLMConfig{}, box, settings.LLMUpdates{APIKey: &apiKey}); err != nil {
 					t.Fatal(err)
 				}
 			} else {

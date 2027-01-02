@@ -16,6 +16,7 @@ import (
 	"github.com/johnnybravo-xyz/suchi/core/auth"
 	"github.com/johnnybravo-xyz/suchi/core/authz"
 	"github.com/johnnybravo-xyz/suchi/core/intelligence"
+	"github.com/johnnybravo-xyz/suchi/core/settings"
 	pluginapi "github.com/johnnybravo-xyz/suchi/plugin-api"
 )
 
@@ -521,8 +522,35 @@ func TestIntelligenceResolveReportsOnlyItsOwnTransition(t *testing.T) {
 	}
 }
 
+func TestIntelligenceExtractRejectsDisabledSuggestions(t *testing.T) {
+	s := newIntelligenceTestServer(t)
+	seedChatDoc(t, s, 60, 1, "Policy", "Renews 2026-09-01", "internal", false)
+	if err := settings.Set(context.Background(), s.DB, settings.KeyLLMSuggestionsEnabled, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"document_ids":[60],"types":["date"]}`, `{"document_ids":[60]}`} {
+		rec := doIntelligenceRequest(t, s, http.MethodPost, "/api/intelligence/extract", body, adminPrincipal(1))
+		var response struct {
+			Code string `json:"code"`
+		}
+		if rec.Code != http.StatusConflict || json.Unmarshal(rec.Body.Bytes(), &response) != nil || response.Code != "suggestions_disabled" {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	var jobs int
+	if err := s.DB.Read.QueryRow(`SELECT COUNT(*) FROM jobs WHERE doc_id = 60`).Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 0 {
+		t.Fatalf("queued %d jobs with suggestions disabled", jobs)
+	}
+}
+
 func TestIntelligenceExtractQueuesAuthorizedDocuments(t *testing.T) {
 	s := newIntelligenceTestServer(t)
+	if err := settings.Set(t.Context(), s.DB, settings.KeyLLMSuggestionsEnabled, true); err != nil {
+		t.Fatal(err)
+	}
 	seedChatDoc(t, s, 60, 2, "Editable policy", "Renews 2026-09-01", "internal", false)
 	seedChatDoc(t, s, 61, 1, "Hidden policy", "Renews 2026-10-01", "internal", false)
 	if _, err := s.DB.Write.ExecContext(context.Background(), `
