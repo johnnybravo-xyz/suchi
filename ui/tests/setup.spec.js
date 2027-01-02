@@ -1014,7 +1014,7 @@ async function mockAPI(page, options = {}) {
       }
     }
     else if (path === '/api/admin/settings/vision-ocr') body = {
-      model: 'reader', target: 'reader-target', enabled: false, auto_empty: false, subscription: false,
+      model: 'reader', target: 'reader-target', hosted: false, enabled: false, auto_empty: false, subscription: false,
     }
     else if (path === '/api/admin/settings/preferences') body = {
       backup_interval_hours: 24,
@@ -1528,7 +1528,7 @@ test('OCR settings inspect only on opening, search local and missing packs and s
 test('Vision OCR binds consent to the saved model and clears automatic use when disabled', async ({ page }) => {
   await mockAPI(page, { filingTreeChosen: true })
   const writes = []
-  let settings = { model: 'reader', target: 'reader-target', enabled: false, auto_empty: false, subscription: false }
+  let settings = { model: 'reader', target: 'reader-target', hosted: true, enabled: false, auto_empty: false, subscription: false }
   await page.route('**/api/admin/settings/vision-ocr', route => {
     if (route.request().method() === 'PATCH') {
       const changes = route.request().postDataJSON()
@@ -1539,6 +1539,8 @@ test('Vision OCR binds consent to the saved model and clears automatic use when 
   })
   await page.goto('/#/settings?tab=archive&section=ocr')
   const panel = page.getByRole('region', { name: 'Vision OCR' })
+  await expect(panel).toContainText('send page images to the hosted model provider')
+  await expect(panel).toContainText('email attachments and files from watched folders')
   const consent = panel.getByLabel('Send page images to reader')
   const automatic = panel.getByLabel('Also try on new documents with no text')
   const save = panel.getByRole('button', { name: 'Save Vision OCR' })
@@ -1564,6 +1566,7 @@ test('Vision OCR loads independently of language settings and localizes failures
   const panel = page.getByRole('region', { name: 'Vision OCR' })
   await expect(panel.getByRole('alert')).toHaveText('Could not load Vision OCR settings.')
   await panel.getByRole('button', { name: 'Retry' }).click()
+  await expect(panel).toContainText('on this server or your local network')
   await panel.getByLabel('Send page images to reader').check()
   await page.route('**/api/admin/settings/vision-ocr', route => route.fulfill({ status: 400, json: { code: 'bad_vision_ocr', message: 'Internal failure' } }))
   await panel.getByRole('button', { name: 'Save Vision OCR' }).click()
@@ -6518,7 +6521,7 @@ test('AI assistant starts read-only and copies a private configuration for the s
   await expect(tokens.getByRole('button', { name: 'Automation drafts' })).toHaveCount(0)
   await expect(tokens).toContainText('S02 · Second cabinet')
   await expect(tokens).toContainText('full contents of every document')
-  await expect(tokens).toContainText('Read & write and Automation drafts require a client that shows confirmation forms')
+  await expect(tokens).toContainText('For automation drafts, switch clients instead of granting document access.')
   await expect(tokens.getByRole('link', { name: 'MCP setup guide' })).toHaveAttribute('href', 'https://docs.suchi.page/guides/mcp-connect')
   await tokens.getByLabel('Token name').fill('Claude on laptop')
   const created = page.waitForRequest(request =>

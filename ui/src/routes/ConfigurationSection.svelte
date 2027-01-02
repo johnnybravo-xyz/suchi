@@ -937,6 +937,7 @@
             <p class="sub">{translate(vision.subscription ? "configurationSection.visionSubscription" : "configurationSection.visionUnavailable")}</p>
           {:else}
             <p class="sub">{translate("configurationSection.visionHelp")}</p>
+            <p class="sub">{translate(vision.hosted ? "documents.rescanVisionWarning" : "documents.rescanVisionLocalTransfer")}</p>
             <label class="wiz-check">
               <input type="checkbox" bind:checked={visionEnabled} disabled={busy}
                      onchange={() => { autoEmpty = false }} />
@@ -946,6 +947,7 @@
               <input type="checkbox" bind:checked={autoEmpty} disabled={busy || !visionEnabled} />
               {translate("configurationSection.visionAutoEmpty")}
             </label>
+            <p class="sub">{translate("configurationSection.visionImportSources")}</p>
             {#if saveErrors.vision}<div class="err" role="alert">{saveErrors.vision}</div>{/if}
             <div class="toolbar">
               <button class="btn sm" onclick={saveVision}
