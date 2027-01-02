@@ -132,7 +132,7 @@ func describeAutomation(ctx context.Context, tx *sql.Tx, systemID int64, rule au
 		if ask.Answer.Type == "choice" {
 			answers = fmt.Sprintf("%q", ask.Answer.Choices)
 		}
-		lines = append(lines, fmt.Sprintf("Ask the classifier: %q (%s)", ask.Question, answers))
+		lines = append(lines, fmt.Sprintf("Ask the AI model: %q (%s)", ask.Question, answers))
 	}
 	automations.SortDraftActions(rule.Actions)
 	for i, action := range rule.Actions {

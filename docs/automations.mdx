@@ -6,7 +6,7 @@ description: "Deterministic filing with typed triggers and ordered metadata acti
 Automations are Suchi's filing layer. Each automation combines one or more event
 filters with an ordered action list, lives in SQLite, and can be managed in the
 Automations screen or through the API. Ordinary rules are deterministic; an
-optional **Ask the classifier** branch maps one bounded model answer onto
+optional **Ask the AI model** branch maps one bounded model answer onto
 administrator-configured local actions. Human decisions belong in
 [Approvals](/approvals).
 
@@ -113,7 +113,7 @@ IDs; direct JSON action parameters continue to use IDs.
 ## Examples
 
 These build from one filter and one action up to a mail-intake rule. The
-[classifier examples](#ask-the-classifier) below add a model-answered question.
+[model examples](#ask-the-ai-model) below add a model-answered question.
 IDs refer to your own tags, correspondents and categories. Title and content
 patterns are case-insensitive regular expressions; path, filename, sender and
 subject filters are globs.
@@ -181,7 +181,7 @@ Every filter on one trigger must match; actions run in order in one transaction.
 }
 ```
 
-## Ask the classifier
+## Ask the AI model
 
 An administrator can attach one closed question to a `document_added`
 automation. The Automations builder supports **Yes / No** or 2–10 named choices;
