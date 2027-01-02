@@ -704,7 +704,9 @@
         : plural("documents.dateReadingStartedCount", result?.applied || ids.length))
       clearSel()
     } catch (ex) {
-      notify?.(ex.message || translate("documents.couldNotStartDateReading"))
+      notify?.(ex.code === 'suggestions_disabled'
+        ? translate("documents.dateSuggestionsDisabled")
+        : ex.message || translate("documents.couldNotStartDateReading"))
     } finally {
       bulkBusy = false
     }

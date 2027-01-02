@@ -5291,6 +5291,22 @@ test('bulk tag assignment retries partial failure without dropping the selection
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('explains why date extraction is off and keeps the selection', async ({ page }) => {
+  await mockAPI(page, {
+    filingTreeChosen: true,
+    capabilities: ['archive_intelligence'],
+    documents: [{ id: 42, title: 'First invoice', created_at: 1780000000, tags: [] }],
+  })
+  await page.route('**/api/intelligence/extract', route =>
+    route.fulfill({ status: 409, json: { code: 'suggestions_disabled', error: 'disabled' } }))
+  await page.goto('/#/documents')
+  const selection = page.getByLabel('Select First invoice')
+  await selection.check()
+  await page.getByRole('button', { name: 'Extract dates' }).click()
+  await expect(page.getByText(/Extracting dates requires AI filing suggestions/)).toBeVisible()
+  await expect(selection).toBeChecked()
+})
+
 test('sets a correspondent for selected documents', async ({ page }) => {
   const documents = [
     { id: 42, title: 'First invoice', created_at: 1780000000, tags: [] },
@@ -10208,6 +10224,29 @@ test('Account subscription restores saved model after disconnect and reconnect',
   await expect(page.getByRole('button', { name: 'Enable model', exact: true })).toBeDisabled()
   expect(settingsRequests).toEqual([])
   expect(testRequests).toEqual([])
+})
+
+test('processing adds accepted dates without replacing a title draft', async ({ page }) => {
+  const options = {
+    filingTreeChosen: true,
+    capabilities: ['archive_intelligence'],
+    processingReading: 1,
+    documentDetails: { 42: { document: { processing: true, title: 'Scan' } } },
+    intelligenceQueries: [],
+  }
+  await mockAPI(page, options)
+  await page.clock.install()
+  await page.goto('/#/doc/42')
+  await expect.poll(() => options.intelligenceQueries.some(q => q.document_ids === '42')).toBe(true)
+  await page.locator('.title-rename').click()
+  const title = page.locator('.title-form input')
+  await title.fill('My draft')
+  options.processingReading = 0
+  options.documentDetails[42].document = { processing: false, title: 'Invoice' }
+  options.intelligence = [{ id: 9, document_id: 42, type: 'date', role: 'due', value: { date: '2026-09-30', precision: 'day' } }]
+  await page.clock.runFor(5_000)
+  await expect(page.locator('.document-date')).toContainText('2026')
+  await expect(title).toHaveValue('My draft')
 })
 
 test('refreshes a processing document once archive status reports finished work', async ({ page }) => {

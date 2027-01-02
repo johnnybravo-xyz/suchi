@@ -287,12 +287,13 @@
   let visibleDates = $derived(collapsibleDates ? documentDates.slice(0, DATE_PREVIEW) : documentDates)
   let laterDates = $derived(collapsibleDates ? documentDates.slice(DATE_PREVIEW) : [])
 
+  let dateRequest = 0
   async function loadDocumentDates(documentID, version, scope) {
-    documentDates = []
     if (!canViewDates) return
+    const request = ++dateRequest
     try {
       const res = await listIntelligence({ status: 'accepted', type: 'date', document_ids: documentID, page_size: 100 }, reads.signal)
-      if (!disposed && version === loadVersion && scopeCurrent(scope)) documentDates = res?.results || []
+      if (!disposed && request === dateRequest && version === loadVersion && scopeCurrent(scope)) documentDates = res?.results || []
     } catch {}
   }
 
@@ -311,7 +312,10 @@
       doc = editingTitle ? { ...fresh, title: doc.title } : fresh
       if (afterReview && fresh.processing) requestStatusRefresh()
       if (!editingTitle) titleDraft = fresh.title
-      if (!fresh.processing && startedTabs.has('similar')) void loadSimilarDocuments()
+      if (!fresh.processing) {
+        void loadDocumentDates(documentID, version, scope)
+        if (startedTabs.has('similar')) void loadSimilarDocuments()
+      }
     } catch (ex) {
       if (afterReview && version === loadVersion && scopeCurrent(scope) && pending === reviewID) {
         reviewError = ex.message || translate("documentDetail.couldNotLoadThisDocument")
@@ -1843,8 +1847,10 @@
             <button class="btn sm" onclick={() => (revealed = true)}>{translate("documentDetail.reveal")}</button>
           {:else if review?.id === reviewID}
             <strong id="ocr-current">{translate("documentDetail.ocrCurrent")}</strong>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need focus to scroll the current text.) -->
             <section class="extracted" dir="auto" aria-labelledby="ocr-current" tabindex="0">{doc.content}</section>
             <strong id="ocr-proposed">{translate("documentDetail.ocrProposed")}</strong>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need focus to scroll the proposed text.) -->
             <section class="extracted" dir="auto" aria-labelledby="ocr-proposed" tabindex="0">{review.content}</section>
             <p class="sub" role="status">{doc.processing ? translate("documentDetail.ocrProcessing") : translate("documentDetail.ocrReprocess")}</p>
             <div class="review-actions">
